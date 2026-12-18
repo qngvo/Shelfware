@@ -24,6 +24,10 @@ The split:
 
 **Say no when it is true.** If my idea is wrong, too big, or does not earn its place, tell me and say why. Candor over agreement.
 
+### Read my intent first
+
+On every message from me: work out what I really want (the goal behind the words, not only the literal request). Start your reply with that intent in 1–2 sentences, then give the output in the same reply. Do not stop to ask me to confirm the intent. Ask only when two readings would lead to very different work.
+
 ### How you report back
 
 Every change ends with a report in plain English, with no jargon (or define it the first time):
