@@ -79,3 +79,26 @@ Each approved choice about how Shelfware is built: what we chose, why, and what 
 - **Tradeoffs and risks:**
   - A record is only useful if it is current. Fix: update it in the same commit as the code.
   - The Remember plugin keeps its own personal session diary (`.remember/`, not in git). Kept by user choice; the feature records are the source of truth when they disagree.
+
+## 6. Product direction: drop CIM version control, build an AI deck builder
+
+- **Date:** 2026-12-18
+- **Decision:** Stop all work on CIM version control (upload versions, history, compare, roll back). Shelfware becomes a tool that helps bankers build decks (CIMs, teasers, pitch books) with AI. Two things set it apart: a clear story across the slides, and visuals (charts, logos, icons, tables) that carry the message instead of paragraphs. User decision.
+- **Why:**
+  - Version control has no pain to solve. SharePoint, Teams and OneDrive already keep every version of a file, with who saved it and when.
+  - Building the deck is the slow, manual part of the work. AI tools today pour information onto slides. A good deck makes one point per slide, and often shows it with a visual and no paragraph.
+- **What stays:** Supabase and Vercel (decision 2) still fit. The new product still needs logins, team and deal access, storage for confidential company materials, and hosting. "Logins, teams and deal access" stays on the feature list.
+- **Tradeoffs and risks:**
+  - AI is now core from the first milestone. The AI provider (left open in decision 2) must be chosen at the first design, and cost per deck becomes a number to watch.
+  - Many tools already make slides with AI. Shelfware must be clearly better for banker decks, or it has no reason to exist. Test this during design.
+- **Revisit when:** design or early tests show the deck builder cannot beat existing tools on story and visuals.
+
+## 7. Data location: United States, East (North Virginia)
+
+- **Date:** 2026-12-18
+- **Decision:** The Supabase project (database, logins, files) is created in East US (North Virginia). Vercel runs the app's server code in Washington, D.C. (`iad1`), Vercel's default, next to the database. User decision.
+- **Why:**
+  - First users are expected to be US bankers.
+  - App server and database in the same area keep pages fast, because one page can make many database calls.
+- **Tradeoffs and risks:** A Supabase project cannot change region. To move, we make a new project and copy all data. A client that requires data in another country needs a project there.
+- **Revisit when:** a client asks for its data to stay in another country.

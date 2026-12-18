@@ -14,7 +14,7 @@ At the start of each session, Superpowers tells Claude: "Before any task, check 
 |---|---|
 | Costly failure = wrong number or lost edit reaching a buyer | Test first, then code (TDD). Proof before "done". |
 | You cannot read code, so you judge by what you can see | A short written design you approve **before** any code. |
-| Business rules (versions, access) must be right from day one | Design and data shape agreed first; plan written in small, checkable tasks. |
+| Business rules (access, numbers traced to source) must be right from day one | Design and data shape agreed first; plan written in small, checkable tasks. |
 | Small team, low budget | YAGNI ("you aren't gonna need it"): no extras built "for later". |
 
 It is the same discipline as our `CLAUDE.md`, but enforced step by step.
@@ -43,13 +43,13 @@ Other skills fire when needed:
 1. Open a **new** Claude Code session in `C:\Shelfware`. (Superpowers loads at session start. Sessions opened before the install do not have it.)
 2. Describe the feature in plain English. No special words needed. Skills fire on their own.
 
-Example first prompts for milestone 1:
+Example first prompts:
 
-> Let's build the core of milestone 1: a banker uploads a CIM draft (Word or PowerPoint) to a deal, and sees a list of every version with who uploaded it and when.
+> Brainstorm the AI deck builder: how a banker goes from company materials to a deck whose slides tell one story.
 
-> Brainstorm how a banker should see "what changed" between two CIM versions. Think about what a banker cares about (numbers, sections, slides), not line-by-line text.
+> Brainstorm how a slide shows its point with a chart, logos or a table instead of paragraphs.
 
-> Brainstorm the data shape for teams, deals, CIMs and versions, and who can see what.
+> Brainstorm the data shape for teams, deals and decks, and who can see what.
 
 ## Phrases you can use
 

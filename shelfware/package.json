@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "check": "npm run lint && npm run typecheck"
+    "check": "npm run lint && npm run typecheck",
+    "check:setup": "node --env-file-if-exists=.env.local scripts/check-setup.mts"
   },
   "dependencies": {
     "next": "16.5.2",

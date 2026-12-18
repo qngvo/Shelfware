@@ -12,23 +12,26 @@
 | Building | Code in progress on a branch. |
 | Waiting for merge | Built and checked. Waiting for the user's "yes" to merge. |
 | Done | Merged to `main`. |
-| Dropped | Stopped on purpose. The folder says why. |
+| Dropped | Stopped on purpose. The folder, or the Dropped table below, says why. |
 
 ## Features
 
 | Feature | Status | What a banker gets | Record |
 |---|---|---|---|
-| Upload CIM versions | Idea | Upload a Word or PowerPoint CIM draft to a deal. Each upload becomes a new version, with who and when. | — |
-| Version history | Idea | See every version of a CIM, who uploaded it and when. | — |
-| Compare versions | Idea | See what changed between two versions, in banker terms (numbers, sections, slides), and who changed it. | — |
-| Roll back | Idea | Make an earlier version the current one, without losing any version. | — |
+| AI deck builder | Idea | Give Shelfware the company materials. Get a deck that tells one story: each slide makes one point, slides flow, and charts, logos, icons and tables carry the message instead of paragraphs. Opens and edits in PowerPoint. | — |
 | Logins, teams and deal access | Idea | Each user logs in and sees only the deals their team gives them. | — |
 
-Source: milestone 1 in `../../CLAUDE.md`. Order and scope are not fixed until each feature's design is approved.
+Source: "What Shelfware is" in `../../CLAUDE.md`. The deck builder splits into smaller features during its design. Order and scope are not fixed until each design is approved.
+
+## Dropped
+
+| Idea | Dropped on | Why |
+|---|---|---|
+| CIM version control: upload versions, version history, compare versions, roll back | 2026-12-18 | No pain to solve. SharePoint, Teams and OneDrive already keep every version, with who and when. User decision. See decision 6 in `../decisions.md`. |
 
 ## Blocked on
 
-- Supabase and Vercel accounts (user, step 0). Designs can start now. Building needs the accounts.
+- Supabase and Vercel accounts (user). Steps: `../setup.md`. Designs can start now. Building needs the accounts.
 
 ## How a feature record works
 

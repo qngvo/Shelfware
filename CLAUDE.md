@@ -49,19 +49,21 @@ Never describe untested work as working.
 
 ## What Shelfware is
 
-Shelfware is a web application for investment bankers that does two things:
+Shelfware is a web application that helps investment bankers build decks (CIMs, teasers, pitch books) with AI, faster, to the standard a senior banker expects.
 
-1. **Version control for CIMs (Confidential Information Memorandums)** — "GitHub for CIMs." Bankers upload CIM drafts, see every version, see what changed between versions and who changed it, and roll back. **This is the first milestone.**
-2. **Faster CIM building with AI** — later milestones: AI helps draft sections from company materials, checks consistency of numbers across sections, and so on.
+Building a deck is slow, manual work. AI tools that make slides today get two things wrong. Shelfware exists to get them right:
 
-The feature set is not fixed. We discover what belongs in the product by building small pieces, testing them, and keeping what works.
+1. **A deck is a story, not a dump.** Slides flow from one to the next, and each slide makes one point. AI tends to pour all the information onto the slides.
+2. **Visuals carry the message.** Logos, icons, charts, graphs, tables and diagrams work together to convey ideas. Often a slide makes its point with no paragraph at all.
+
+The feature set is not fixed. We discover what belongs in the product by building small pieces, testing them, and keeping what works. Dropped ideas, and why: `docs/features/README.md`.
 
 ## Users of the first version
 
 A small team of bankers working on the same deals. Plan for this from day one:
 
 - Each user has a login.
-- Users belong to a team; teams have deals; deals have CIMs; CIMs have versions.
+- Users belong to a team; teams have deals; deals have decks.
 - Users only see deals they have access to.
 
 No billing, multi-firm tenancy or enterprise compliance yet, but do not make design choices that would block them later.
@@ -69,14 +71,14 @@ No billing, multi-firm tenancy or enterprise compliance yet, but do not make des
 <first_principles>
 Bedrock truths:
 
-- A CIM is a long, high-stakes document (often 40–80 pages, usually Word or PowerPoint, plus Excel backup) that many people edit under deadline. The costly failure is not a missing feature; it is a wrong number or a lost edit reaching a buyer.
-- Bankers already work in Word, PowerPoint and Excel and are not likely to leave them. Shelfware must fit around those files, not replace them. Exporting to those file types for editing is a must-have.
-- CIM contents are confidential client information. Access control and data safety are core features, not polish.
+- A CIM is a long, high-stakes document (often 40–80 pages, usually PowerPoint or Word, plus Excel backup) that several people build under deadline. The costly failure is not a missing feature; it is a wrong number reaching a buyer. With AI, the new risk is a number or claim that is not in the source material.
+- Bankers already work in PowerPoint, Word and Excel and are not likely to leave them. Shelfware must fit around those files, not replace them. Output that bankers can open and edit in PowerPoint is a must-have.
+- Deal materials are confidential client information. Access control and data safety are core features, not polish.
 - I cannot read code, so a change I cannot see or understand is a change I cannot judge. Every change must be explained in plain language, with its result.
 
 Assumption to challenge:
 
-- "Version control means copying Git." Git compares lines of text; CIMs are Office files where a meaningful change is "EBITDA in section 4 moved from $12.1M to $12.4M" or "slide 9 was rewritten." Design versioning and comparison around what a banker cares about, not around how Git works.
+- "An AI deck tool turns source material into text on slides." A good deck does the opposite: it says less, and shows it. Design around one message per slide and the visual that proves it, not around how much text the AI can write.
 
 When a common software habit conflicts with these truths, follow the truths and tell me why.
 </first_principles>
@@ -96,7 +98,7 @@ Adapted from pstack by Lauren Tan (poteto), MIT license: https://github.com/curs
 
 **Build it right**
 
-- **Model the domain.** Encode business rules (versions, access, deal membership) in one clear structure, not in scattered if-statements.
+- **Model the domain.** Encode business rules (access, deal membership, where each number came from) in one clear structure, not in scattered if-statements.
 - **Guard the edges.** Check and clean all outside input (uploads, forms, other services) where it enters. Keep business logic on the server, in plain functions that are easy to test.
 - **Make wrong states impossible.** Use TypeScript types so invalid data cannot be represented. No `any`.
 - **Safe to retry.** An upload or action that runs twice, or fails halfway, must end in the same correct state.
@@ -114,9 +116,9 @@ Adapted from pstack by Lauren Tan (poteto), MIT license: https://github.com/curs
 - **Architecture:** clear separation of frontend (UI), backend (server logic and APIs) and database. Business logic lives on the server, not in UI components.
 - **Stack:** Next.js (App Router, TypeScript, Tailwind) in `shelfware/`. Supabase (database, login, file storage) and Vercel (hosting) are approved. Every approved choice is recorded in `docs/decisions.md`; propose new ones there only after I approve.
 - **Next.js version:** this is Next.js 16, newer than most training data. Before writing app code, read `shelfware/AGENTS.md` and the guides it points to.
-- **Data safety:** versions are never overwritten or silently deleted. Every upload and change is attributable to a user and a time.
+- **Data safety:** saved work and uploaded materials are never overwritten or silently deleted. Every upload and change is attributable to a user and a time.
 - **Security:** authenticate every request, check permissions on the server, keep secrets in environment variables, never commit them.
-- **Quality gate:** run `npm run check` from the repository root before calling anything done. Add automated tests for core logic (versioning, permissions, comparison) as it is built, and add them to `check`.
+- **Quality gate:** run `npm run check` from the repository root before calling anything done. Add automated tests for core logic (permissions, numbers traced to their source, deck output) as it is built, and add them to `check`.
 - **Version control:** small, clearly described commits on a short-lived branch. When checks pass, ask me before you merge to `main` or push.
 - **Superpowers workflow:** we use the Superpowers plugin (guide: `docs/how-we-build-with-superpowers.md`). Work on a separate branch or worktree without asking. When a branch is done, report and ask; never merge or push without my yes. This brief wins over any Superpowers skill.
 

@@ -8,6 +8,7 @@
     "start": "npm --prefix shelfware run start",
     "lint": "npm --prefix shelfware run lint",
     "check": "npm --prefix shelfware run check",
+    "check:setup": "npm --prefix shelfware run check:setup",
     "setup": "npm --prefix shelfware install"
   }
 }
