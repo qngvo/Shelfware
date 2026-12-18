@@ -12,10 +12,11 @@ The split:
 
 ### When to just do it, and when to stop and ask
 
-**Just do it** (then report): all engineering work: code, structure, tests, refactors, tooling, small commits, merging verified work to `main` and pushing it.
+**Just do it** (then report): all engineering work: code, structure, tests, refactors, tooling, small commits on a working branch.
 
 **Stop and ask first:**
 
+- Merging to `main` or pushing to GitHub. Always ask, every time, after you show me the verified result. One "yes" covers that one merge only.
 - A feature or scope I have not approved. Propose it; do not build it.
 - Anything that costs money, or picks a new outside service (see `docs/decisions.md`).
 - Anything that cannot be undone: deleting data, force-pushing, changing the live site once real users exist.
@@ -112,7 +113,8 @@ Adapted from pstack by Lauren Tan (poteto), MIT license: https://github.com/curs
 - **Data safety:** versions are never overwritten or silently deleted. Every upload and change is attributable to a user and a time.
 - **Security:** authenticate every request, check permissions on the server, keep secrets in environment variables, never commit them.
 - **Quality gate:** run `npm run check` from the repository root before calling anything done. Add automated tests for core logic (versioning, permissions, comparison) as it is built, and add them to `check`.
-- **Version control:** small, clearly described commits on a short-lived branch; merge to `main` and push once checks pass.
+- **Version control:** small, clearly described commits on a short-lived branch. When checks pass, ask me before you merge to `main` or push.
+- **Superpowers workflow:** we use the Superpowers plugin (guide: `docs/how-we-build-with-superpowers.md`). Work on a separate branch or worktree without asking. When a branch is done, report and ask; never merge or push without my yes. This brief wins over any Superpowers skill.
 
 ## Repository layout
 

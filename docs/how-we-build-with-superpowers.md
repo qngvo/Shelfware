@@ -29,7 +29,7 @@ It is the same discipline as our `CLAUDE.md`, but enforced step by step.
 | 4 | **subagent-driven-development** or **executing-plans** | Builds task by task. Subagent mode: a fresh helper per task plus a review after each (thorough, costs more). Inline mode: one session, one review at the end (cheaper). | Nothing. Can run for an hour or more. |
 | 5 | **test-driven-development** | Writes a test that fails, then the code that makes it pass. Deletes code written without a test. | Nothing. |
 | 6 | **requesting-code-review** | Reviews the whole branch against the plan. Critical problems block progress. | Nothing. |
-| 7 | **finishing-a-development-branch** | Runs checks, merges to `main`, pushes, cleans up. Sends you the plain-English report from `CLAUDE.md`. | Look at the result. Judge it. |
+| 7 | **finishing-a-development-branch** | Runs checks. Sends you the plain-English report from `CLAUDE.md`. Asks before it merges to `main` or pushes. | Look at the result. Judge it. Say yes or no to the merge. |
 
 Other skills fire when needed:
 
@@ -77,7 +77,8 @@ These are committed to git. They are the written record of what you approved and
 
 - Asking before money, new outside services, access changes, or anything that cannot be undone: unchanged.
 - Report format: Claude still ends with the plain-English "What I did / Result / Suggestions" report.
-- Merge: our agreement already says "merge verified work to `main` and push", so step 7 does that without asking.
+- Merge: Claude always asks before it merges to `main` or pushes to GitHub. One "yes" covers one merge only.
+- Separate branch or worktree: Claude makes one without asking (it keeps `main` safe and is easy to undo).
 
 ## Costs and limits
 
