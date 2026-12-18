@@ -1,0 +1,3 @@
+# Gitignored files to copy into each new worktree (a separate copy of the code on its own branch).
+# Without this, the app cannot run in a worktree, because the real settings file is not in git.
+shelfware/.env.local

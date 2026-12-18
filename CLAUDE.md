@@ -122,6 +122,7 @@ Adapted from pstack by Lauren Tan (poteto), MIT license: https://github.com/curs
 - `package.json` — shortcuts: `npm run dev`, `build`, `start`, `lint`, `check`, `setup`. They run inside `shelfware/`.
 - `shelfware/` — the Next.js web app. Install app packages from inside this folder.
 - `docs/decisions.md` — every approved decision, with why and the tradeoffs.
+- `.claude/` — Claude's project setup: enforced settings, rules and skills. Map: `.claude/README.md`.
 
 ## Current state
 

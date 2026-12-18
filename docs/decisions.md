@@ -39,3 +39,22 @@ Each approved choice about how Shelfware is built: what we chose, why, and what 
 - **Kept:** 15 of its 24 principles (data shape first, smallest change, guard the edges, prove it works, test behavior, and others). Its "never block on the human" rule became our "just do it / stop and ask" list.
 - **Dropped:** the parallel-agent workflows, model panels, formal verification, Cursor automations, and principles about large-codebase migrations.
 - **Revisit when:** a second engineer joins, or the codebase grows large enough that parallel agents and automated review panels pay for themselves.
+
+## 4. Claude setup: Superpowers plugin + a shared `.claude` folder
+
+- **Date:** 2026-12-18
+- **Decision:**
+  - Install the **Superpowers** plugin (v7, Jesse Vincent / Prime Radiant, MIT license) from Anthropic's official plugin marketplace, for the user's account. It makes Claude follow a fixed loop: design you approve → written plan → test-first build → review → report. Guide: `docs/how-we-build-with-superpowers.md`.
+  - Keep project rules and skills in `.claude/`, committed to git. Rules that matter most are enforced in `.claude/settings.json`: Claude must ask before every push or merge, and cannot read the real secrets files. Map: `.claude/README.md`.
+- **Why:**
+  - The costly failure is a wrong number or a lost edit reaching a buyer. Superpowers forces design-before-code, tests-first and proof-before-"done".
+  - You judge by what you can read. Superpowers puts a short written design in front of you before any code.
+  - Text rules can be ignored; enforced settings cannot. "Always ask before merge or push" is too important to leave as text only.
+  - In git, the setup is the same in every session and for any future engineer.
+- **Considered and rejected:** pstack (see decision 3): built for a much larger team and codebase.
+- **Tradeoffs and risks:**
+  - Superpowers' "subagent" build mode uses many more tokens. Use it for core logic only.
+  - Superpowers asks many design questions. More time up front, less rework.
+  - The push/merge rule means a second "Allow" click in the app after your "yes" in chat.
+  - Superpowers' optional visual companion loads a logo from its authors' website (version number only, no project data). Off switch: `SUPERPOWERS_DISABLE_TELEMETRY=1`.
+- **Revisit when:** Superpowers slows small changes more than it helps, or a second engineer joins.
