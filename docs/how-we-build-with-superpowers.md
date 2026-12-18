@@ -66,10 +66,13 @@ Example first prompts for milestone 1:
 
 ## Where things are saved
 
-- Designs: `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`
-- Plans: `docs/superpowers/plans/`
+Everything about one feature sits in one folder: `docs/features/<feature>/`
 
-These are committed to git. They are the written record of what you approved and why.
+- `README.md`: status, decisions, progress, what failed, next step.
+- `YYYY-MM-DD-design.md`: the design you approved.
+- `YYYY-MM-DD-plan.md`: the build plan. Ticked boxes show progress.
+
+The list of all features and their status: `docs/features/README.md`. All of it is committed to git, so the repository itself tells any new agent what we are building and why.
 
 ## Rules of priority
 

@@ -126,10 +126,19 @@ Adapted from pstack by Lauren Tan (poteto), MIT license: https://github.com/curs
 - `package.json` — shortcuts: `npm run dev`, `build`, `start`, `lint`, `check`, `setup`. They run inside `shelfware/`.
 - `shelfware/` — the Next.js web app. Install app packages from inside this folder.
 - `docs/decisions.md` — every approved decision, with why and the tradeoffs.
+- `docs/features/` — one record per feature: design, plan, decisions, progress, next step.
 - `.claude/` — Claude's project setup: enforced settings, rules and skills. Map: `.claude/README.md`.
+
+## Project memory: the repository
+
+The repository is the memory. A new agent gets context from it, not from session notes.
+
+- **Before any work:** read `docs/features/README.md`, then the record of the feature you work on.
+- **During and after work:** keep the feature record current with the `feature-log` skill, in the same branch as the code.
+- **Superpowers files:** save designs and plans in the feature's folder (`docs/features/<slug>/`), not in `docs/superpowers/`.
+- **Patterns:** a pattern later code must follow becomes a path-scoped rule in `.claude/rules/`.
+- Do not use the `session-close`, `session-handoff` or `session-resume` skills in this project. Feature records replace them.
 
 ## Current state
 
-- Fresh Next.js 16 project. Nothing built yet.
-- Stack approved: Supabase + Vercel.
-- Next step: milestone 1 (CIM version control), starting with step 0: the user creates Supabase and Vercel accounts.
+See `docs/features/README.md`.

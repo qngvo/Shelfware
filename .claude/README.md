@@ -19,6 +19,7 @@ When a rule matters a lot, we make it enforced.
 | `rules/secrets.md` | Guidance that loads when Claude touches a settings file (`.env*`): no secrets in code, chat or git. |
 | `rules/claude-config.md` | Guidance that loads when Claude edits this folder: where each new rule or skill belongs. |
 | `skills/record-decision/` | A procedure: when you approve a choice, Claude adds it to `docs/decisions.md` in our format. You can also type `/record-decision`. |
+| `skills/feature-log/` | A procedure: keeps each feature's record in `docs/features/` current (status, decisions, progress, next step). This is how the repository stays the project's memory. |
 | `README.md` | This map. Claude does not load it as a rule. |
 
 Outside this folder:

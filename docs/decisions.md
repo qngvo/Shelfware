@@ -58,3 +58,24 @@ Each approved choice about how Shelfware is built: what we chose, why, and what 
   - The push/merge rule means a second "Allow" click in the app after your "yes" in chat.
   - Superpowers' optional visual companion loads a logo from its authors' website (version number only, no project data). Off switch: `SUPERPOWERS_DISABLE_TELEMETRY=1`.
 - **Revisit when:** Superpowers slows small changes more than it helps, or a second engineer joins.
+
+## 5. Project memory: the repository, one record per feature
+
+- **Date:** 2026-12-18
+- **Decision:**
+  - The repository is the project's memory. Any agent gets context by reading it, not from session notes or handoffs.
+  - Each feature has a folder `docs/features/<slug>/` with a living record (`README.md`: status, scope, decisions, progress, what failed, next step, where the code lives), plus its Superpowers design and plan.
+  - `docs/features/README.md` lists every feature and its status. Agents read it before any work.
+  - The `feature-log` skill keeps records current, in the same branch and commit as the code.
+  - Patterns that later code must follow become path-scoped rules in `.claude/rules/`.
+  - The personal `session-close`, `session-handoff` and `session-resume` skills are not used in this project. They stay for research work elsewhere.
+- **Why:**
+  - Session notes describe a conversation. A new agent needs the state of the product: what exists, why, and what comes next. That belongs next to the code, under version control, where it cannot drift from it.
+  - One folder per feature means one place to read. The design, the plan and the progress of a feature stay together.
+  - Rules that load when matching code is touched guide agents at the exact moment they need them.
+- **Considered and rejected:**
+  - Session notes in `SESSIONS/`: record conversations, not the product; a second log beside the code.
+  - Superpowers' default folders (`docs/superpowers/specs`, `plans`): splits one feature across two folders, with no record of status or decisions.
+- **Tradeoffs and risks:**
+  - A record is only useful if it is current. Fix: update it in the same commit as the code.
+  - The Remember plugin keeps its own personal session diary (`.remember/`, not in git). Kept by user choice; the feature records are the source of truth when they disagree.
