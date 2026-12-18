@@ -1,0 +1,12 @@
+{
+  "name": "shelfware-root",
+  "private": true,
+  "description": "Repository root. Shortcuts that run the web app in ./shelfware.",
+  "scripts": {
+    "dev": "npm --prefix shelfware run dev",
+    "build": "npm --prefix shelfware run build",
+    "start": "npm --prefix shelfware run start",
+    "lint": "npm --prefix shelfware run lint",
+    "setup": "npm --prefix shelfware install"
+  }
+}
