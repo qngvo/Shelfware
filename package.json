@@ -7,6 +7,7 @@
     "build": "npm --prefix shelfware run build",
     "start": "npm --prefix shelfware run start",
     "lint": "npm --prefix shelfware run lint",
+    "check": "npm --prefix shelfware run check",
     "setup": "npm --prefix shelfware install"
   }
 }
