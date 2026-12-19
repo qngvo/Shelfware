@@ -29,9 +29,13 @@ Source: "What Shelfware is" in `../../CLAUDE.md`. The deck builder splits into s
 |---|---|---|
 | CIM version control: upload versions, version history, compare versions, roll back | 2026-12-18 | No pain to solve. SharePoint, Teams and OneDrive already keep every version, with who and when. User decision. See decision 6 in `../decisions.md`. |
 
-## Blocked on
+## Setup
 
-- Supabase and Vercel accounts (user). Steps: `../setup.md`. Designs can start now. Building needs the accounts.
+Done on 2026-12-19. Supabase project `shelfware-dev` (Oregon) and Vercel project, live at https://shelfwareai.vercel.app. Vercel was imported through its GitHub connection, so pushes to `main` deploy there. Steps and checks: `../setup.md` (`npm run check:setup`).
+
+## Next step
+
+Design the AI deck builder (Superpowers brainstorming). First decision in that design: the AI provider (decision 6).
 
 ## How a feature record works
 
