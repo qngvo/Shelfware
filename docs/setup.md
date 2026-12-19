@@ -11,7 +11,7 @@ Both services have free plans. Nothing here costs money.
 3. Click **New project**:
    - **Name:** `shelfware-dev`. "dev" means for building and testing. Real client data never goes in this project. It gets its own project before real users start.
    - **Database password:** click **Generate a password** and save it in your password manager. Do not send it to Claude. The app does not use it yet.
-   - **Region:** **East US (North Virginia)** (decision 7 in `decisions.md`). This cannot be changed later.
+   - **Region:** **West US (Oregon)** (decision 8 in `decisions.md`). This cannot be changed later.
    - Leave the other options as they are. Click **Create new project** and wait 1–2 minutes.
 4. Find two values: click **Connect** at the top of the project page, or open **Project Settings → API Keys**.
    - **Project URL**: looks like `https://abcdefghij.supabase.co`.
@@ -39,7 +39,7 @@ Both services have free plans. Nothing here costs money.
    - **Environment Variables:** add the same two names and values as in Supabase step 5.
 5. Click **Deploy** and wait 1–2 minutes. Copy the link it shows (it ends in `.vercel.app`) and send it to Claude. Claude opens it to check that it works.
 
-The server region is Washington, D.C. (`iad1`), Vercel's default, next to the database. Nothing to change.
+Leave the server region at Vercel's default, Washington, D.C. (`iad1`). The database is in Oregon. Whether to move the server to Portland (`pdx1`) is decided when the first page reads the database (decision 8).
 
 What you get: each branch Claude pushes (always after your "yes") gets its own preview link. You can look at a change before it reaches `main`.
 

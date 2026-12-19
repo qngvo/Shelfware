@@ -102,3 +102,14 @@ Each approved choice about how Shelfware is built: what we chose, why, and what 
   - App server and database in the same area keep pages fast, because one page can make many database calls.
 - **Tradeoffs and risks:** A Supabase project cannot change region. To move, we make a new project and copy all data. A client that requires data in another country needs a project there.
 - **Revisit when:** a client asks for its data to stay in another country.
+- **Superseded by:** decision 8.
+
+## 8. Data location: United States, West (Oregon)
+
+- **Date:** 2026-12-19
+- **Decision:** The Supabase project `shelfware-dev` was created in West US (Oregon), not East US as decision 7 planned. Keep it there. Vercel's server region stays at its default, Washington, D.C. (`iad1`), for now. User decision.
+- **Why:**
+  - A Supabase project cannot change region. Moving means a new project and new keys, for no gain users would notice: both regions are in the US.
+  - No app code reads the database yet, so the distance between Vercel and Supabase costs nothing today.
+- **Tradeoffs and risks:** Once pages read the database, each call crosses the US, roughly 0.07 seconds per call. A page that makes several calls in a row adds this up. Fix, if needed: set Vercel's Function Region to Portland (`pdx1`). One setting, no cost.
+- **Revisit when:** the first feature that reads the database is built. Measure page speed then, and decide with the number.
