@@ -18,6 +18,7 @@
 
 | Feature | Status | What a banker gets | Record |
 |---|---|---|---|
+| HTML to PowerPoint, with an editor | Waiting for merge | Open an HTML deck, correct it in the browser, and download a PowerPoint file with real text, tables and charts. Every number that could not be carried over is listed. | [html-to-powerpoint](html-to-powerpoint/README.md) |
 | AI deck builder | Idea | Give Shelfware the company materials. Get a deck that tells one story: each slide makes one point, slides flow, and charts, logos, icons and tables carry the message instead of paragraphs. Opens and edits in PowerPoint. | — |
 | Logins, teams and deal access | Idea | Each user logs in and sees only the deals their team gives them. | — |
 
@@ -35,7 +36,7 @@ Done on 2026-12-19. Supabase project `shelfware-dev` (Oregon) and Vercel project
 
 ## Next step
 
-Design the AI deck builder (Superpowers brainstorming). First decision in that design: the AI provider (decision 6).
+The user looks at HTML to PowerPoint and decides on the merge. Then: design logins, teams and deal access, so decks can be saved on the server. After that: design the AI deck builder (first decision there: the AI provider, decision 6). The builder creates the same deck record that this feature edits and exports.
 
 ## How a feature record works
 
