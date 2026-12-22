@@ -1,8 +1,28 @@
-import { openDeck, removeDeck, saveDeck, listDecks } from "../../lib/deck/store.ts";
-import { buildPptx } from "../../lib/export-pptx/build-pptx.ts";
-import { importHtml } from "../../lib/import-html/import-html.ts";
+import { extractSlidesFromHtml } from "../../lib/converter/domExtractor.ts";
+import { DEFAULT_EXPORT_SETTINGS } from "../../lib/converter/exportSettings.ts";
+import { generatePptxFromSlides } from "../../lib/converter/pptxExporter.ts";
+import { DEFAULT_OPTIONS, getActiveRepository } from "../../lib/converter/storageRepository.ts";
+import { HTML_TEMPLATES } from "../../lib/converter/templates.ts";
+import type { AspectRatioKey, ExportSettings, SlideData } from "../../lib/converter/types.ts";
 
-const lab = { importHtml, buildPptx, openDeck, saveDeck, removeDeck, listDecks };
+const lab = {
+  templates: HTML_TEMPLATES.map(({ id, slideCount, aspectRatio }) => ({ id, slideCount, aspectRatio })),
+  convert: (html: string) => extractSlidesFromHtml(html, DEFAULT_OPTIONS, { autoDetectAspectRatio: true }),
+  convertTemplate: (id: string) => {
+    const template = HTML_TEMPLATES.find((t) => t.id === id);
+    if (!template) throw new Error(`No template ${id}`);
+    return extractSlidesFromHtml(template.html, { ...DEFAULT_OPTIONS, aspectRatio: template.aspectRatio });
+  },
+  /** The PowerPoint file as base64: a list of millions of numbers takes many seconds to leave the browser. */
+  exportDeck: async (slides: SlideData[], aspectRatio: AspectRatioKey, settings?: ExportSettings) => {
+    const { blob } = await generatePptxFromSlides(slides, "Test", aspectRatio, true, settings ?? DEFAULT_EXPORT_SETTINGS);
+    const reader = new FileReader();
+    reader.readAsDataURL(blob);
+    await new Promise((resolve) => reader.addEventListener("load", resolve));
+    return String(reader.result).split(",")[1];
+  },
+  repository: getActiveRepository(),
+};
 
 declare global {
   interface Window {

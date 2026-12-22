@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // The round developer badge covers the slide list.
+  devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

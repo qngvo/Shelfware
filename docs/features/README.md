@@ -36,7 +36,7 @@ Done on 2026-12-19. Supabase project `shelfware-dev` (Oregon) and Vercel project
 
 ## Next step
 
-The user looks at HTML to PowerPoint and decides on the merge. Then: design logins, teams and deal access, so decks can be saved on the server. After that: design the AI deck builder (first decision there: the AI provider, decision 6). The builder creates the same deck record that this feature edits and exports.
+The user looks at HTML to PowerPoint and decides on the merge. Then: design logins, teams and deal access, so decks can be saved on the server. After that: design the AI deck builder (first decision there: the AI provider, decision 6). The builder creates the same slides that this feature edits and exports.
 
 ## How a feature record works
 

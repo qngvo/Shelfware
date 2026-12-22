@@ -14,7 +14,9 @@
     "test:browser": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"tests/browser/*.test.ts\""
   },
   "dependencies": {
-    "lucide-react": "1.95.0",
+    "@google/genai": "2.32.0",
+    "jszip": "3.10.2",
+    "lucide-react": "0.546.0",
     "next": "16.5.2",
     "pptxgenjs": "4.0.1",
     "react": "19.3.1",
@@ -28,7 +30,6 @@
     "esbuild": "0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.2",
-    "jszip": "3.10.1",
     "playwright-core": "1.66.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"

@@ -17,7 +17,7 @@ When a rule matters a lot, we make it enforced.
 |---|---|
 | `settings.json` | **Enforced.** (1) Claude must ask you before every `git push` and `git merge`. (2) Claude cannot read `.env` / `.env.local` (the files with real passwords and keys). (3) Claude may run the quality check and read-only git commands without asking. |
 | `rules/secrets.md` | Guidance that loads when Claude touches a settings file (`.env*`): no secrets in code, chat or git. |
-| `rules/deck.md` | Guidance that loads when Claude touches the deck code: one deck record, never invent a number, never lose something in silence. |
+| `rules/deck.md` | Guidance that loads when Claude touches the converter: keep the user's SlidePress look, never invent a number, never lose content or an edit. |
 | `rules/claude-config.md` | Guidance that loads when Claude edits this folder: where each new rule or skill belongs. |
 | `skills/record-decision/` | A procedure: when you approve a choice, Claude adds it to `docs/decisions.md` in our format. You can also type `/record-decision`. |
 | `skills/feature-log/` | A procedure: keeps each feature's record in `docs/features/` current (status, decisions, progress, next step). This is how the repository stays the project's memory. |

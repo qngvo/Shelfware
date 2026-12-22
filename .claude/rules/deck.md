@@ -1,14 +1,16 @@
 ---
 paths:
-  - "shelfware/lib/**"
-  - "shelfware/components/**"
+  - "shelfware/lib/converter/**"
+  - "shelfware/components/converter/**"
+  - "shelfware/app/globals.css"
 ---
 
-# Deck rules
+# Converter rules
 
-- **One record.** Everything works on the `Deck` in `shelfware/lib/deck/types.ts`. Whatever creates slides (HTML import now, AI later) returns a `Deck`. Whatever outputs slides reads one. They never call each other.
-- **Never invent a number.** A chart value comes from a number printed in the source, or from the user. Do not measure, interpolate, round or default to zero. `null` means "no number" and stays empty.
-- **Never lose something in silence.** If a part of the source cannot be carried over, add an `ImportNote`.
-- **Edits are pure functions** in `shelfware/lib/deck/edit.ts`: deck in, new deck out. Screens call them; they hold no rules of their own.
-- **Changed the shape of `Deck`?** Saved decks have the old shape. Raise the database version in `store.ts` and convert them there.
+- **The look is the user's own.** The screens are the user's SlidePress design, carried over exactly. Do not redesign, restyle, move, rename or remove anything on screen unless the user asks for that change.
+- **One set of slides.** Everything works on `SlideData` in `shelfware/lib/converter/types.ts`. Import creates it (AI may later), the editor changes it, export reads it.
+- **Never invent a number.** A chart value comes from a number printed in the source, or from the user. Do not measure, interpolate or round. If one is missing, leave the chart blank with a warning.
+- **Never lose something in silence.** If a part of the source cannot be carried over, add a warning to the conversion notes.
+- **Never lose an edit.** Converting again replaces all edits. Do it only when the file or a conversion option changed, and keep Undo working.
+- **Changed the shape of `SlideData`?** Saved decks have the old shape. Raise the database version in `storageRepository.ts` and convert them there.
 - **Changed import or export?** Open the exported file in PowerPoint and look. A file that passes the tests can still look wrong.

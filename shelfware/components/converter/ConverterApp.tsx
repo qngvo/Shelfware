@@ -1,0 +1,1855 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Code2,
+  Columns2,
+  Download,
+  Layers,
+  Loader2,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Redo2,
+  Save,
+  Scan,
+  SlidersHorizontal,
+  Sparkles,
+  Undo2,
+  Upload,
+} from 'lucide-react';
+import { DecksView } from './DecksView';
+import { ElementInspector } from './ElementInspector';
+import { ExportModal } from './ExportModal';
+import { GuideView } from './GuideView';
+import { HtmlSourcePreview } from './HtmlSourcePreview';
+import { EditorChatPanel } from './EditorChatPanel';
+import { SlideFilmstrip } from './SlideFilmstrip';
+import { SlideRenderer } from './SlideRenderer';
+import { TemplatesView } from './TemplatesView';
+import { HTML_TEMPLATES } from '@/lib/converter/templates';
+import { ASPECT_PRESETS, computeDeckSummary } from '@/lib/converter/convertUtils';
+import { extractSlidesFromHtml } from '@/lib/converter/domExtractor';
+import {
+  alignElements,
+  applyArrowNudge,
+  autoAlignAndDistribute,
+  clampSidebarWidth,
+  createHistory,
+  distributeElements,
+  pushHistory,
+  redoHistory,
+  SIDEBAR_WIDTH_BOUNDS,
+  undoHistory,
+  type AlignAction,
+  type AlignTarget,
+  type DistributeAction,
+  type ElementBounds,
+  type HistoryState,
+} from '@/lib/converter/editorUtils';
+import {
+  DEFAULT_EXPORT_SETTINGS,
+  getTransitionSummaryLabel,
+  resolveExportSlideIndices,
+  sanitizeExportSettings,
+  type ExportScope,
+} from '@/lib/converter/exportSettings';
+import { generatePptxFromSlides, triggerBlobDownload } from '@/lib/converter/pptxExporter';
+import { applyQaPatchesToElements } from '@/lib/converter/qaUtils';
+import {
+  applySlideEditPlan,
+  type EditorChatMessage,
+  type SlideEditPlan,
+} from '@/lib/converter/editorAiUtils';
+import { analyzeSlideWithVisionQa } from '@/lib/converter/slideSnapshot';
+import {
+  DEFAULT_OPTIONS,
+  generateRecordId,
+  getActiveRepository,
+  type BrandKitRecord,
+  type SavedDeckRecord,
+  type StoredDraft,
+} from '@/lib/converter/storageRepository';
+import type {
+  AspectRatioKey,
+  ConversionOptions,
+  DiagramMode,
+  ExportSettings,
+  ExtractionWarning,
+  HtmlTemplate,
+  SlideData,
+  SlideElement,
+  UnparsedChartFallback,
+} from '@/lib/converter/types';
+
+type ActiveRoute = 'converter' | 'decks' | 'templates' | 'guide';
+type PreviewMode = 'pptx' | 'compare' | 'html';
+
+const EXPORT_SETTINGS_STORAGE_KEY = 'shelfware_export_settings_v1';
+const PANEL_WIDTHS_STORAGE_KEY = 'shelfware_panel_widths_v1';
+const DRAFT_SAVE_DELAY_MS = 400;
+
+interface PanelWidths {
+  left: number;
+  right: number;
+}
+
+function loadPanelWidths(): PanelWidths {
+  try {
+    const raw = window.localStorage.getItem(PANEL_WIDTHS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PanelWidths>;
+      return {
+        left: clampSidebarWidth(
+          parsed.left ?? SIDEBAR_WIDTH_BOUNDS.left.default,
+          SIDEBAR_WIDTH_BOUNDS.left.min,
+          SIDEBAR_WIDTH_BOUNDS.left.max
+        ),
+        right: clampSidebarWidth(
+          parsed.right ?? SIDEBAR_WIDTH_BOUNDS.right.default,
+          SIDEBAR_WIDTH_BOUNDS.right.min,
+          SIDEBAR_WIDTH_BOUNDS.right.max
+        ),
+      };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return {
+    left: SIDEBAR_WIDTH_BOUNDS.left.default,
+    right: SIDEBAR_WIDTH_BOUNDS.right.default,
+  };
+}
+
+function loadExportSettings(): ExportSettings {
+  try {
+    const raw = window.localStorage.getItem(EXPORT_SETTINGS_STORAGE_KEY);
+    if (raw) return sanitizeExportSettings(JSON.parse(raw));
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_EXPORT_SETTINGS;
+}
+
+const FIRST_DRAFT: StoredDraft = {
+  html: HTML_TEMPLATES[0].html,
+  deckTitle: HTML_TEMPLATES[0].name,
+  options: { ...DEFAULT_OPTIONS, aspectRatio: HTML_TEMPLATES[0].aspectRatio },
+  activeDeckId: null,
+};
+
+/** The file and options a set of slides was converted from. */
+interface Conversion {
+  html: string;
+  options: string;
+}
+
+/** Options that do not change the slides, such as speaker notes, are left out on purpose. */
+function conversionOf(html: string, options: ConversionOptions): Conversion {
+  const { aspectRatio, splitMode, preserveSvgs, diagramMode, unparsedChartFallback, skipHidden, scaleText } = options;
+  return {
+    html,
+    options: [aspectRatio, splitMode, preserveSvgs, diagramMode, unparsedChartFallback, skipHidden, scaleText].join('|'),
+  };
+}
+
+function isSameConversion(a: Conversion | null, b: Conversion): boolean {
+  return a !== null && a.html === b.html && a.options === b.options;
+}
+
+/** Opens the work saved in this browser, then starts the converter with it. */
+export default function ConverterApp() {
+  const [draft, setDraft] = useState<StoredDraft | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void getActiveRepository()
+      .loadDraft()
+      .catch(() => null)
+      .then((saved) => {
+        if (!cancelled) setDraft(saved ?? FIRST_DRAFT);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return draft ? <Converter initial={draft} /> : null;
+}
+
+function Converter({ initial }: { initial: StoredDraft }) {
+  const [route, setRoute] = useState<ActiveRoute>('converter');
+  const [html, setHtml] = useState<string>(initial.html);
+  const [deckTitle, setDeckTitle] = useState<string>(initial.deckTitle);
+  const [options, setOptions] = useState<ConversionOptions>(initial.options);
+
+  const repository = useMemo(() => getActiveRepository(), []);
+  const [slideHistory, setSlideHistory] = useState<HistoryState<SlideData[]>>(() =>
+    createHistory(initial.work?.slides ?? [], 50)
+  );
+  const slides = slideHistory.present;
+  const canUndo = slideHistory.past.length > 0;
+  const canRedo = slideHistory.future.length > 0;
+
+  const [warnings, setWarnings] = useState<ExtractionWarning[]>(initial.work?.warnings ?? []);
+  const [detectedSlideSize, setDetectedSlideSize] = useState<{ width: number; height: number } | null>(
+    initial.work?.detectedSlideSize ?? null
+  );
+  const [isParsing, setIsParsing] = useState<boolean>(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+
+  const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
+  const [selectedElementIds, setSelectedElementIds] = useState<string[]>([]);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('pptx');
+  const [showOptionsMenu, setShowOptionsMenu] = useState<boolean>(false);
+  const [showWireframe, setShowWireframe] = useState<boolean>(false);
+  const [showSlidesPanel, setShowSlidesPanel] = useState<boolean>(true);
+  const [showInspector, setShowInspector] = useState<boolean>(true);
+  const [rightTab, setRightTab] = useState<'layers' | 'editor'>('layers');
+  const [editorMessages, setEditorMessages] = useState<EditorChatMessage[]>([]);
+  const [panelWidths, setPanelWidths] = useState<PanelWidths>(() => loadPanelWidths());
+  const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
+  const resizeDragRef = useRef<{ side: 'left' | 'right'; startX: number; startWidth: number } | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
+
+  const [showExportModal, setShowExportModal] = useState<boolean>(false);
+  const [exportSettings, setExportSettings] = useState<ExportSettings>(() => loadExportSettings());
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const [savedDecks, setSavedDecks] = useState<SavedDeckRecord[]>([]);
+  const [activeDeckId, setActiveDeckId] = useState<string | null>(initial.activeDeckId);
+  const [brandKits, setBrandKits] = useState<BrandKitRecord[]>([]);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const optionsMenuRef = useRef<HTMLDivElement>(null);
+  const parseRunIdRef = useRef<number>(0);
+  const qaRunIdRef = useRef<number>(0);
+  const autoDetectNextRef = useRef<boolean>(false);
+  /** The conversion the slides on screen came from. While it still matches, converting again would only wipe edits. */
+  const convertedRef = useRef<Conversion | null>(
+    initial.work ? conversionOf(initial.html, initial.options) : null
+  );
+
+  // Hydrate saved decks and brand kits via repository adapter
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const [decks, kits] = await Promise.all([
+        repository.listDecks(),
+        repository.listBrandKits(),
+      ]);
+      if (cancelled) return;
+      setSavedDecks(decks);
+      setBrandKits(kits);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [repository]);
+
+  // Keep the active draft, with its edits, so a refresh continues where the user stopped
+  useEffect(() => {
+    let pending = true;
+    const save = () => {
+      if (!pending) return;
+      pending = false;
+      // While a new file is being converted, the slides on screen still belong to the old one.
+      const isCurrent = isSameConversion(convertedRef.current, conversionOf(html, options));
+      const work = isCurrent && slides.length > 0 ? { slides, warnings, detectedSlideSize } : undefined;
+      repository.saveDraft({ html, deckTitle, options, activeDeckId, work }).catch(() => {
+        // Ignore storage errors: the deck stays open and can still be exported
+      });
+    };
+    const timer = window.setTimeout(save, DRAFT_SAVE_DELAY_MS);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [repository, html, deckTitle, options, activeDeckId, slides, warnings, detectedSlideSize]);
+
+  // Persist batch export settings separately so branding survives deck changes
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify(exportSettings));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [exportSettings]);
+
+  // Persist dragged sidebar widths
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PANEL_WIDTHS_STORAGE_KEY, JSON.stringify(panelWidths));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [panelWidths]);
+
+  // Handle pointer dragging of left/right column resize dividers
+  useEffect(() => {
+    if (!resizingSide) return;
+
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const handleMove = (e: PointerEvent) => {
+      const drag = resizeDragRef.current;
+      if (!drag) return;
+      const dx = e.clientX - drag.startX;
+      if (drag.side === 'left') {
+        const nextW = clampSidebarWidth(
+          drag.startWidth + dx,
+          SIDEBAR_WIDTH_BOUNDS.left.min,
+          SIDEBAR_WIDTH_BOUNDS.left.max
+        );
+        setPanelWidths((prev) => (prev.left === nextW ? prev : { ...prev, left: nextW }));
+      } else {
+        const nextW = clampSidebarWidth(
+          drag.startWidth - dx,
+          SIDEBAR_WIDTH_BOUNDS.right.min,
+          SIDEBAR_WIDTH_BOUNDS.right.max
+        );
+        setPanelWidths((prev) => (prev.right === nextW ? prev : { ...prev, right: nextW }));
+      }
+    };
+
+    const handleUp = () => {
+      resizeDragRef.current = null;
+      setResizingSide(null);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  }, [resizingSide]);
+
+  const startPanelResize = useCallback(
+    (side: 'left' | 'right', e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      resizeDragRef.current = {
+        side,
+        startX: e.clientX,
+        startWidth: side === 'left' ? panelWidths.left : panelWidths.right,
+      };
+      setResizingSide(side);
+    },
+    [panelWidths.left, panelWidths.right]
+  );
+
+  // Close Options dropdown on outside click or Escape
+  useEffect(() => {
+    if (!showOptionsMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target as Node)) {
+        setShowOptionsMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowOptionsMenu(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showOptionsMenu]);
+
+  // Silent background Vision AI QA/QC pass — applies fixes automatically with zero UI indicators.
+  // Cancelled immediately if the user manually edits any slide element so it never overrides user edits.
+  const runSilentBackgroundQa = useCallback(
+    async (targetSlides: SlideData[], sourceHtml: string, aspectRatio: AspectRatioKey) => {
+      const qaRunId = ++qaRunIdRef.current;
+      if (targetSlides.length === 0) return;
+
+      const preset = ASPECT_PRESETS[aspectRatio] || ASPECT_PRESETS['16:9'];
+
+      for (let i = 0; i < targetSlides.length; i++) {
+        if (qaRunId !== qaRunIdRef.current) return;
+        const slide = targetSlides[i];
+        try {
+          const result = await analyzeSlideWithVisionQa(slide, sourceHtml, aspectRatio);
+          if (qaRunId !== qaRunIdRef.current) return;
+
+          if (result.patches.length > 0) {
+            const applied = applyQaPatchesToElements(
+              slide.elements,
+              result.patches,
+              preset.widthIn,
+              preset.heightIn
+            );
+            if (applied.appliedCount > 0) {
+              setSlideHistory((prev) => ({
+                ...prev,
+                present: prev.present.map((s) =>
+                  s.id === slide.id ? { ...s, elements: applied.elements } : s
+                ),
+              }));
+            }
+          }
+        } catch {
+          // Run silently: ignore transient background QA errors without cluttering UI
+          return;
+        }
+      }
+    },
+    []
+  );
+
+  const runExtraction = useCallback(
+    async (sourceHtml: string, opts: ConversionOptions, autoDetectAspectRatio = false) => {
+      const runId = ++parseRunIdRef.current;
+      qaRunIdRef.current += 1;
+      setParseError(null);
+
+      if (!sourceHtml.trim()) {
+        convertedRef.current = conversionOf(sourceHtml, opts);
+        setSlideHistory(createHistory([], 50));
+        setWarnings([]);
+        setDetectedSlideSize(null);
+        setSelectedElementIds([]);
+        setActiveSlideIndex(0);
+        setIsParsing(false);
+        return;
+      }
+
+      setIsParsing(true);
+      try {
+        const result = await extractSlidesFromHtml(sourceHtml, opts, {
+          autoDetectAspectRatio,
+        });
+        if (runId !== parseRunIdRef.current) return;
+        // Same file, other option: the new slides replace the edited ones, so Undo must be able to bring them back
+        const isSameFile = convertedRef.current?.html === sourceHtml;
+        convertedRef.current = conversionOf(sourceHtml, { ...opts, aspectRatio: result.resolvedAspectRatio });
+        setSlideHistory((prev) =>
+          isSameFile && prev.present.length > 0
+            ? pushHistory(prev, result.slides)
+            : createHistory(result.slides, 50)
+        );
+        setWarnings(result.warnings);
+        setDetectedSlideSize(result.detectedSlideSize || null);
+        if (autoDetectAspectRatio && result.resolvedAspectRatio !== opts.aspectRatio) {
+          setOptions((prev) => ({
+            ...prev,
+            aspectRatio: result.resolvedAspectRatio,
+          }));
+        }
+        setActiveSlideIndex((prev) =>
+          result.slides.length === 0 ? 0 : Math.min(prev, result.slides.length - 1)
+        );
+        setSelectedElementIds([]);
+
+        if (opts.autoQaQc && result.slides.length > 0) {
+          void runSilentBackgroundQa(result.slides, sourceHtml, result.resolvedAspectRatio);
+        }
+      } catch (err) {
+        if (runId !== parseRunIdRef.current) return;
+        setParseError(
+          err instanceof Error ? err.message : 'Unable to parse HTML content.'
+        );
+      } finally {
+        if (runId === parseRunIdRef.current) {
+          setIsParsing(false);
+        }
+      }
+    },
+    [runSilentBackgroundQa]
+  );
+
+  // Extract whenever HTML or conversion options change
+  useEffect(() => {
+    if (isSameConversion(convertedRef.current, conversionOf(html, options))) return;
+    const shouldAutoDetect = autoDetectNextRef.current;
+    autoDetectNextRef.current = false;
+    const timer = window.setTimeout(() => {
+      void runExtraction(html, options, shouldAutoDetect);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [html, options, runExtraction]);
+
+  // Auto-dismiss export confirmation banner after 4.5s
+  useEffect(() => {
+    if (!exportNotice) return;
+    const t = window.setTimeout(() => setExportNotice(null), 4500);
+    return () => window.clearTimeout(t);
+  }, [exportNotice]);
+
+  const activeSlide = slides[activeSlideIndex] || null;
+  const summary = useMemo(() => computeDeckSummary(slides), [slides]);
+
+  const commitSlidesChange = useCallback((updater: (prev: SlideData[]) => SlideData[]) => {
+    qaRunIdRef.current += 1; // Cancel any silent background QA once the user edits
+    setSlideHistory((prev) => pushHistory(prev, updater(prev.present)));
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    qaRunIdRef.current += 1;
+    setSlideHistory((prev) => undoHistory(prev));
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    qaRunIdRef.current += 1;
+    setSlideHistory((prev) => redoHistory(prev));
+  }, []);
+
+  const handleUpdateElement = useCallback(
+    (elementId: string, updater: (el: SlideElement) => SlideElement) => {
+      commitSlidesChange((prev) =>
+        prev.map((slide, idx) =>
+          idx === activeSlideIndex
+            ? {
+                ...slide,
+                elements: slide.elements.map((el) =>
+                  el.id === elementId ? updater(el) : el
+                ),
+              }
+            : slide
+        )
+      );
+    },
+    [activeSlideIndex, commitSlidesChange]
+  );
+
+  const handleApplyEditPlan = useCallback(
+    (plan: SlideEditPlan): string[] => {
+      if (!activeSlide) return [];
+      const preset = ASPECT_PRESETS[options.aspectRatio] || ASPECT_PRESETS['16:9'];
+      const result = applySlideEditPlan(activeSlide, plan, preset.widthIn, preset.heightIn);
+      if (result.appliedCount === 0 && !result.changedBackground) return [];
+      commitSlidesChange((prev) =>
+        prev.map((slide, idx) => (idx === activeSlideIndex ? result.slide : slide))
+      );
+      if (result.deletedIds.length > 0) {
+        const deletedSet = new Set(result.deletedIds);
+        setSelectedElementIds((prev) => prev.filter((id) => !deletedSet.has(id)));
+      }
+      return result.summaryLabels;
+    },
+    [activeSlide, activeSlideIndex, options.aspectRatio, commitSlidesChange]
+  );
+
+  const handleCommitBounds = useCallback(
+    (elementId: string, bounds: ElementBounds) => {
+      handleUpdateElement(elementId, (el) => ({
+        ...el,
+        x: bounds.x,
+        y: bounds.y,
+        w: bounds.w,
+        h: bounds.h,
+      }));
+    },
+    [handleUpdateElement]
+  );
+
+  const handleSelectElement = useCallback(
+    (id: string | null, opts?: { additive?: boolean }) => {
+      if (id === null) {
+        setSelectedElementIds([]);
+        return;
+      }
+      if (opts?.additive) {
+        setSelectedElementIds((prev) =>
+          prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+        );
+      } else {
+        setSelectedElementIds([id]);
+      }
+    },
+    []
+  );
+
+  const handleApplyBatchBounds = useCallback(
+    (updates: Map<string, ElementBounds>) => {
+      if (updates.size === 0) return;
+      commitSlidesChange((prev) =>
+        prev.map((slide, idx) =>
+          idx === activeSlideIndex
+            ? {
+                ...slide,
+                elements: slide.elements.map((el) => {
+                  const next = updates.get(el.id);
+                  return next ? { ...el, x: next.x, y: next.y, w: next.w, h: next.h } : el;
+                }),
+              }
+            : slide
+        )
+      );
+    },
+    [activeSlideIndex, commitSlidesChange]
+  );
+
+  const handleDeleteElement = useCallback(
+    (elementId: string) => {
+      commitSlidesChange((prev) =>
+        prev.map((slide, idx) =>
+          idx === activeSlideIndex
+            ? {
+                ...slide,
+                elements: slide.elements.filter((el) => el.id !== elementId),
+              }
+            : slide
+        )
+      );
+      setSelectedElementIds((prev) => prev.filter((id) => id !== elementId));
+    },
+    [activeSlideIndex, commitSlidesChange]
+  );
+
+  const handleDeleteSelected = useCallback(() => {
+    if (selectedElementIds.length === 0) return;
+    const removeSet = new Set(selectedElementIds);
+    commitSlidesChange((prev) =>
+      prev.map((slide, idx) =>
+        idx === activeSlideIndex
+          ? {
+              ...slide,
+              elements: slide.elements.filter((el) => !removeSet.has(el.id)),
+            }
+          : slide
+      )
+    );
+    setSelectedElementIds([]);
+  }, [activeSlideIndex, selectedElementIds, commitSlidesChange]);
+
+  const handleMoveSlide = useCallback(
+    (index: number, direction: -1 | 1) => {
+      commitSlidesChange((prev) => {
+        const target = index + direction;
+        if (target < 0 || target >= prev.length) return prev;
+        const next = [...prev];
+        const [moved] = next.splice(index, 1);
+        next.splice(target, 0, moved);
+        return next.map((s, i) => ({ ...s, index: i }));
+      });
+      setActiveSlideIndex((prev) => {
+        if (prev === index) return index + direction;
+        if (prev === index + direction) return index;
+        return prev;
+      });
+    },
+    [commitSlidesChange]
+  );
+
+  const handleDuplicateSlide = useCallback(
+    (index: number) => {
+      commitSlidesChange((prev) => {
+        const source = prev[index];
+        if (!source) return prev;
+        const copy: SlideData = {
+          ...source,
+          id: `${source.id}-copy-${Date.now()}`,
+          title: `${source.title} (Copy)`,
+          elements: source.elements.map((el) => ({
+            ...el,
+            id: `${el.id}-c${Math.random().toString(36).slice(2, 6)}`,
+          })),
+        };
+        const next = [...prev];
+        next.splice(index + 1, 0, copy);
+        return next.map((s, i) => ({ ...s, index: i }));
+      });
+      setActiveSlideIndex(index + 1);
+    },
+    [commitSlidesChange]
+  );
+
+  const handleToggleExclude = useCallback(
+    (index: number) => {
+      commitSlidesChange((prev) =>
+        prev.map((s, i) => (i === index ? { ...s, excluded: !s.excluded } : s))
+      );
+    },
+    [commitSlidesChange]
+  );
+
+  const activePreset = ASPECT_PRESETS[options.aspectRatio] || ASPECT_PRESETS['16:9'];
+
+  const handleAlignSelected = useCallback(
+    (action: AlignAction, target: AlignTarget) => {
+      if (!activeSlide || selectedElementIds.length === 0) return;
+      const selectedSet = new Set(selectedElementIds);
+      const targets = activeSlide.elements.filter((el) => selectedSet.has(el.id) && !el.hidden);
+      if (targets.length === 0) return;
+      const updates = alignElements(
+        targets,
+        action,
+        activePreset.widthIn,
+        activePreset.heightIn,
+        target
+      );
+      handleApplyBatchBounds(updates);
+    },
+    [activeSlide, selectedElementIds, activePreset.widthIn, activePreset.heightIn, handleApplyBatchBounds]
+  );
+
+  const handleDistributeSelected = useCallback(
+    (axis: DistributeAction) => {
+      if (!activeSlide || selectedElementIds.length < 3) return;
+      const selectedSet = new Set(selectedElementIds);
+      const targets = activeSlide.elements.filter((el) => selectedSet.has(el.id) && !el.hidden);
+      if (targets.length < 3) return;
+      const updates = distributeElements(
+        targets,
+        axis,
+        activePreset.widthIn,
+        activePreset.heightIn
+      );
+      handleApplyBatchBounds(updates);
+    },
+    [activeSlide, selectedElementIds, activePreset.widthIn, activePreset.heightIn, handleApplyBatchBounds]
+  );
+
+  const handleAutoAlignAndDistribute = useCallback(() => {
+    if (!activeSlide || selectedElementIds.length === 0) return;
+    const selectedSet = new Set(selectedElementIds);
+    const targets = activeSlide.elements.filter((el) => selectedSet.has(el.id) && !el.hidden);
+    if (targets.length === 0) return;
+    const { updates } = autoAlignAndDistribute(
+      targets,
+      activePreset.widthIn,
+      activePreset.heightIn
+    );
+    handleApplyBatchBounds(updates);
+  }, [activeSlide, selectedElementIds, activePreset.widthIn, activePreset.heightIn, handleApplyBatchBounds]);
+
+  // Keyboard shortcuts for direct canvas editing: Undo/Redo, Arrow nudge, Delete, Escape
+  useEffect(() => {
+    if (route !== 'converter' || showExportModal || showOptionsMenu) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditingField =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditingField) return;
+
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+
+      if (selectedElementIds.length === 0 || !activeSlide) return;
+
+      if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown'
+      ) {
+        const selectedSet = new Set(selectedElementIds);
+        const targets = activeSlide.elements.filter((item) => selectedSet.has(item.id));
+        if (targets.length === 0) return;
+        e.preventDefault();
+        const updates = new Map<string, ElementBounds>();
+        for (const el of targets) {
+          updates.set(
+            el.id,
+            applyArrowNudge(el, e.key, e.shiftKey, activePreset.widthIn, activePreset.heightIn)
+          );
+        }
+        handleApplyBatchBounds(updates);
+        return;
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeleteSelected();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        setSelectedElementIds([]);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    route,
+    showExportModal,
+    showOptionsMenu,
+    selectedElementIds,
+    activeSlide,
+    activePreset.widthIn,
+    activePreset.heightIn,
+    handleUndo,
+    handleRedo,
+    handleApplyBatchBounds,
+    handleDeleteSelected,
+  ]);
+
+  const handleFileRead = useCallback((file: File | undefined) => {
+    if (!file) return;
+    if (
+      !/\.html?$/i.test(file.name) &&
+      file.type &&
+      !file.type.includes('html') &&
+      !file.type.includes('text')
+    ) {
+      setParseError('Please upload an .html or .htm file.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      autoDetectNextRef.current = true;
+      convertedRef.current = null;
+      setHtml(content);
+      setOptions((prev) => ({ ...prev }));
+      setActiveDeckId(null);
+      setDeckTitle(file.name.replace(/\.html?$/i, '').replace(/[-_]+/g, ' '));
+      setRoute('converter');
+      setActiveSlideIndex(0);
+      setSelectedElementIds([]);
+      setExportError(null);
+    };
+    reader.onerror = () => setParseError('Could not read the selected file.');
+    reader.readAsText(file);
+  }, []);
+
+  const handleUseTemplate = useCallback((tpl: HtmlTemplate) => {
+    autoDetectNextRef.current = false;
+    convertedRef.current = null;
+    setHtml(tpl.html);
+    setActiveDeckId(null);
+    setDeckTitle(tpl.name);
+    setOptions((prev) => ({
+      ...prev,
+      aspectRatio: tpl.aspectRatio,
+      splitMode: 'auto',
+    }));
+    setActiveSlideIndex(0);
+    setSelectedElementIds([]);
+    setRoute('converter');
+    setExportError(null);
+  }, []);
+
+  const handleSaveCurrentDeck = useCallback(async () => {
+    if (!html.trim()) return;
+    try {
+      const now = Date.now();
+      const existing = activeDeckId ? savedDecks.find((d) => d.id === activeDeckId) : undefined;
+      const record: SavedDeckRecord = {
+        id: existing?.id || generateRecordId('deck'),
+        title: deckTitle.trim() || 'Untitled presentation',
+        html,
+        aspectRatio: options.aspectRatio,
+        slideCount: slides.length,
+        options,
+        work: { slides, warnings, detectedSlideSize },
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
+      };
+      const saved = await repository.saveDeck(record);
+      setActiveDeckId(saved.id);
+      setSavedDecks(await repository.listDecks());
+      setExportNotice(`Saved "${saved.title}" locally.`);
+    } catch {
+      setExportError('Could not save deck — browser storage may be full.');
+    }
+  }, [activeDeckId, savedDecks, deckTitle, html, options, slides, warnings, detectedSlideSize, repository]);
+
+  const handleOpenSavedDeck = useCallback((deck: SavedDeckRecord) => {
+    autoDetectNextRef.current = false;
+    parseRunIdRef.current += 1; // Stop a conversion that is still running for the deck being left
+    qaRunIdRef.current += 1;
+    setIsParsing(false);
+    convertedRef.current = deck.work ? conversionOf(deck.html, deck.options) : null;
+    setSlideHistory(createHistory(deck.work?.slides ?? [], 50));
+    setWarnings(deck.work?.warnings ?? []);
+    setDetectedSlideSize(deck.work?.detectedSlideSize ?? null);
+    setActiveDeckId(deck.id);
+    setDeckTitle(deck.title);
+    setHtml(deck.html);
+    setOptions(deck.options);
+    setActiveSlideIndex(0);
+    setSelectedElementIds([]);
+    setRoute('converter');
+    setExportError(null);
+  }, []);
+
+  const handleDuplicateSavedDeck = useCallback(
+    async (deck: SavedDeckRecord) => {
+      const now = Date.now();
+      await repository.saveDeck({
+        ...deck,
+        id: generateRecordId('deck'),
+        title: `${deck.title} (Copy)`,
+        createdAt: now,
+        updatedAt: now,
+      });
+      setSavedDecks(await repository.listDecks());
+    },
+    [repository]
+  );
+
+  const handleDeleteSavedDeck = useCallback(
+    async (id: string) => {
+      const title = savedDecks.find((d) => d.id === id)?.title ?? 'this deck';
+      if (!window.confirm(`Delete "${title}"? This cannot be undone.`)) return;
+      await repository.deleteDeck(id);
+      if (activeDeckId === id) setActiveDeckId(null);
+      setSavedDecks(await repository.listDecks());
+    },
+    [repository, activeDeckId, savedDecks]
+  );
+
+  const handleSaveBrandKit = useCallback(
+    async (name: string, nextSettings: ExportSettings): Promise<string> => {
+      const now = Date.now();
+      const record: BrandKitRecord = {
+        id: generateRecordId('kit'),
+        name,
+        settings: nextSettings,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const saved = await repository.saveBrandKit(record);
+      setBrandKits(await repository.listBrandKits());
+      setExportNotice(`Saved brand kit "${name}".`);
+      return saved.id;
+    },
+    [repository]
+  );
+
+  const handleDeleteBrandKit = useCallback(
+    async (id: string) => {
+      await repository.deleteBrandKit(id);
+      setBrandKits(await repository.listBrandKits());
+    },
+    [repository]
+  );
+
+  const handleExport = useCallback(
+    async (scope: ExportScope, rangeInput: string) => {
+      setExportError(null);
+      setExportNotice(null);
+      if (slides.length === 0) {
+        setExportError('Upload an HTML file first before exporting.');
+        return;
+      }
+      const resolved = resolveExportSlideIndices(slides, scope, activeSlideIndex, rangeInput);
+      if (resolved.error || resolved.indices.length === 0) {
+        setExportError(resolved.error || 'No slides selected for export.');
+        return;
+      }
+      // Explicitly picked slides via Current or Range should always export even if marked excluded
+      const exportSlides = resolved.indices.map((idx) => ({
+        ...slides[idx],
+        excluded: false,
+      }));
+      setIsExporting(true);
+      try {
+        const result = await generatePptxFromSlides(
+          exportSlides,
+          deckTitle,
+          options.aspectRatio,
+          options.includeNotes,
+          exportSettings
+        );
+        triggerBlobDownload(result.blob, result.filename);
+        const extras: string[] = [];
+        if (result.appliedTransition) {
+          extras.push(getTransitionSummaryLabel(exportSettings.transition));
+        }
+        if (result.appliedFooter) {
+          extras.push('master footer applied');
+        }
+        setExportNotice(
+          `Exported ${result.filename} (${result.slideCount} ${result.slideCount === 1 ? 'slide' : 'slides'}, ${result.elementCount} editable objects${extras.length > 0 ? ` · ${extras.join(' · ')}` : ''})`
+        );
+        setShowExportModal(false);
+      } catch (err) {
+        setExportError(err instanceof Error ? err.message : 'Failed to generate PPTX file.');
+      } finally {
+        setIsExporting(false);
+      }
+    },
+    [slides, activeSlideIndex, deckTitle, options.aspectRatio, options.includeNotes, exportSettings]
+  );
+
+  return (
+    <div
+      className="flex min-h-screen flex-col overflow-x-hidden bg-[#f4f6f9] text-slate-900 lg:h-screen lg:overflow-hidden"
+      onDragOver={(e) => {
+        if (route !== 'converter') return;
+        e.preventDefault();
+        setIsDraggingFile(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+        setIsDraggingFile(false);
+      }}
+      onDrop={(e) => {
+        if (route !== 'converter') return;
+        e.preventDefault();
+        setIsDraggingFile(false);
+        handleFileRead(e.dataTransfer.files?.[0]);
+      }}
+    >
+      {/* Hidden file input shared by Upload buttons */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".html,.htm,text/html"
+        className="hidden"
+        onChange={(e) => {
+          handleFileRead(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Top Bar Contract: 3 clean zones */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-2.5 sm:gap-6 sm:px-6">
+        <button
+          type="button"
+          onClick={() => setRoute('converter')}
+          className="font-display text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 sm:text-lg focus-visible:outline-2 focus-visible:outline-blue-600 rounded"
+        >
+          Shelfware
+        </button>
+
+        <nav
+          aria-label="Main navigation"
+          className="flex items-center gap-2.5 text-[11px] font-medium sm:gap-6 sm:text-sm"
+        >
+          {(
+            [
+              { id: 'converter', label: 'Converter' },
+              { id: 'decks', label: 'Decks' },
+              { id: 'templates', label: 'Templates' },
+              { id: 'guide', label: 'Guide' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setRoute(item.id)}
+              className={`relative py-1 transition-colors whitespace-nowrap shrink-0 ${
+                route === item.id
+                  ? 'text-slate-900 font-semibold'
+                  : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              {item.label}
+              {route === item.id && (
+                <span className="absolute right-0 -bottom-[17px] left-0 h-0.5 bg-blue-700" />
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={isExporting || summary.includedSlides === 0}
+            onClick={() => {
+              setExportError(null);
+              setShowExportModal(true);
+            }}
+            aria-label="Export PPTX"
+            className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 sm:gap-1.5 sm:px-4 sm:py-2 sm:text-xs"
+          >
+            {isExporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            <span className="sm:hidden">{isExporting ? '…' : 'Export'}</span>
+            <span className="hidden sm:inline">{isExporting ? 'Exporting…' : 'Export PPTX'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Inline feedback banner for export or errors */}
+      {(exportNotice || exportError || parseError) && (
+        <div
+          role={exportError || parseError ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-4 border-b px-5 py-2 text-xs font-medium ${
+            exportError || parseError
+              ? 'border-red-200 bg-red-50 text-red-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {exportError || parseError ? (
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />
+            ) : (
+              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+            )}
+            <span>{exportError || parseError || exportNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setExportError(null);
+              setParseError(null);
+              setExportNotice(null);
+            }}
+            className="text-current underline whitespace-nowrap"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {route === 'decks' && (
+        <DecksView
+          decks={savedDecks}
+          activeDeckId={activeDeckId}
+          currentDeckTitle={deckTitle}
+          hasActiveSlides={slides.length > 0}
+          onSaveCurrentDeck={() => void handleSaveCurrentDeck()}
+          onOpenDeck={handleOpenSavedDeck}
+          onDuplicateDeck={(deck) => void handleDuplicateSavedDeck(deck)}
+          onDeleteDeck={(id) => void handleDeleteSavedDeck(id)}
+          onUploadNew={() => fileInputRef.current?.click()}
+        />
+      )}
+      {route === 'templates' && <TemplatesView onUseTemplate={handleUseTemplate} />}
+      {route === 'guide' && <GuideView onBackToConverter={() => setRoute('converter')} />}
+
+      {route === 'converter' && (
+        <div
+          className={`relative flex flex-1 flex-col lg:overflow-hidden ${
+            isDraggingFile ? 'ring-2 ring-inset ring-blue-600' : ''
+          }`}
+        >
+          {isDraggingFile && (
+            <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-blue-50/85 backdrop-blur-[1px]">
+              <div className="rounded-xl border-2 border-dashed border-blue-600 bg-white px-8 py-6 text-center shadow-sm">
+                <Upload className="mx-auto h-6 w-6 text-blue-700" />
+                <p className="mt-2 text-sm font-semibold text-slate-900">
+                  Drop your .html file to convert
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Slide aspect ratio is detected automatically
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Full-width Workspace Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5 md:px-5 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  <Upload className="h-3.5 w-3.5 text-blue-700" />
+                  <span>Upload HTML</span>
+                </button>
+
+                <span className="h-4 w-px bg-slate-200 shrink-0" aria-hidden="true" />
+
+                <label htmlFor="deck-title-input" className="sr-only">
+                  Presentation title
+                </label>
+                <input
+                  id="deck-title-input"
+                  type="text"
+                  value={deckTitle}
+                  onChange={(e) => setDeckTitle(e.target.value)}
+                  placeholder="Untitled presentation"
+                  className="w-36 sm:w-44 lg:w-48 rounded-md border border-transparent bg-transparent px-2 py-1 font-display text-sm font-semibold text-slate-900 hover:border-slate-200 focus:border-blue-600 focus:bg-white focus:outline-none truncate"
+                />
+
+                <button
+                  type="button"
+                  disabled={!html.trim()}
+                  onClick={() => void handleSaveCurrentDeck()}
+                  aria-label="Save deck locally"
+                  title="Save deck to Decks library"
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap shrink-0"
+                >
+                  <Save className="h-3.5 w-3.5 text-slate-600" />
+                  <span className="hidden xl:inline">Save</span>
+                </button>
+
+                {isParsing ? (
+                  <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-slate-500 whitespace-nowrap">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Converting…
+                  </span>
+                ) : (
+                  <span className="hidden 2xl:inline text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                    {summary.includedSlides}{' '}
+                    {summary.includedSlides === 1 ? 'slide' : 'slides'} · {summary.textCount}{' '}
+                    text · {summary.shapeCount} shapes
+                    {summary.chartCount > 0
+                      ? ` · ${summary.chartCount} chart${summary.chartCount > 1 ? 's' : ''}`
+                      : ''}
+                    {summary.tableCount > 0
+                      ? ` · ${summary.tableCount} table${summary.tableCount > 1 ? 's' : ''}`
+                      : ''}
+                    {summary.blankCount > 0 ? ` · ${summary.blankCount} blank` : ''}
+                  </span>
+                )}
+
+                {warnings.some((w) => w.level === 'warning') && (
+                  <button
+                    type="button"
+                    onClick={() => setShowOptionsMenu(true)}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100 whitespace-nowrap shrink-0"
+                  >
+                    <AlertCircle className="h-3 w-3" />
+                    <span className="tabular-nums">
+                      {warnings.filter((w) => w.level === 'warning').length}{' '}
+                      {warnings.filter((w) => w.level === 'warning').length === 1 ? 'note' : 'notes'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div
+                  className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-0.5"
+                  role="tablist"
+                  aria-label="Preview view mode"
+                >
+                  {(
+                    [
+                      { id: 'pptx', label: 'PPTX Preview', icon: Scan },
+                      { id: 'compare', label: 'Compare', icon: Columns2 },
+                      { id: 'html', label: 'Original', icon: Code2 },
+                    ] as const
+                  ).map((mode) => {
+                    const Icon = mode.icon;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={previewMode === mode.id}
+                        onClick={() => setPreviewMode(mode.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                          previewMode === mode.id
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{mode.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-0.5 rounded-md border border-slate-200 bg-white p-0.5">
+                  <button
+                    type="button"
+                    disabled={!canUndo}
+                    onClick={handleUndo}
+                    aria-label="Undo"
+                    title="Undo (Ctrl/Cmd+Z)"
+                    className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-35"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canRedo}
+                    onClick={handleRedo}
+                    aria-label="Redo"
+                    title="Redo (Ctrl/Cmd+Shift+Z)"
+                    className="rounded p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-35"
+                  >
+                    <Redo2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {previewMode !== 'html' && (
+                  <button
+                    type="button"
+                    aria-pressed={showWireframe}
+                    onClick={() => setShowWireframe((v) => !v)}
+                    className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      showWireframe
+                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    Wireframe
+                  </button>
+                )}
+
+                {/* Options Dropdown right next to Layers */}
+                <div ref={optionsMenuRef} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={showOptionsMenu}
+                    aria-haspopup="dialog"
+                    onClick={() => setShowOptionsMenu((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      showOptionsMenu
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Options</span>
+                  </button>
+
+                  {showOptionsMenu && (
+                    <div
+                      role="dialog"
+                      aria-label="Conversion options"
+                      className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-4 shadow-lg space-y-4"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                        <span className="text-xs font-semibold text-slate-900">
+                          Conversion options
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                          Auto · {activePreset.key}
+                          {detectedSlideSize
+                            ? ` (${detectedSlideSize.width}×${detectedSlideSize.height})`
+                            : ''}
+                        </span>
+                      </div>
+
+                      <div className="space-y-3">
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={options.preserveSvgs}
+                            onChange={(e) =>
+                              setOptions((prev) => ({
+                                ...prev,
+                                preserveSvgs: e.target.checked,
+                              }))
+                            }
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-blue-700"
+                          />
+                          <span className="text-xs text-slate-700">
+                            <span className="block font-semibold text-slate-900">
+                              Convert inline SVG visuals
+                            </span>
+                            <span className="text-slate-500 leading-snug">
+                              Splits charts into native PowerPoint charts and diagrams into editable shapes or clean 2× PNGs.
+                            </span>
+                          </span>
+                        </label>
+
+                        {options.preserveSvgs && (
+                          <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                            <div>
+                              <label
+                                htmlFor="opt-diagram-mode"
+                                className="mb-1 block text-[11px] font-medium text-slate-700"
+                              >
+                                Diagram conversion
+                              </label>
+                              <select
+                                id="opt-diagram-mode"
+                                value={options.diagramMode}
+                                onChange={(e) =>
+                                  setOptions((prev) => ({
+                                    ...prev,
+                                    diagramMode: e.target.value as DiagramMode,
+                                  }))
+                                }
+                                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                              >
+                                <option value="auto">Auto: editable shapes + PNG fallback</option>
+                                <option value="png">Always embed as crisp 2× PNG</option>
+                              </select>
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor="opt-unparsed-chart"
+                                className="mb-1 block text-[11px] font-medium text-slate-700"
+                              >
+                                When chart data cannot be parsed
+                              </label>
+                              <select
+                                id="opt-unparsed-chart"
+                                value={options.unparsedChartFallback}
+                                onChange={(e) =>
+                                  setOptions((prev) => ({
+                                    ...prev,
+                                    unparsedChartFallback: e.target.value as UnparsedChartFallback,
+                                  }))
+                                }
+                                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                              >
+                                <option value="blank">Leave blank (with warning)</option>
+                                <option value="png">Embed as crisp 2× PNG reference</option>
+                              </select>
+                            </div>
+                          </div>
+                        )}
+
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={options.includeNotes}
+                            onChange={(e) =>
+                              setOptions((prev) => ({
+                                ...prev,
+                                includeNotes: e.target.checked,
+                              }))
+                            }
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-blue-700"
+                          />
+                          <span className="text-xs text-slate-700">
+                            <span className="block font-semibold text-slate-900">
+                              Include speaker notes
+                            </span>
+                            <span className="text-slate-500 leading-snug">
+                              Reads <code className="font-mono text-[10px]">data-notes</code> attributes and <code className="font-mono text-[10px]">&lt;aside class=&quot;notes&quot;&gt;</code>.
+                            </span>
+                          </span>
+                        </label>
+
+                      </div>
+
+                      {warnings.length > 0 && (
+                        <div className="border-t border-slate-100 pt-3 space-y-1.5">
+                          <h3 className="text-[11px] font-semibold text-slate-800">
+                            Conversion notes
+                          </h3>
+                          <ul className="studio-scroll max-h-36 space-y-1.5 overflow-y-auto text-[11px] text-slate-600">
+                            {warnings.map((w, i) => (
+                              <li key={i} className="leading-relaxed">
+                                {w.message}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={showInspector}
+                  aria-label="Toggle layers inspector"
+                  onClick={() => setShowInspector((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    showInspector
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Layers</span>
+                </button>
+              </div>
+          </div>
+
+          {/* 3-Column Studio Body: Retractable Slides | Canvas | Retractable Layers */}
+          <div className="flex flex-1 flex-col min-h-0 lg:flex-row lg:overflow-hidden">
+            {/* Left Column: Retractable & Resizable Slide Thumbnails */}
+            {slides.length > 0 &&
+              (showSlidesPanel ? (
+                <>
+                  <aside
+                    aria-label="Slides sidebar"
+                    data-testid="slides-sidebar"
+                    style={{ ['--left-panel-w' as string]: `${panelWidths.left}px` }}
+                    className="flex w-full flex-col border-b border-slate-200 bg-white lg:w-[var(--left-panel-w)] lg:shrink-0 lg:border-b-0 lg:border-r"
+                  >
+                    <SlideFilmstrip
+                      slides={slides}
+                      activeSlideIndex={activeSlideIndex}
+                      aspectRatio={options.aspectRatio}
+                      onSelectSlide={(idx) => {
+                        setActiveSlideIndex(idx);
+                        setSelectedElementIds([]);
+                      }}
+                      onMoveSlide={handleMoveSlide}
+                      onDuplicateSlide={handleDuplicateSlide}
+                      onToggleExclude={handleToggleExclude}
+                      onCollapse={() => setShowSlidesPanel(false)}
+                    />
+                  </aside>
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize slides panel"
+                    aria-valuemin={SIDEBAR_WIDTH_BOUNDS.left.min}
+                    aria-valuemax={SIDEBAR_WIDTH_BOUNDS.left.max}
+                    aria-valuenow={panelWidths.left}
+                    tabIndex={0}
+                    title="Drag to resize · Double-click to reset"
+                    data-testid="resize-left-handle"
+                    onPointerDown={(e) => startPanelResize('left', e)}
+                    onDoubleClick={() =>
+                      setPanelWidths((prev) => ({
+                        ...prev,
+                        left: SIDEBAR_WIDTH_BOUNDS.left.default,
+                      }))
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        const delta = e.key === 'ArrowRight' ? 16 : -16;
+                        setPanelWidths((prev) => ({
+                          ...prev,
+                          left: clampSidebarWidth(
+                            prev.left + delta,
+                            SIDEBAR_WIDTH_BOUNDS.left.min,
+                            SIDEBAR_WIDTH_BOUNDS.left.max
+                          ),
+                        }));
+                      } else if (e.key === 'Home') {
+                        e.preventDefault();
+                        setPanelWidths((prev) => ({
+                          ...prev,
+                          left: SIDEBAR_WIDTH_BOUNDS.left.default,
+                        }));
+                      }
+                    }}
+                    className={`hidden lg:flex relative z-20 -mx-[3px] w-[6px] shrink-0 cursor-col-resize items-center justify-center group focus:outline-none`}
+                  >
+                    <span
+                      className={`h-full w-[2px] rounded-full transition-colors ${
+                        resizingSide === 'left'
+                          ? 'bg-blue-500'
+                          : 'bg-transparent group-hover:bg-blue-400/70 group-focus-visible:bg-blue-500'
+                      }`}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3 py-1.5 lg:w-10 lg:shrink-0 lg:flex-col lg:items-center lg:justify-start lg:gap-3 lg:border-b-0 lg:border-r lg:px-0 lg:py-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowSlidesPanel(true)}
+                    aria-label="Expand slides panel"
+                    title="Expand slides panel"
+                    className="inline-flex items-center gap-1.5 rounded-md p-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <PanelLeftOpen className="h-4 w-4" />
+                    <span className="text-xs font-medium lg:hidden">
+                      Slides ({slides.length})
+                    </span>
+                  </button>
+                </div>
+              ))}
+
+            {/* Center Preview Stage */}
+            <main className="flex flex-1 flex-col min-w-0 lg:overflow-hidden">
+              {/* Canvas Stage */}
+              <div className="stage-backdrop studio-scroll flex flex-1 overflow-auto p-4 md:p-6 min-h-[360px] lg:min-h-0">
+              {!activeSlide ? (
+                <div className="m-auto max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center shadow-xs">
+                  <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                    <Upload className="h-5 w-5" />
+                  </div>
+                  <h2 className="mt-4 text-lg font-semibold text-slate-900">
+                    Upload an HTML slide deck
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                    Choose or drag an <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">.html</code> file anywhere on this window. Slide aspect ratio is detected automatically.
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Upload HTML</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRoute('templates')}
+                      className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      Browse Templates
+                    </button>
+                  </div>
+                </div>
+              ) : previewMode === 'compare' ? (
+                <div className="m-auto grid w-full max-w-6xl grid-cols-1 gap-5 xl:grid-cols-2 items-start">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs text-slate-600">
+                      <span className="font-medium text-slate-800">Original HTML</span>
+                      <span>Sandboxed render</span>
+                    </div>
+                    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+                      <HtmlSourcePreview
+                        rawHtml={html}
+                        slideSourceHtml={activeSlide.sourceHtml}
+                        aspectRatio={options.aspectRatio}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs text-slate-600">
+                      <span className="font-medium text-slate-800">Editable PPTX output</span>
+                      <span className="tabular-nums">
+                        {activeSlide.elements.filter((e) => !e.hidden).length} editable objects
+                      </span>
+                    </div>
+                    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+                      <SlideRenderer
+                        slide={activeSlide}
+                        aspectRatio={options.aspectRatio}
+                        selectedElementIds={selectedElementIds}
+                        showBoxes={showWireframe}
+                        interactive
+                        onSelectElement={(id, opts) => {
+                          handleSelectElement(id, opts);
+                          if (id) setShowInspector(true);
+                        }}
+                        onCommitBounds={handleCommitBounds}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : previewMode === 'html' ? (
+                <div className="m-auto w-full max-w-[920px] space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span>Slide {activeSlideIndex + 1} · Original HTML render</span>
+                    <span className="tabular-nums">
+                      {activePreset.viewportW} × {activePreset.viewportH}px
+                    </span>
+                  </div>
+                  <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md">
+                    <HtmlSourcePreview
+                      rawHtml={html}
+                      slideSourceHtml={activeSlide.sourceHtml}
+                      aspectRatio={options.aspectRatio}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="m-auto w-full max-w-[920px] space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                    <span className="truncate">
+                      Slide {activeSlideIndex + 1} of {slides.length}
+                      <span className="hidden sm:inline">
+                        {' '}
+                        · Drag, resize, or use arrow keys to adjust
+                      </span>
+                    </span>
+                    <span className="tabular-nums whitespace-nowrap shrink-0">
+                      {activePreset.key} · {activePreset.widthIn}&quot; × {activePreset.heightIn}&quot;
+                    </span>
+                  </div>
+                  <div
+                    data-testid="pptx-slide-canvas"
+                    className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md"
+                  >
+                    <SlideRenderer
+                      slide={activeSlide}
+                      aspectRatio={options.aspectRatio}
+                      selectedElementIds={selectedElementIds}
+                      showBoxes={showWireframe}
+                      interactive
+                      onSelectElement={(id, opts) => {
+                        handleSelectElement(id, opts);
+                        if (id) setShowInspector(true);
+                      }}
+                      onCommitBounds={handleCommitBounds}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </main>
+
+          {/* Right Pane: Retractable & Resizable Element Inspector / Layer List */}
+          {activeSlide &&
+            (showInspector ? (
+              <>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize layers panel"
+                  aria-valuemin={SIDEBAR_WIDTH_BOUNDS.right.min}
+                  aria-valuemax={SIDEBAR_WIDTH_BOUNDS.right.max}
+                  aria-valuenow={panelWidths.right}
+                  tabIndex={0}
+                  title="Drag to resize · Double-click to reset"
+                  data-testid="resize-right-handle"
+                  onPointerDown={(e) => startPanelResize('right', e)}
+                  onDoubleClick={() =>
+                    setPanelWidths((prev) => ({
+                      ...prev,
+                      right: SIDEBAR_WIDTH_BOUNDS.right.default,
+                    }))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      const delta = e.key === 'ArrowLeft' ? 16 : -16;
+                      setPanelWidths((prev) => ({
+                        ...prev,
+                        right: clampSidebarWidth(
+                          prev.right + delta,
+                          SIDEBAR_WIDTH_BOUNDS.right.min,
+                          SIDEBAR_WIDTH_BOUNDS.right.max
+                        ),
+                      }));
+                    } else if (e.key === 'Home') {
+                      e.preventDefault();
+                      setPanelWidths((prev) => ({
+                        ...prev,
+                        right: SIDEBAR_WIDTH_BOUNDS.right.default,
+                      }));
+                    }
+                  }}
+                  className="hidden lg:flex relative z-20 -mx-[3px] w-[6px] shrink-0 cursor-col-resize items-center justify-center group focus:outline-none"
+                >
+                  <span
+                    className={`h-full w-[2px] rounded-full transition-colors ${
+                      resizingSide === 'right'
+                        ? 'bg-blue-500'
+                        : 'bg-transparent group-hover:bg-blue-400/70 group-focus-visible:bg-blue-500'
+                    }`}
+                  />
+                </div>
+                <aside
+                  aria-label="Layers and AI editor sidebar"
+                  data-testid="layers-sidebar"
+                  style={{ ['--right-panel-w' as string]: `${panelWidths.right}px` }}
+                  className="flex w-full flex-col border-t border-slate-200 bg-white overflow-hidden lg:w-[var(--right-panel-w)] lg:shrink-0 lg:border-t-0 lg:border-l"
+                >
+                  <div className="flex shrink-0 items-center justify-between gap-1 border-b border-slate-200 bg-white px-2 py-2">
+                    <div
+                      role="tablist"
+                      aria-label="Right sidebar mode"
+                      className="flex flex-1 min-w-0 items-center gap-0.5 rounded-lg bg-slate-100 p-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={rightTab === 'layers'}
+                        onClick={() => setRightTab('layers')}
+                        className={`flex flex-auto min-w-0 items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          rightTab === 'layers'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Layers className="h-3 w-3 shrink-0" />
+                        <span>Layers</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={rightTab === 'editor'}
+                        onClick={() => setRightTab('editor')}
+                        className={`flex flex-auto min-w-0 items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          rightTab === 'editor'
+                            ? 'bg-white text-blue-700 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Sparkles className="h-3 w-3 shrink-0" />
+                        <span>Edit AI</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowInspector(false)}
+                      aria-label="Collapse layers panel"
+                      title="Collapse panel"
+                      className="rounded-md p-1 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 shrink-0"
+                    >
+                      <PanelRightClose className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex-1 min-h-0 overflow-hidden">
+                    {rightTab === 'layers' ? (
+                      <ElementInspector
+                        slide={activeSlide}
+                        selectedElementIds={selectedElementIds}
+                        onSelectElement={handleSelectElement}
+                        onSelectElements={setSelectedElementIds}
+                        onUpdateElement={handleUpdateElement}
+                        onDeleteElement={handleDeleteElement}
+                        onDeleteSelected={handleDeleteSelected}
+                        onAlignSelected={handleAlignSelected}
+                        onDistributeSelected={handleDistributeSelected}
+                        onAutoAlignAndDistribute={handleAutoAlignAndDistribute}
+                      />
+                    ) : (
+                      <EditorChatPanel
+                        slide={activeSlide}
+                        selectedElementIds={selectedElementIds}
+                        widthIn={activePreset.widthIn}
+                        heightIn={activePreset.heightIn}
+                        messages={editorMessages}
+                        onMessagesChange={setEditorMessages}
+                        onApplyPlan={handleApplyEditPlan}
+                        onUndo={handleUndo}
+                        canUndo={canUndo}
+                      />
+                    )}
+                  </div>
+                </aside>
+              </>
+            ) : (
+              <div className="hidden lg:flex lg:w-10 lg:shrink-0 lg:flex-col lg:items-center lg:border-l lg:border-slate-200 lg:bg-white lg:py-3">
+                <button
+                  type="button"
+                  onClick={() => setShowInspector(true)}
+                  aria-label="Expand layers panel"
+                  title="Expand layers panel"
+                  className="rounded-md p-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <PanelRightOpen className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <ExportModal
+        open={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        onConfirmExport={(scope, rangeInput) => void handleExport(scope, rangeInput)}
+        isExporting={isExporting}
+        deckTitle={deckTitle}
+        onChangeDeckTitle={setDeckTitle}
+        aspectRatio={options.aspectRatio}
+        slides={slides}
+        activeSlideIndex={activeSlideIndex}
+        includeNotes={options.includeNotes}
+        onChangeIncludeNotes={(includeNotes) =>
+          setOptions((prev) => ({ ...prev, includeNotes }))
+        }
+        settings={exportSettings}
+        onChangeSettings={setExportSettings}
+        brandKits={brandKits}
+        onSaveBrandKit={handleSaveBrandKit}
+        onDeleteBrandKit={handleDeleteBrandKit}
+        exportError={exportError}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,247 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  alignElements,
+  applyArrowNudge,
+  applyDragDelta,
+  applyResizeHandle,
+  autoAlignAndDistribute,
+  clampSidebarWidth,
+  computeSelectionBounds,
+  computeSnapGuides,
+  createHistory,
+  distributeElements,
+  pushHistory,
+  redoHistory,
+  SIDEBAR_WIDTH_BOUNDS,
+  undoHistory,
+} from './editorUtils.ts';
+
+test('applyDragDelta moves element and clamps within slide bounds', () => {
+  const start = { x: 1, y: 1, w: 3, h: 2 };
+  assert.deepEqual(applyDragDelta(start, 0.5, -0.25, 13.333, 7.5), {
+    x: 1.5,
+    y: 0.75,
+    w: 3,
+    h: 2,
+  });
+
+  // Clamps to bottom-right edge
+  assert.deepEqual(applyDragDelta(start, 20, 20, 13.333, 7.5), {
+    x: 10.333,
+    y: 5.5,
+    w: 3,
+    h: 2,
+  });
+
+  // Clamps to top-left edge
+  assert.deepEqual(applyDragDelta(start, -10, -5, 13.333, 7.5), {
+    x: 0,
+    y: 0,
+    w: 3,
+    h: 2,
+  });
+});
+
+test('applyResizeHandle resizes from corners and enforces minimum size', () => {
+  const start = { x: 2, y: 2, w: 4, h: 2 };
+
+  assert.deepEqual(applyResizeHandle(start, 'se', 1, 0.5, 13.333, 7.5), {
+    x: 2,
+    y: 2,
+    w: 5,
+    h: 2.5,
+  });
+
+  assert.deepEqual(applyResizeHandle(start, 'nw', -0.5, -0.5, 13.333, 7.5), {
+    x: 1.5,
+    y: 1.5,
+    w: 4.5,
+    h: 2.5,
+  });
+
+  // Enforces min width when dragged past opposite edge
+  const shrunk = applyResizeHandle(start, 'e', -10, 0, 13.333, 7.5, { minSizeIn: 0.1 });
+  assert.equal(shrunk.x, 2);
+  assert.equal(shrunk.w, 0.1);
+});
+
+test('applyResizeHandle preserves aspect ratio when locked', () => {
+  const start = { x: 1, y: 1, w: 4, h: 2 }; // 2:1
+  const resized = applyResizeHandle(start, 'se', 2, 0.1, 13.333, 7.5, {
+    lockAspectRatio: true,
+  });
+  assert.equal(resized.w, 6);
+  assert.equal(resized.h, 3);
+});
+
+test('applyArrowNudge applies fine and Shift nudge steps with clamping', () => {
+  const el = { x: 1, y: 1, w: 2, h: 1 };
+  assert.equal(applyArrowNudge(el, 'ArrowRight', false, 10, 7.5).x, 1.05);
+  assert.equal(applyArrowNudge(el, 'ArrowDown', true, 10, 7.5).y, 1.2);
+  assert.equal(applyArrowNudge({ x: 0.01, y: 0, w: 2, h: 1 }, 'ArrowLeft', false, 10, 7.5).x, 0);
+});
+
+test('history stack handles push, undo, redo, branch reset, and limit', () => {
+  let h = createHistory(0, 3);
+  h = pushHistory(h, 1);
+  h = pushHistory(h, 2);
+  h = pushHistory(h, 3);
+  h = pushHistory(h, 4);
+  assert.equal(h.past.length, 3);
+  assert.equal(h.present, 4);
+
+  h = undoHistory(h);
+  assert.equal(h.present, 3);
+  assert.deepEqual(h.future, [4]);
+
+  h = redoHistory(h);
+  assert.equal(h.present, 4);
+  assert.deepEqual(h.future, []);
+
+  // Pushing after undo clears redo branch
+  h = undoHistory(h);
+  h = pushHistory(h, 99);
+  assert.equal(h.present, 99);
+  assert.deepEqual(h.future, []);
+});
+
+test('alignElements aligns edges and centers relative to selection or slide', () => {
+  const items = [
+    { id: 'a', x: 1, y: 1, w: 2, h: 1 },
+    { id: 'b', x: 4, y: 3, w: 2, h: 2 },
+  ];
+
+  const bounds = computeSelectionBounds(items);
+  assert.deepEqual(bounds, { x: 1, y: 1, w: 5, h: 4 });
+
+  const leftSel = alignElements(items, 'left', 13.333, 7.5, 'selection');
+  assert.equal(leftSel.get('a')?.x, 1);
+  assert.equal(leftSel.get('b')?.x, 1);
+
+  const rightSlide = alignElements(items, 'right', 10, 7.5, 'slide');
+  assert.equal(rightSlide.get('a')?.x, 8);
+  assert.equal(rightSlide.get('b')?.x, 8);
+
+  const midSel = alignElements(items, 'centerY', 13.333, 7.5, 'selection');
+  // Selection vertical bounds: y=1..5 -> center=3
+  assert.equal(midSel.get('a')?.y, 2.5);
+  assert.equal(midSel.get('b')?.y, 2);
+
+  // Single element always aligns to slide
+  const singleCenter = alignElements([items[0]], 'centerX', 10, 7.5, 'selection');
+  assert.equal(singleCenter.get('a')?.x, 4);
+});
+
+test('distributeElements spaces 3+ elements with equal gaps', () => {
+  const row = [
+    { id: 'a', x: 1, y: 2, w: 1, h: 1 },
+    { id: 'b', x: 2.2, y: 2, w: 1, h: 1 },
+    { id: 'c', x: 7, y: 2, w: 1, h: 1 },
+  ];
+  // Span 1..8 (width 7), total element width 3 -> remaining 4 / 2 gaps = 2.0 each
+  const distH = distributeElements(row, 'horizontal', 13.333, 7.5);
+  assert.equal(distH.get('a')?.x, 1);
+  assert.equal(distH.get('b')?.x, 4);
+  assert.equal(distH.get('c')?.x, 7);
+
+  const col = [
+    { id: 'a', x: 1, y: 0.5, w: 2, h: 1 },
+    { id: 'b', x: 1, y: 1.8, w: 2, h: 1 },
+    { id: 'c', x: 1, y: 5.5, w: 2, h: 1 },
+  ];
+  // Span 0.5..6.5 (height 6), total height 3 -> gap = 1.5 each
+  const distV = distributeElements(col, 'vertical', 13.333, 7.5);
+  assert.equal(distV.get('a')?.y, 0.5);
+  assert.equal(distV.get('b')?.y, 3);
+  assert.equal(distV.get('c')?.y, 5.5);
+});
+
+test('autoAlignAndDistribute aligns cross-axis and distributes primary axis', () => {
+  const messyRow = [
+    { id: 'a', x: 1, y: 1.0, w: 2, h: 1 },
+    { id: 'b', x: 3.5, y: 2.0, w: 2, h: 1 },
+    { id: 'c', x: 9, y: 1.4, w: 2, h: 1 },
+  ];
+  const resRow = autoAlignAndDistribute(messyRow, 13.333, 7.5);
+  assert.equal(resRow.orientation, 'row');
+  // Cross-axis (y) centers unified
+  assert.equal(resRow.updates.get('a')?.y, resRow.updates.get('b')?.y);
+  assert.equal(resRow.updates.get('b')?.y, resRow.updates.get('c')?.y);
+  // Primary axis (x) evenly spaced: span 1..11 (10), totalW=6, gap=2 -> 1, 5, 9
+  assert.equal(resRow.updates.get('a')?.x, 1);
+  assert.equal(resRow.updates.get('b')?.x, 5);
+  assert.equal(resRow.updates.get('c')?.x, 9);
+
+  const messyCol = [
+    { id: 'a', x: 2.0, y: 0.5, w: 2, h: 1 },
+    { id: 'b', x: 2.8, y: 1.8, w: 2, h: 1 },
+    { id: 'c', x: 2.2, y: 5.5, w: 2, h: 1 },
+  ];
+  const resCol = autoAlignAndDistribute(messyCol, 13.333, 7.5);
+  assert.equal(resCol.orientation, 'column');
+  assert.equal(resCol.updates.get('a')?.x, resCol.updates.get('b')?.x);
+  assert.equal(resCol.updates.get('b')?.x, resCol.updates.get('c')?.x);
+  assert.equal(resCol.updates.get('b')?.y, 3);
+});
+
+test('computeSnapGuides snaps to slide center with full-span guide lines', () => {
+  const slideW = 10;
+  const slideH = 6;
+  // Center of element: x = 4.05 + 1 = 5.05 (within 0.12 of 5.0), y = 2.04 + 1 = 3.04 (within 0.12 of 3.0)
+  const proposed = { x: 4.05, y: 2.04, w: 2, h: 2 };
+  const result = computeSnapGuides(proposed, [], slideW, slideH, 0.12);
+
+  assert.equal(result.bounds.x, 4);
+  assert.equal(result.bounds.y, 2);
+  assert.equal(result.guides.length, 2);
+
+  const vx = result.guides.find((g) => g.axis === 'x');
+  const hy = result.guides.find((g) => g.axis === 'y');
+  assert.deepEqual(vx, { axis: 'x', position: 5, from: 0, to: 6, kind: 'slide' });
+  assert.deepEqual(hy, { axis: 'y', position: 3, from: 0, to: 10, kind: 'slide' });
+});
+
+test('computeSnapGuides snaps to neighboring element edges and spans both elements', () => {
+  const candidates = [{ id: 'ref', x: 1.5, y: 1, w: 3, h: 1.5 }];
+  // Proposed left edge 1.56 is within 0.12 of ref left edge 1.5
+  const proposed = { x: 1.56, y: 4, w: 2, h: 1 };
+  const result = computeSnapGuides(proposed, candidates, 13.333, 7.5, 0.12);
+
+  assert.equal(result.bounds.x, 1.5);
+  assert.equal(result.bounds.y, 4);
+  const vx = result.guides.find((g) => g.axis === 'x' && g.position === 1.5);
+  assert.ok(vx);
+  assert.equal(vx.kind, 'element');
+  assert.equal(vx.from, 1);
+  assert.equal(vx.to, 5);
+});
+
+test('computeSnapGuides returns unchanged bounds and no guides outside threshold', () => {
+  const candidates = [{ id: 'ref', x: 1.5, y: 1, w: 2, h: 1 }];
+  const proposed = { x: 4.5, y: 3.1, w: 1.2, h: 0.8 };
+  const result = computeSnapGuides(proposed, candidates, 13.333, 7.5, 0.12);
+
+  assert.deepEqual(result.bounds, proposed);
+  assert.equal(result.guides.length, 0);
+});
+
+test('computeSnapGuides picks the closest candidate when multiple are within threshold', () => {
+  const candidates = [
+    { id: 'far', x: 2.1, y: 0.5, w: 1, h: 1 },
+    { id: 'near', x: 2.02, y: 0.5, w: 1, h: 1 },
+  ];
+  const proposed = { x: 2.0, y: 3, w: 1, h: 1 };
+  const result = computeSnapGuides(proposed, candidates, 13.333, 7.5, 0.12);
+
+  assert.equal(result.bounds.x, 2.02);
+  assert.ok(result.guides.some((g) => g.axis === 'x' && g.position === 2.02));
+});
+
+test('clampSidebarWidth bounds drag-resized column widths to safe ranges', () => {
+  const { min, max } = SIDEBAR_WIDTH_BOUNDS.left;
+  assert.equal(clampSidebarWidth(50, min, max), min);
+  assert.equal(clampSidebarWidth(900, min, max), max);
+  assert.equal(clampSidebarWidth(280.6, min, max), 281);
+  assert.equal(clampSidebarWidth(NaN, min, max), min);
+});
