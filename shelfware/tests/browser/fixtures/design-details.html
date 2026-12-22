@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><title>Project Harbor</title><style>
+  body { margin: 0; background: #e5e7eb; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+  .slide { width: 1280px; height: 720px; background: #fff; position: relative; padding: 48px 56px; box-sizing: border-box; font-family: Inter, sans-serif; color: #0f172a; display: none; }
+  .slide.active { display: block; }
+  h1 { font-size: 32px; margin: 0 0 16px; }
+  .card { position: absolute; left: 56px; top: 140px; width: 400px; height: 120px; background: #f8fafc; border-left: 6px solid #0e5a47; padding: 16px 20px; box-sizing: border-box; }
+  .badge { position: absolute; left: 520px; top: 140px; width: 140px; height: 32px; line-height: 32px; border-radius: 16px; background: oklch(0.45 0.09 165); color: #fff; text-align: center; font-size: 14px; }
+  .checks { position: absolute; left: 520px; top: 200px; list-style: none; margin: 0; padding: 0; font-size: 16px; }
+  .checks li::before { content: "\2713"; color: #15803d; margin-right: 8px; }
+  .dot::before { content: ""; position: absolute; left: 56px; top: 300px; width: 12px; height: 12px; border-radius: 50%; background: #c8321f; }
+  .grad { position: absolute; left: 720px; top: 140px; width: 200px; height: 100px; background: linear-gradient(90deg, #0e5a47, #ffffff); }
+  .points { position: absolute; left: 56px; top: 330px; width: 560px; margin: 0; padding-left: 24px; font-size: 18px; line-height: 1.5; }
+  table { position: absolute; left: 56px; top: 480px; width: 700px; border-collapse: collapse; font-size: 15px; }
+  td, th { padding: 6px 10px; text-align: right; } td:first-child, th:first-child { text-align: left; }
+  tr.total td { border-top: 2px solid #0f172a; font-weight: 700; }
+  .tag { background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 4px; }
+  .fade { opacity: 0; animation: in 1s forwards 2s; } @keyframes in { to { opacity: 1; } }
+</style></head><body>
+<section class="slide active" data-notes="Lead with recurring revenue.">
+  <h1>Harbor earns <b style="color:#0e5a47">82%</b> of revenue from contracts</h1>
+  <p class="fade" style="font-size:16px;margin:0">EBITDA<sup>1</sup> grew every year since FY21</p>
+  <div class="card"><div style="font-size:14px;color:#64748b">Net retention</div><div style="font-size:36px;font-weight:700">118%</div></div>
+  <div class="badge">On track</div>
+  <ul class="checks"><li>Audited accounts</li><li>No customer above 9%</li></ul>
+  <div class="dot"></div><div class="grad"></div>
+  <ul class="points"><li>Contracts run <b>three years</b></li><li>Renewal rate of 94%<ul><li>Top ten: 100%</li></ul></li></ul>
+  <table><tr><th>$M</th><th>FY24A</th><th>FY25E</th><th>Status</th></tr>
+    <tr><td rowspan="2">Segments</td><td>50.0</td><td>70.0</td><td><span class="tag">Firm</span></td></tr>
+    <tr><td>40.0</td><td>50.0</td><td><span class="tag">Firm</span></td></tr>
+    <tr class="total"><td>Revenue</td><td>90.0</td><td>120.0</td><td></td></tr></table>
+</section>
+<section class="slide">
+  <h1>A second slide a script would have shown later</h1>
+  <svg width="600" height="200" viewBox="0 0 300 100" aria-label="Deal process diagram">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>
+    <g transform="translate(10 0)"><rect x="0" y="30" width="80" height="40" rx="6" fill="#fff" stroke="#0e5a47"/><text x="40" y="54" text-anchor="middle" font-size="10">Teaser</text>
+    <line x1="80" y1="50" x2="140" y2="50" stroke="#0e5a47" marker-end="url(#a)"/>
+    <rect x="140" y="30" width="80" height="40" rx="6" fill="#fff" stroke="#0e5a47"/><text x="180" y="54" text-anchor="middle" font-size="10">CIM</text></g>
+  </svg>
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#c8321f" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/></svg>
+  <div style="opacity:0">Hidden words</div>
+  <img alt="Harbor logo" width="120" height="60" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><rect width='120' height='60' fill='%230e5a47'/></svg>">
+</section>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script><script>document.body.innerHTML = "script ran"</script>
+</body></html>

@@ -1,0 +1,33 @@
+<!doctype html><html><head><style>
+.slide{width:1280px;height:720px;padding:48px 56px;background:#fff;font-family:Arial;color:#0f172a;position:relative}
+h1{font-size:30px;margin:0 0 20px} text{font-size:14px;fill:#334155}
+.check li{list-style:none} .check li::before{content:"✓ ";color:#15803d}
+table{border-collapse:collapse;width:900px} td,th{padding:8px 12px;border-bottom:1px solid #cbd5e1;text-align:right;font-size:15px} th:first-child,td:first-child{text-align:left}
+</style></head><body>
+<section class="slide"><h1>Combo: revenue bars and margin line</h1>
+<svg viewBox="0 0 900 400" width="900" height="400" aria-label="Revenue and EBITDA margin chart">
+<rect x="100" y="220" width="80" height="140" fill="#1d4ed8"/><rect x="300" y="180" width="80" height="180" fill="#1d4ed8"/><rect x="500" y="120" width="80" height="240" fill="#1d4ed8"/>
+<text x="140" y="212" text-anchor="middle">$70.0M</text><text x="340" y="172" text-anchor="middle">$90.0M</text><text x="540" y="112" text-anchor="middle">$120.0M</text>
+<polyline points="140,90 340,70 540,40" fill="none" stroke="#f59e0b" stroke-width="3"/>
+<text x="140" y="80" text-anchor="middle">18%</text><text x="340" y="60" text-anchor="middle">21%</text><text x="540" y="30" text-anchor="middle">24%</text>
+<text x="140" y="380" text-anchor="middle">FY23</text><text x="340" y="380" text-anchor="middle">FY24</text><text x="540" y="380" text-anchor="middle">FY25</text></svg></section>
+<section class="slide"><h1>Grouped bars: two companies</h1>
+<svg viewBox="0 0 900 400" width="900" height="400" aria-label="Revenue bar chart by company">
+<rect x="100" y="260" width="60" height="100" fill="#1d4ed8"/><rect x="165" y="210" width="60" height="150" fill="#94a3b8"/><rect x="400" y="200" width="60" height="160" fill="#1d4ed8"/><rect x="465" y="160" width="60" height="200" fill="#94a3b8"/>
+<text x="130" y="252" text-anchor="middle">10</text><text x="195" y="202" text-anchor="middle">15</text><text x="430" y="192" text-anchor="middle">16</text><text x="495" y="152" text-anchor="middle">20</text>
+<text x="162" y="380" text-anchor="middle">FY24</text><text x="462" y="380" text-anchor="middle">FY25</text></svg></section>
+<section class="slide"><h1>EBITDA with a loss year</h1>
+<svg viewBox="0 0 900 400" width="900" height="400" aria-label="EBITDA bar chart">
+<rect x="100" y="200" width="80" height="60" fill="#dc2626"/><rect x="300" y="140" width="80" height="60" fill="#1d4ed8"/><rect x="500" y="60" width="80" height="140" fill="#1d4ed8"/>
+<text x="140" y="280" text-anchor="middle">($3.0M)</text><text x="340" y="132" text-anchor="middle">$3.0M</text><text x="540" y="52" text-anchor="middle">$7.0M</text>
+<text x="140" y="380" text-anchor="middle">FY23</text><text x="340" y="380" text-anchor="middle">FY24</text><text x="540" y="380" text-anchor="middle">FY25</text></svg></section>
+<section class="slide"><h1>Bars with one unreadable label</h1>
+<svg viewBox="0 0 900 400" width="900" height="400" aria-label="Revenue bar chart">
+<text x="60" y="364">0</text><text x="55" y="64">100</text>
+<rect x="100" y="150" width="80" height="210" fill="#1d4ed8"/><rect x="300" y="120" width="80" height="240" fill="#1d4ed8"/><rect x="500" y="90" width="80" height="270" fill="#1d4ed8"/>
+<text x="140" y="142" text-anchor="middle">71.4</text><text x="340" y="112" text-anchor="middle">n.a.</text><text x="540" y="82" text-anchor="middle">90.2</text>
+<text x="140" y="380" text-anchor="middle">FY23</text><text x="340" y="380" text-anchor="middle">FY24</text><text x="540" y="380" text-anchor="middle">FY25</text></svg></section>
+<section class="slide"><h1>Table and checklist</h1>
+<table><tr><th>$M</th><th>FY23A</th><th>FY24A</th><th>FY25E</th></tr><tr><td>Revenue</td><td>70.0</td><td>90.0</td><td>120.0</td></tr><tr><td>EBITDA<sup>1</sup></td><td>(3.0)</td><td>3.0</td><td><b>7.0</b></td></tr></table>
+<ul class="check"><li>Recurring revenue above 80%</li></ul></section>
+</body></html>

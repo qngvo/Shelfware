@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ad Loop &amp; Process Diagram</title>
+<style>
+  :root {
+    --flow-ink: #0f172a;
+    --flow-muted: #64748b;
+    --flow-purple: #7c3aed;
+    --flow-green: #059669;
+    --flow-orange: #d97706;
+  }
+  .slide {
+    width: 1280px;
+    height: 720px;
+    padding: 48px 56px;
+    background: #ffffff;
+    font-family: "DM Sans", sans-serif;
+    display: flex;
+    flex-direction: column;
+    color: var(--flow-ink);
+  }
+  .flow-title {
+    font-size: 32px;
+    line-height: 1.18;
+    font-weight: 700;
+    margin: 0 0 8px 0;
+    color: var(--flow-ink);
+  }
+  .flow-sub {
+    font-size: 15px;
+    color: var(--flow-muted);
+    margin: 0 0 24px 0;
+  }
+  .node-box {
+    fill: #ffffff;
+    stroke: #cbd5e1;
+    stroke-width: 1.5;
+  }
+  .node-title {
+    font-size: 14px;
+    font-weight: 700;
+    fill: #0f172a;
+  }
+  .node-sub {
+    font-size: 11px;
+    fill: #64748b;
+  }
+  .conn-purple {
+    fill: none;
+    stroke: var(--flow-purple);
+    stroke-width: 2;
+  }
+  .conn-green {
+    fill: none;
+    stroke: var(--flow-green);
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+  }
+  .conn-orange {
+    fill: none;
+    stroke: var(--flow-orange);
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+  }
+  .badge-purple {
+    fill: #f5f3ff;
+    stroke: var(--flow-purple);
+    stroke-width: 1.5;
+  }
+  .badge-green {
+    fill: #ecfdf5;
+    stroke: var(--flow-green);
+    stroke-width: 1.5;
+  }
+  .badge-orange {
+    fill: #fffbeb;
+    stroke: var(--flow-orange);
+    stroke-width: 1.5;
+  }
+  .badge-text {
+    font-size: 11px;
+    font-weight: 700;
+    fill: #0f172a;
+  }
+  .edge-label {
+    font-size: 11px;
+    fill: #334155;
+    font-weight: 500;
+  }
+</style>
+</head>
+<body>
+
+<section class="slide">
+  <h1 class="flow-title">Platform orchestrates every step from ad sale to venue payout</h1>
+  <p class="flow-sub">Exhibit 1 · End-to-end delivery, billing, and reporting loop styled with external CSS classes and variables.</p>
+
+  <svg viewBox="0 0 1160 470" width="1160" height="470" aria-label="Ad platform workflow diagram">
+    <defs>
+      <marker id="arrow-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#7c3aed" />
+      </marker>
+      <marker id="arrow-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669" />
+      </marker>
+      <marker id="arrow-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706" />
+      </marker>
+    </defs>
+
+    <!-- Connectors -->
+    <path class="conn-purple" d="M 220 120 H 330 V 225 H 410" marker-end="url(#arrow-p)" />
+    <path class="conn-green" d="M 410 255 H 300 V 145 H 220" marker-end="url(#arrow-g)" />
+    <path class="conn-purple" d="M 220 350 H 330 V 265 H 410" marker-end="url(#arrow-p)" />
+    <path class="conn-purple" d="M 600 240 H 710" marker-end="url(#arrow-p)" />
+    <path class="conn-purple" d="M 900 240 H 970" marker-end="url(#arrow-p)" />
+    <path class="conn-orange" d="M 505 180 V 55 H 125 V 70" marker-end="url(#arrow-o)" />
+    <path class="conn-green" d="M 505 300 V 395 H 710" marker-end="url(#arrow-g)" />
+
+    <!-- Nodes -->
+    <rect class="node-box" x="30" y="75" width="190" height="90" rx="10" />
+    <text class="node-title" x="125" y="114" text-anchor="middle">Advertisers</text>
+    <text class="node-sub" x="125" y="136" text-anchor="middle">Direct campaign buyers</text>
+
+    <rect class="node-box" x="30" y="305" width="190" height="90" rx="10" />
+    <text class="node-title" x="125" y="344" text-anchor="middle">Ad Exchanges</text>
+    <text class="node-sub" x="125" y="366" text-anchor="middle">Programmatic DSP demand</text>
+
+    <rect class="node-box" x="410" y="180" width="190" height="120" rx="10" />
+    <text class="node-title" x="505" y="232" text-anchor="middle">Core Platform</text>
+    <text class="node-sub" x="505" y="256" text-anchor="middle">Scheduling &amp; settlement</text>
+
+    <rect class="node-box" x="710" y="190" width="190" height="100" rx="10" />
+    <text class="node-title" x="805" y="234" text-anchor="middle">Edge Box</text>
+    <text class="node-sub" x="805" y="256" text-anchor="middle">Venue hardware node</text>
+
+    <rect class="node-box" x="970" y="190" width="160" height="100" rx="10" />
+    <text class="node-title" x="1050" y="234" text-anchor="middle">Venue TVs</text>
+    <text class="node-sub" x="1050" y="256" text-anchor="middle">Live display loop</text>
+
+    <rect class="node-box" x="710" y="345" width="190" height="90" rx="10" />
+    <text class="node-title" x="805" y="384" text-anchor="middle">Venue Owners</text>
+    <text class="node-sub" x="805" y="406" text-anchor="middle">Monthly payout share</text>
+
+    <!-- Step Badges -->
+    <circle class="badge-purple" cx="275" cy="120" r="14" />
+    <text class="badge-text" x="275" y="124" text-anchor="middle">1</text>
+
+    <circle class="badge-green" cx="275" cy="255" r="14" />
+    <text class="badge-text" x="275" y="259" text-anchor="middle">2</text>
+
+    <circle class="badge-purple" cx="655" cy="240" r="14" />
+    <text class="badge-text" x="655" y="244" text-anchor="middle">3</text>
+
+    <circle class="badge-purple" cx="935" cy="240" r="14" />
+    <text class="badge-text" x="935" y="244" text-anchor="middle">4</text>
+
+    <circle class="badge-orange" cx="310" cy="55" r="14" />
+    <text class="badge-text" x="310" y="59" text-anchor="middle">5</text>
+
+    <circle class="badge-green" cx="505" cy="348" r="14" />
+    <text class="badge-text" x="505" y="352" text-anchor="middle">6</text>
+
+    <!-- Labels -->
+    <text class="edge-label" x="330" y="40" text-anchor="middle">Proof of play &amp; campaign reports</text>
+    <text class="edge-label" x="655" y="216" text-anchor="middle">Ad payload</text>
+    <text class="edge-label" x="605" y="415" text-anchor="middle">Net payout share</text>
+
+    <!-- Legend -->
+    <line class="conn-purple" x1="30" y1="448" x2="72" y2="448" />
+    <text class="edge-label" x="82" y="452">Content</text>
+    <line class="conn-green" x1="170" y1="448" x2="212" y2="448" />
+    <text class="edge-label" x="222" y="452">Money</text>
+    <line class="conn-orange" x1="300" y1="448" x2="342" y2="448" />
+    <text class="edge-label" x="352" y="452">Data &amp; reports</text>
+  </svg>
+</section>
+</body>
+</html>

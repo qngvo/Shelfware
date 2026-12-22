@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One-Page Executive Summary</title>
+<style>
+  .slide {
+    width: 1024px;
+    height: 768px;
+    padding: 52px 56px;
+    background: #ffffff;
+    font-family: "DM Sans", sans-serif;
+    display: flex;
+    flex-direction: column;
+    color: #0f172a;
+  }
+  .banner {
+    background: #4338ca;
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 28px 34px;
+    margin-bottom: 26px;
+  }
+  .banner h1 {
+    font-size: 34px;
+    margin: 0 0 8px 0;
+    color: #ffffff;
+  }
+  .banner p {
+    font-size: 16px;
+    color: #e0e7ff;
+    margin: 0;
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+    margin-bottom: 24px;
+  }
+  .m-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 18px 20px;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+    flex: 1;
+  }
+  .col {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 22px 24px;
+  }
+  .col h2 {
+    font-size: 18px;
+    margin: 0 0 12px 0;
+    color: #0f172a;
+  }
+  .col ul {
+    margin: 0;
+    padding-left: 18px;
+    line-height: 1.7;
+    font-size: 15px;
+    color: #334155;
+  }
+</style>
+</head>
+<body>
+
+<section class="slide">
+  <div class="banner">
+    <h1>Project Harbor: Migration Readiness</h1>
+    <p>One-page status brief for Steering Committee · December 2026</p>
+  </div>
+
+  <div class="metrics">
+    <div class="m-card">
+      <p style="font-size:12px;color:#64748b;margin:0 0 6px 0;">Workloads Migrated</p>
+      <p style="font-size:32px;font-weight:700;margin:0;color:#0f172a;">78%</p>
+    </div>
+    <div class="m-card">
+      <p style="font-size:12px;color:#64748b;margin:0 0 6px 0;">Cutover Variance</p>
+      <p style="font-size:32px;font-weight:700;margin:0;color:#15803d;">-2 days</p>
+    </div>
+    <div class="m-card">
+      <p style="font-size:12px;color:#64748b;margin:0 0 6px 0;">Open Blockers</p>
+      <p style="font-size:32px;font-weight:700;margin:0;color:#b45309;">2</p>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="col">
+      <h2>Completed This Sprint</h2>
+      <ul>
+        <li>Validated read-replica failover under simulated peak traffic</li>
+        <li>Completed billing ledger reconciliation across 14 months</li>
+        <li>Trained 42 regional support engineers on new runbooks</li>
+        <li>Signed off on DNS cutover rollback procedures</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h2>Remaining Actions Before Launch</h2>
+      <ul>
+        <li>Resolve legacy webhook timeout on European carrier endpoint</li>
+        <li>Complete final penetration test remediation verification</li>
+        <li>Send customer maintenance window notices by December 28</li>
+        <li>Schedule post-cutover war room coverage rotation</li>
+      </ul>
+    </div>
+  </div>
+</section>
+</body>
+</html>
