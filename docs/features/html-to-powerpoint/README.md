@@ -1,6 +1,6 @@
 # HTML to PowerPoint, with an editor
 
-**Status:** Waiting for merge · **Updated:** 2026-12-22 · **Branch:** `feature/html-to-powerpoint`
+**Status:** Done · **Updated:** 2026-12-22 · **Branch:** merged
 
 ## What and why
 A banker opens an HTML deck (for example one made by an AI tool), corrects it in the browser, and downloads a PowerPoint file with real text, tables and charts. It is the user's SlidePress demo, carried over with the same screens. It is the output end that the AI deck builder will need: the builder creates slides, and gets this editor and export.
@@ -39,7 +39,7 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - Should an unread chart show its exact picture by default, instead of a blank space? — user.
 
 ## Next step
-User looks at the result and decides on the merge. After that: logins, teams and deal access, so decks can be saved and shared on the server (`ConverterRepository` in `lib/converter/storageRepository.ts` is the part to replace).
+Logins, teams and deal access, so decks can be saved and shared on the server (`ConverterRepository` in `lib/converter/storageRepository.ts` is the part to replace).
 
 ## Where it lives
 - Design of the first build: `2026-12-22-design.md` (mostly replaced, see its Outcome line)
