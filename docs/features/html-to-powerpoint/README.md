@@ -38,6 +38,10 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-22 — Libraries for tests only: `jsdom`, `@types/jsdom`. User (v3).
 - 2026-12-23 — A chart number field that is empty, or holds only a minus sign, changes nothing: the chart keeps its last number until a new one is typed. Before, that text became 0, and typing -3.5 stored 3.5. Engineering.
 - 2026-12-23 — Each series in a chart has its own number format in the PowerPoint file (`setSeriesFormats` in `pptxExporter.ts`). The library allows only one per chart, so a margin of 18% beside revenue read "$18.0M" when the chart type was bar, line or area. Engineering.
+- 2026-12-23 — Slide and PowerPoint take the rules for a pie or doughnut from one place, `lib/converter/pieChart.ts`: one color per slice (the first is the color the user picks), and label colors that can be read. User asked for the match; Engineering chose the way.
+- 2026-12-23 — A pie shows one series. The side panel names the series it leaves out, and their numbers are not in the PowerPoint file: before, a reader could find them in the sheet behind the chart. Engineering.
+- 2026-12-23 — A loss in a pie gets a slice, as PowerPoint does, and the side panel warns about it. Engineering.
+- 2026-12-23 — Choosing a pie turns the legend on, because slices without names say nothing. The user can turn it off. Engineering.
 
 ## Progress
 - 2026-12-22 — First build with redesigned screens. Rejected by the user. It is in the branch history (commits `570e6f4` to `0ec4ff2`).
@@ -49,7 +53,8 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-22 — Tables v3 — proof: v3's own 22 tests; all templates exported before and after and compared in desktop PowerPoint: slides without a table convert to the same objects and look the same, tables gained bold words, line breaks, labels, captions and correct lines. 15 checks clicked through in the real app, with a draft, a deck and brand kits in the old format.
 - 2026-12-22 — A resized table has the same size in the PowerPoint file, with columns and rows in proportion — proof: a test that drags the corner and reads the file; tables that were not resized export exactly as before. Not looked at in desktop PowerPoint yet: it was in use.
 - 2026-12-23 — Horizontal bar charts show every series, the legend, and losses to the left of zero, as in the PowerPoint file. In the file, a loss no longer covers the year next to it — proof: 5 tests in `tests/browser/chart-numbers.test.ts`; four charts drawn in the app and in desktop PowerPoint, side by side; a one-series bar chart looks exactly as before.
-- Known and open: a pie or doughnut (only when the user picks that type) has all slices in one color in the PowerPoint file, with several colors on the slide. With two or more series, only the first is shown, without a warning, and the slice colors in the file are partly random.
+- 2026-12-23 — Pie and doughnut charts have the same slices, colors, numbers and names on the slide and in PowerPoint — proof: 6 tests in the same file; seven pies and doughnuts, and a line, area and column chart with a margin, drawn in the app and in desktop PowerPoint.
+- Known and open: an area chart has light areas on the slide and solid ones in PowerPoint, where its numbers are hard to read. The numbers are right.
 - Unproven: v3 tables on real client decks.
 - Unproven: the five fonts that Office downloads (Lato, Montserrat, Open Sans, Poppins, Roboto) on another PC or on Mac.
 - Unproven: "Edit AI" with a real key; PowerPoint on Mac, Keynote and Google Slides; Safari and Firefox; long decks; real client decks.
@@ -62,7 +67,6 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 ## Open questions
 - Which AI provider, and what may be sent to it? This decides "Edit AI" and the silent check. — user.
 - Should an unread chart show its exact picture by default, instead of a blank space? — user.
-- Pie and doughnut: fix the colors and warn when series are left out? Recommended. — user.
 
 ## Next step
 Logins, teams and deal access, so decks can be saved and shared on the server (`ConverterRepository` in `lib/converter/storageRepository.ts` is the part to replace).

@@ -9,6 +9,7 @@ import {
   normalizeHexColor,
 } from './exportSettings.ts';
 import { fitTableToBox } from './editorUtils.ts';
+import { isPie, sliceColors, textColorOn } from './pieChart.ts';
 import type {
   AspectRatioKey,
   BorderStyle,
@@ -145,8 +146,15 @@ function addLineToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: LineElement
   });
 }
 
-/** Returns the number format of each series, in the order the series have in the file. */
-function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartElement, deckFont: string | null): string[] {
+/** What is left to correct in the finished chart file, because the library has no option for it. */
+type ChartCorrection = ((chartXml: string) => string) | null;
+
+function addChartToSlide(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  el: ChartElement,
+  deckFont: string | null
+): ChartCorrection {
   const typeMap: Record<ChartElement['chartType'], PptxGenJS.CHART_NAME> = {
     col: pptx.ChartType.bar,
     bar: pptx.ChartType.bar,
@@ -159,7 +167,8 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
 
   const isOverlay = (s: ChartSeries) => el.chartType === 'col' && Boolean(s.asLine);
   const overlays = el.series.filter(isOverlay);
-  const main = el.series.filter((s) => !isOverlay(s));
+  // A pie shows one series. The numbers of the others stay out of the sheet behind the chart, where a reader would find them
+  const main = isPie(el.chartType) ? el.series.slice(0, 1) : el.series.filter((s) => !isOverlay(s));
 
   const dataOf = (series: ChartSeries[]) =>
     series.map((s) => ({ name: s.name || 'Series', labels: el.categories, values: s.values }));
@@ -187,13 +196,15 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
     w: el.w,
     h: el.h,
     barDir: el.chartType === 'bar' ? 'bar' : 'col',
-    chartColors: main.map((s) => s.color || '1D4ED8'),
+    chartColors: isPie(el.chartType) ? sliceColors(el) : main.map((s) => s.color || '1D4ED8'),
+    // White lines between the slices, as on the slide
+    ...(isPie(el.chartType) ? { dataBorder: { pt: 1.5, color: 'FFFFFF' } } : {}),
     showTitle: Boolean(el.title),
     title: el.title || undefined,
     showLegend: el.showLegend,
     legendPos: 'b',
     showValue: el.showDataLabels,
-    dataLabelPosition: el.chartType === 'col' || el.chartType === 'bar' ? 'outEnd' : 't',
+    dataLabelPosition: el.chartType === 'line' || el.chartType === 'area' || el.chartType === 'scatter' ? 't' : 'outEnd',
     dataLabelFormatCode: formatOf(main[0]),
     dataLabelColor: '1E293B',
     dataLabelFontSize: 10,
@@ -218,8 +229,9 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
         ? ({ catAxisOrientation: 'maxMin', catAxisLabelPos: 'low' } as unknown as PptxGenJS.IChartOpts)
         : {}),
     });
-    // A pie shows one series
-    return el.chartType === 'pie' || el.chartType === 'doughnut' ? [formatOf(main[0])] : main.map(formatOf);
+    // PowerPoint puts the numbers of a doughnut on its slices
+    if (el.chartType === 'doughnut') return (xml) => setSliceLabelColors(xml, sliceColors(el).map(textColorOn));
+    return correctFormats(main.map(formatOf));
   }
 
   // Columns with a line above them, each on its own scale. The axes must exist, only without labels:
@@ -269,7 +281,18 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
       catAxes: [{ ...chartFonts, catAxisLabelColor: '475569', catAxisLabelFontSize: 10 }, { catAxisHidden: true }],
     }
   );
-  return [...main, ...overlays].map(formatOf);
+  return correctFormats([...main, ...overlays].map(formatOf));
+}
+
+function correctFormats(formats: string[]): ChartCorrection {
+  return new Set(formats).size > 1 ? (xml) => setSeriesFormats(xml, formats) : null;
+}
+
+function setSliceLabelColors(chartXml: string, colors: string[]): string {
+  let index = 0;
+  return chartXml.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, (label) =>
+    label.replace(/<a:srgbClr val="[^"]*"/, `<a:srgbClr val="${colors[index++]}"`)
+  );
 }
 
 /**
@@ -607,7 +630,7 @@ export async function generatePptxFromSlides(
   }
 
   let elementCount = 0;
-  const chartFormats: string[][] = [];
+  const chartCorrections: ChartCorrection[] = [];
 
   includedSlides.forEach((slideData, idx) => {
     const useBrandedMaster = hasFooterBranding && !(footer.skipFirstSlide && idx === 0);
@@ -637,7 +660,7 @@ export async function generatePptxFromSlides(
       else if (el.kind === 'text') addTextToSlide(slide, el, deckFont);
       else if (el.kind === 'table') addTableToSlide(slide, el, deckFont);
       else if (el.kind === 'image') addImageToSlide(slide, el);
-      else if (el.kind === 'chart') chartFormats.push(addChartToSlide(pptx, slide, el, deckFont));
+      else if (el.kind === 'chart') chartCorrections.push(addChartToSlide(pptx, slide, el, deckFont));
     }
 
     if (includeNotes && slideData.notes) {
@@ -647,10 +670,9 @@ export async function generatePptxFromSlides(
 
   const filename = sanitizeExportFilename(deckTitle);
   const needsTransitionXml = Boolean(buildTransitionXml(settings.transition));
-  const hasMixedFormats = chartFormats.some((formats) => new Set(formats).size > 1);
 
   let blob: Blob;
-  if (needsTransitionXml || hasMixedFormats) {
+  if (needsTransitionXml || chartCorrections.some(Boolean)) {
     const rawBuf = await pptx.write({ outputType: 'arraybuffer' });
     const zip = await JSZip.loadAsync(rawBuf as ArrayBuffer);
     const slideFiles = Object.keys(zip.files).filter((name) =>
@@ -668,8 +690,9 @@ export async function generatePptxFromSlides(
     const chartFiles = Object.keys(zip.files).filter(chartNumber).sort((a, b) => chartNumber(a) - chartNumber(b));
     await Promise.all(
       chartFiles.map(async (fileName, idx) => {
-        const xml = await zip.file(fileName)?.async('string');
-        if (xml && new Set(chartFormats[idx]).size > 1) zip.file(fileName, setSeriesFormats(xml, chartFormats[idx]));
+        const correct = chartCorrections[idx];
+        const xml = correct && (await zip.file(fileName)?.async('string'));
+        if (xml) zip.file(fileName, correct(xml));
       })
     );
     blob = await zip.generateAsync({

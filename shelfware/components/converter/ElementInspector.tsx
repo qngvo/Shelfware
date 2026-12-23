@@ -31,7 +31,8 @@ import {
 import { round2 } from '@/lib/converter/convertUtils';
 import type { AlignAction, AlignTarget, DistributeAction } from '@/lib/converter/editorUtils';
 import { FONT_CHOICES, FONT_GROUPS } from '@/lib/converter/fonts';
-import type { ChartKind, SlideData, SlideElement } from '@/lib/converter/types';
+import { isPie, pieWarnings } from '@/lib/converter/pieChart';
+import type { ChartElement, ChartKind, SlideData, SlideElement } from '@/lib/converter/types';
 
 interface ElementInspectorProps {
   slide: SlideData;
@@ -83,6 +84,12 @@ function ChartValueInput({ label, value, onChange }: ChartValueInputProps) {
       className="rounded-md border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
     />
   );
+}
+
+/** The slices of a pie need their names. Other charts need a legend only to tell series apart. */
+function withChartType(chart: ChartElement, chartType: ChartKind): ChartElement {
+  if (isPie(chartType) === isPie(chart.chartType)) return { ...chart, chartType };
+  return { ...chart, chartType, showLegend: isPie(chartType) || chart.series.length > 1 };
 }
 
 function kindIcon(kind: SlideElement['kind']) {
@@ -645,7 +652,7 @@ export function ElementInspector({
                     onChange={(e) => {
                       const chartType = e.target.value as ChartKind;
                       onUpdateElement(selected.id, (el) =>
-                        el.kind === 'chart' ? { ...el, chartType } : el
+                        el.kind === 'chart' ? withChartType(el, chartType) : el
                       );
                     }}
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
@@ -660,7 +667,7 @@ export function ElementInspector({
 
                 <div>
                   <label htmlFor="inspector-chart-color" className="mb-1 block text-xs font-medium text-slate-600">
-                    Series color
+                    {isPie(selected.chartType) ? 'First slice color' : 'Series color'}
                   </label>
                   <input
                     id="inspector-chart-color"
@@ -681,6 +688,12 @@ export function ElementInspector({
                   />
                 </div>
               </div>
+
+              {pieWarnings(selected).map((warning) => (
+                <p key={warning} className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                  {warning}
+                </p>
+              ))}
 
               <div>
                 <label htmlFor="inspector-chart-title" className="mb-1 block text-xs font-medium text-slate-600">

@@ -31,7 +31,7 @@ after(() => close());
 
 const open = async (slide: SlideData, inspect?: string) => {
   await page.evaluate(([s, id]) => void (window.openedSlide = window.shelfware.openSlide(s, id)), [slide, inspect] as const);
-  await page.locator("svg text").first().waitFor();
+  await page.locator("body > div:first-child svg").first().waitFor();
 };
 const valuesNow = () =>
   page.evaluate(() => window.openedSlide.elements().flatMap((el) => (el.kind === "chart" ? el.series.map((s) => s.values) : [])));
@@ -59,7 +59,10 @@ async function chartInFile(settings?: ExportSettings) {
     values: [...(ser.match(/<c:val>[\s\S]*<\/c:val>/)?.[0] ?? "").matchAll(/<c:v>([^<]*)/g)].map((v) => v[1]),
     label: ser.match(/<c:numFmt formatCode="([^"]*)"/)?.[1].replaceAll("&quot;", '"'),
   }));
-  return { xml, series, slide: (await file.file("ppt/slides/slide1.xml")?.async("string")) ?? "" };
+  const sheetName = Object.keys(file.files).find((n) => n.endsWith(".xlsx"));
+  const sheet = await JSZip.loadAsync((await file.file(sheetName ?? "")?.async("uint8array")) ?? "");
+  const behindChart = (await Promise.all(["xl/sharedStrings.xml", "xl/worksheets/sheet1.xml"].map((n) => sheet.file(n)?.async("string")))).join("");
+  return { xml, series, behindChart, slide: (await file.file("ppt/slides/slide1.xml")?.async("string")) ?? "" };
 }
 
 test("clearing a chart number does not make it zero", async () => {
@@ -117,4 +120,88 @@ test("each series keeps its own unit in PowerPoint: a margin of 18% never reads 
     assert.match(slide, /<p:transition/);
     assert.ok((await textOnSlide()).includes("18%"), `${chartType} on the slide`);
   }
+});
+
+const mix: ChartSeries = { name: "FY24", values: [60, 30, 10], color: "0F766E", format: percent };
+const pieWith = (change: Partial<ChartElement> = {}) =>
+  slideWith([mix], { chartType: "pie", categories: ["Software", "Services", "Hardware"], showLegend: true, ...change });
+
+/** The slices on the slide, without the white hole of a doughnut. */
+const slicesOnSlide = () =>
+  page.locator("body > div:first-child svg").locator("path, circle:not([fill='#ffffff'])").evaluateAll((slices) =>
+    slices.map((slice) => ({ color: slice.getAttribute("fill")?.slice(1), width: slice.getBoundingClientRect().width })),
+  );
+const slicesInFile = (xml: string) => [...xml.matchAll(/<c:dPt>[\s\S]*?<a:srgbClr val="([^"]*)"/g)].map((m) => m[1]);
+
+/** How well text can be read on a color, from 1 (not at all) to 21. */
+function contrast(a: string, b: string): number {
+  const light = (hex: string) => {
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+  };
+  return Math.max(light(a), light(b)) / Math.min(light(a), light(b));
+}
+
+test("the slices of a pie have the same colors on the slide and in PowerPoint, each one different", async () => {
+  const categories = ["US", "UK", "Germany", "France", "Japan", "Brazil", "India", "Other"];
+  for (const chartType of ["pie", "doughnut"] as const) {
+    await open(pieWith({ chartType, categories, series: [{ ...mix, values: [30, 20, 14, 11, 9, 7, 5, 4] }] }));
+    const onSlide = (await slicesOnSlide()).map((s) => s.color);
+    assert.equal(new Set(onSlide).size, 8, `${chartType}: ${onSlide}`);
+    assert.equal(onSlide[0], "0F766E", "the color that the user picks is the color of the first slice");
+    const { xml } = await chartInFile();
+    assert.deepEqual(slicesInFile(xml), onSlide);
+    const whiteLines = xml.match(/<c:dPt>(?:(?!<\/c:dPt>)[\s\S])*<a:ln [^>]*><a:solidFill><a:srgbClr val="FFFFFF"/g) ?? [];
+    assert.equal(whiteLines.length, 8, "white lines between the slices, as on the slide");
+  }
+});
+
+test("the number of every slice can be read, on the slide and in PowerPoint", async () => {
+  await open(pieWith());
+  assert.deepEqual(await textOnSlide(), ["60%", "30%", "10%"]);
+  // Outside the pie, dark text is on the white of the slide
+  assert.equal([...(await chartInFile()).xml.matchAll(/<c:dLbl>[\s\S]*?<c:dLblPos val="outEnd"\/>[\s\S]*?<\/c:dLbl>/g)].length, 3);
+
+  // PowerPoint puts the numbers of a doughnut on its slices
+  await open(pieWith({ chartType: "doughnut", series: [{ ...mix, color: "FDE68A" }] }));
+  const slices = (await slicesOnSlide()).map((s) => s.color ?? "");
+  const onSlide = await page.locator("svg text").evaluateAll((texts) => texts.map((t) => t.getAttribute("fill")?.slice(1) ?? ""));
+  const inFile = [...(await chartInFile()).xml.matchAll(/<c:dLbl>[\s\S]*?<a:srgbClr val="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(inFile, onSlide);
+  slices.forEach((color, i) => assert.ok(contrast(color, inFile[i]) > 3, `${inFile[i]} on ${color}`));
+});
+
+test("a pie of several series says which ones it leaves out, and their numbers are not hidden in the file", async () => {
+  await open(pieWith({ series: [mix, { ...mix, name: "FY25", values: [51, 32, 17] }] }), "chart");
+  await page.getByText("A pie shows one series: FY24. Left out, also in PowerPoint: FY25.").waitFor({ timeout: 3000 });
+  const { behindChart } = await chartInFile();
+  assert.match(behindChart, /FY24/);
+  assert.doesNotMatch(behindChart, /FY25|>51<|>32<|>17</);
+});
+
+test("a loss in a pie has a slice, as in PowerPoint, and the panel warns about it", async () => {
+  await open(pieWith({ series: [{ ...mix, values: [8, 5, -3], format: dollars }] }), "chart");
+  assert.equal((await slicesOnSlide()).length, 3);
+  assert.deepEqual(await textOnSlide(), ["$8.0M", "$5.0M", "($3.0M)"]);
+  await page.getByText("A pie cannot show a loss").waitFor({ timeout: 3000 });
+});
+
+test("one slice of 100% fills the pie, and 0% draws nothing", async () => {
+  await open(pieWith({ categories: ["Software", "Services"], series: [{ ...mix, values: [100, 0] }] }));
+  const slices = await slicesOnSlide();
+  assert.equal(slices.length, 1);
+  assert.ok(slices[0].width > 100);
+});
+
+test("choosing a pie shows the names of the slices, and the Legend box works for a pie", async () => {
+  await open(pieWith({ chartType: "col", showLegend: false }), "chart");
+  const slide = page.locator("body > div:first-child");
+  const hasNames = async () => (await slide.textContent())?.includes("SoftwareServicesHardware");
+  await page.getByLabel("Chart type").selectOption("pie");
+  assert.ok(await hasNames());
+  assert.match((await chartInFile()).xml, /<c:legend>/);
+
+  await page.getByLabel("Legend").uncheck();
+  assert.ok(!(await hasNames()));
+  assert.doesNotMatch((await chartInFile()).xml, /<c:legend>/);
 });

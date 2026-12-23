@@ -1,3 +1,4 @@
+import { isPie, sliceColors, textColorOn } from '@/lib/converter/pieChart';
 import { formatNumber } from '@/lib/converter/printedNumbers';
 import type { ChartElement, ChartSeries } from '@/lib/converter/types';
 
@@ -50,17 +51,19 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
   const niceMin = Math.min(...allValues, 0) * 1.35;
 
   // Pie / Doughnut chart preview
-  if (chart.chartType === 'pie' || chart.chartType === 'doughnut') {
+  if (isPie(chart.chartType)) {
+    // PowerPoint draws a loss as a slice too. The side panel warns about it
+    const sizeOf = (val: number) => (Number.isFinite(val) ? Math.abs(val) : 0);
     const total = Math.max(
       0.0001,
-      primary.values.reduce((sum, v) => sum + Math.max(0, Number.isFinite(v) ? v : 0), 0)
+      primary.values.reduce((sum, v) => sum + sizeOf(v), 0)
     );
-    const palette = ['1D4ED8', '3B82F6', '60A5FA', '0F766E', 'F59E0B', '64748B'];
+    const colors = sliceColors(chart);
     const cx = 200;
     const cy = 110;
     const r = 74;
-    const sliceOf = (val: number) =>
-      (Math.max(0, Number.isFinite(val) ? val : 0) / total) * Math.PI * 2;
+    const hole = 38;
+    const sliceOf = (val: number) => (sizeOf(val) / total) * Math.PI * 2;
 
     return (
       <div className="flex h-full w-full flex-col bg-white p-2">
@@ -73,6 +76,7 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
           {primary.values.map((val, idx) => {
             const angle = primary.values.slice(0, idx).reduce((sum, v) => sum + sliceOf(v), -Math.PI / 2);
             const sliceAngle = sliceOf(val);
+            if (sliceAngle === 0) return null;
             const endAngle = angle + sliceAngle;
             const x1 = cx + r * Math.cos(angle);
             const y1 = cy + r * Math.sin(angle);
@@ -80,29 +84,50 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
             const y2 = cy + r * Math.sin(endAngle);
             const largeArc = sliceAngle > Math.PI ? 1 : 0;
             const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
-            return (
-              <path
-                key={idx}
-                d={d}
-                fill={`#${palette[idx % palette.length]}`}
-                stroke="#ffffff"
-                strokeWidth="2"
-              />
+            // An arc that ends where it starts draws nothing
+            return sliceAngle > Math.PI * 2 - 0.001 ? (
+              <circle key={idx} cx={cx} cy={cy} r={r} fill={`#${colors[idx]}`} />
+            ) : (
+              <path key={idx} d={d} fill={`#${colors[idx]}`} stroke="#ffffff" strokeWidth="2" />
             );
           })}
-          {chart.chartType === 'doughnut' && <circle cx={cx} cy={cy} r={38} fill="#ffffff" />}
+          {chart.chartType === 'doughnut' && <circle cx={cx} cy={cy} r={hole} fill="#ffffff" />}
+          {chart.showDataLabels &&
+            primary.values.map((val, idx) => {
+              const before = primary.values.slice(0, idx).reduce((sum, v) => sum + sliceOf(v), 0);
+              const angle = before + sliceOf(val) / 2 - Math.PI / 2;
+              // As in PowerPoint: on the slices of a doughnut, outside a pie
+              const onSlice = chart.chartType === 'doughnut';
+              const distance = onSlice ? (r + hole) / 2 : r + 8;
+              const side = Math.cos(angle);
+              return (
+                <text
+                  key={idx}
+                  x={cx + distance * side}
+                  y={cy + distance * Math.sin(angle) + 4}
+                  textAnchor={onSlice || Math.abs(side) < 0.2 ? 'middle' : side > 0 ? 'start' : 'end'}
+                  fontSize="11"
+                  fontWeight="600"
+                  fill={`#${onSlice ? textColorOn(colors[idx]) : '1E293B'}`}
+                >
+                  {formatValue(val, chart.valuePrefix, chart.valueSuffix, primary.format)}
+                </text>
+              );
+            })}
         </svg>
-        <div className="mt-1 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-600">
-          {chart.categories.map((cat, idx) => (
-            <span key={idx} className="inline-flex items-center gap-1">
-              <span
-                className="inline-block h-2 w-2 rounded-xs"
-                style={{ backgroundColor: `#${palette[idx % palette.length]}` }}
-              />
-              <span>{cat}</span>
-            </span>
-          ))}
-        </div>
+        {chart.showLegend && (
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-600">
+            {chart.categories.map((cat, idx) => (
+              <span key={idx} className="inline-flex items-center gap-1">
+                <span
+                  className="inline-block h-2 w-2 rounded-xs"
+                  style={{ backgroundColor: `#${colors[idx]}` }}
+                />
+                <span>{cat}</span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
