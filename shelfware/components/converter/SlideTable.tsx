@@ -162,10 +162,10 @@ export function SlideTable({
     }
   }
 
-  const slidePxPerIn = preset.viewportW / preset.widthIn;
-  const screenPxPerIn = slidePxPerIn * Math.max(0.05, scale);
-  const inToPx = (inches: number) => inches * slidePxPerIn;
-  const ptToPx = (pt: number) => (pt * slidePxPerIn) / 72;
+  const screenPxPerIn = (preset.viewportW / preset.widthIn) * Math.max(0.05, scale);
+  const inToPx = (inches: number) => (inches / preset.widthIn) * preset.viewportW;
+  const downToPx = (inches: number) => (inches / preset.heightIn) * preset.viewportH;
+  const ptToPx = (pt: number) => (pt * (preset.viewportW / preset.widthIn)) / 72;
 
   const shown = draft ?? table;
   const sizes = fitTableToBox(shown);
@@ -564,9 +564,9 @@ export function SlideTable({
       style={{
         position: 'absolute',
         left: inToPx(shown.x),
-        top: inToPx(shown.y),
+        top: downToPx(shown.y),
         width: Math.max(2, inToPx(shown.w)),
-        minHeight: Math.max(2, inToPx(shown.h)),
+        minHeight: Math.max(2, downToPx(shown.h)),
         outline,
         outlineOffset: isSelected ? '2px' : '0px',
       }}
@@ -579,7 +579,7 @@ export function SlideTable({
         </colgroup>
         <tbody>
           {shown.rows.map((_, row) => (
-            <tr key={row} style={{ height: `${inToPx(sizes.rowHeightsIn[row] ?? 0)}px` }}>
+            <tr key={row} style={{ height: `${ptToPx((sizes.rowHeightsIn[row] ?? 0) * 72)}px` }}>
               {places.filter((place) => place.row === row).map(drawCell)}
             </tr>
           ))}

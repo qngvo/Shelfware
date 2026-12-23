@@ -1,6 +1,6 @@
 # Edit tables on the slide
 
-**Status:** Designing · **Updated:** 2026-12-23 · **Branch:** `feature/table-editing`
+**Status:** Waiting for merge · **Updated:** 2026-12-23 · **Branch:** `feature/table-editing`
 
 ## What and why
 A banker changes a table where they see it: column width, row height, shading, borders, text look, rows and columns. No return to the HTML file, and no repair in PowerPoint after export. Before this, only the words in a cell and the size of the whole table could change.
@@ -13,9 +13,23 @@ A banker changes a table where they see it: column width, row height, shading, b
 - 2026-12-23 — Tables, not charts — the first message said "charts", but the examples were table tools. User.
 - 2026-12-23 — A toolbar floats above the table — tools are next to the work. User approved the proposal; the design compares it with two others.
 - 2026-12-23 — A letter key on a selected cell does nothing; typing starts with a double-click or Enter — a key press by accident must not replace a number. Engineering, in the design.
+- 2026-12-23 — Build it now, before any chart work — "I want tables feature first". This is the go for the design. User.
+- 2026-12-23 — Changed from the design: the resize squares stay visible while cells are selected, so nothing that worked before needs an extra click. Engineering.
+- 2026-12-23 — Changed from the design: "Delete row" is not offered when all rows are selected (the same for columns). To delete the table: select it whole and press Delete. Engineering.
+- 2026-12-23 — Added to the design: a column picked at its strip is only that column, also under a merged header. If not, one click under a merged title would take the whole table. Engineering.
+- 2026-12-23 — The branch is built on top of `fix/chart-numbers`, so that the user can test both together. Merging this branch also merges the chart fixes. Engineering.
+
+## Progress
+- 2026-12-23 — All tools of the design work on the slide: select, drag lines, fit, distribute, format cells or single words, shading, borders, add and delete rows and columns, Tab, shortcuts — proof: 24 tests for the rules (`editTable.test.ts`), 24 tests with a real mouse and keyboard (`tests/browser/edit-table.test.ts`), `npm run check` in parts, and 20 checks in the running app at two widths.
+- 2026-12-23 — PowerPoint shows the same table — proof: one table edited in the app with ten kinds of changes, and four changes to a table with merged cells, next to the slide in desktop PowerPoint.
+- 2026-12-23 — Tables that nobody touches are drawn exactly as before — proof: old and new drawing of the three templates with a table compared character by character. Import and export code did not change.
+- Unproven: real client decks, very large tables, Safari and Firefox, touch screens.
 
 ## Next step
-The user approves the design. Then write the build plan.
+The user tests it, then says yes to the merge. After that, the user decides on merge and split cells, and paste from Excel.
 
 ## Where it lives
-- Design: `2026-12-23-design.md` · Clickable mockup of the look (throwaway code, not for the app): `2026-12-23-mockup.html`
+- Design: `2026-12-23-design.md` · Plan: `2026-12-23-plan.md` · Clickable mockup of the look (throwaway code, not for the app): `2026-12-23-mockup.html`
+- Code: `shelfware/lib/converter/editTable.ts` (what can change), `shelfware/components/converter/SlideTable.tsx` (draws and selects), `TableFrame.tsx` (lines, strips, grip), `TableToolbar.tsx`, `measureTable.ts`
+- Tests: `shelfware/lib/converter/editTable.test.ts`, `shelfware/tests/browser/edit-table.test.ts`
+- Patterns set here: `.claude/rules/deck.md`

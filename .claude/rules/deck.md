@@ -13,6 +13,7 @@ paths:
 - **Never lose something in silence.** If a part of the source cannot be carried over, add a warning to the conversion notes.
 - **Never lose an edit.** Converting again replaces all edits. Do it only when the file or a conversion option changed, and keep Undo working.
 - **Changed the shape of `SlideData`?** Saved decks have the old shape. Convert them in `sanitizeWork` in `storageRepository.ts`: every saved deck and draft passes there when it is read.
+- **A change to a table** is a function in `editTable.ts`: table in, table out. It counts in grid places, so merged cells stay correct. The components only call it.
 - **Changed import or export?** Open the exported file in PowerPoint and look. A file that passes the tests can still look wrong.
 
 # Table rules (from the user)
