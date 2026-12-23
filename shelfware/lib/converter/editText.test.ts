@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { growOneLineBox } from './editText.ts';
+import { formatRuns, growOneLineBox } from './editText.ts';
 
 const box = { x: 2, w: 3, align: 'left' as const, noWrap: true };
 
@@ -22,4 +22,14 @@ test('a one-line box wraps at the edge of the slide instead of running off it', 
 
 test('a box that already wraps keeps its width', () => {
   assert.deepEqual(growOneLineBox({ ...box, noWrap: undefined }, 20, 10), { x: 2, w: 3, noWrap: undefined });
+});
+
+test('only the chosen words change, and line breaks stay where they are', () => {
+  const bold = (run: { text: string }) => ({ ...run, bold: true });
+  const runs = [{ text: 'Net debt', breakLine: true }, { text: '(audited)', color: '64748B' }];
+  assert.deepEqual(formatRuns(runs, 4, 8, bold), [{ text: 'Net ' }, { text: 'debt', bold: true, breakLine: true }, runs[1]]);
+  assert.deepEqual(formatRuns(runs, 4, 12, bold), [
+    { text: 'Net ' }, { text: 'debt', bold: true, breakLine: true }, { text: '(au', color: '64748B', bold: true }, { text: 'dited)', color: '64748B' },
+  ]);
+  assert.deepEqual(formatRuns(runs, 3, 3, bold), runs);
 });

@@ -43,6 +43,27 @@ function typedRun(look: TextRun, text: string): TextRun {
   return run;
 }
 
+/** Changes the characters between two places in the text. A line break counts as one character. */
+export function formatRuns(runs: TextRun[], from: number, to: number, change: (run: TextRun) => TextRun): TextRun[] {
+  let end = 0;
+  return runs.flatMap((run) => {
+    const start = end;
+    end += run.text.length + (run.breakLine ? 1 : 0);
+    const inRun = (place: number) => Math.min(run.text.length, Math.max(0, place - start));
+    const [first, last] = [inRun(from), inRun(to)];
+    if (first >= last) return [run];
+    const words = { ...run };
+    delete words.breakLine;
+    const pieces = [
+      { ...words, text: run.text.slice(0, first) },
+      change({ ...words, text: run.text.slice(first, last) }),
+      { ...words, text: run.text.slice(last) },
+    ].filter((piece) => piece.text);
+    if (run.breakLine) pieces[pieces.length - 1].breakLine = true;
+    return pieces;
+  });
+}
+
 /** The words only, one line per line. Raised and lowered figures stay raised and lowered: "FY25¹". */
 export function plainText(runs: TextRun[]): string {
   return runs
@@ -57,8 +78,18 @@ export function runsToTypeIn(table: TableElement, row: number, col: number): Tex
   // The HTML had no cell here. Its color is the color behind the table, so text in it would not be seen
   const isFiller = cell.isHeader === undefined;
   const model = isFiller ? [...table.rows[row], ...table.rows.flat()].find((other) => other.runs.length > 0) : cell;
-  const { bold, italic, color, fontSizePt, fontFace } = model?.runs[0] ?? model ?? cell;
-  return [{ text: '', bold, italic, color, fontSizePt, fontFace }];
+  const source = model ?? cell;
+  const { bold, italic, color, fontSizePt, fontFace } = source.runs[0] ?? source;
+  return [
+    {
+      text: '',
+      bold,
+      italic,
+      color: color ?? source.color,
+      fontSizePt: fontSizePt ?? source.fontSizePt,
+      fontFace: fontFace ?? source.fontFace,
+    },
+  ];
 }
 
 type TextBox = Pick<TextElement, 'x' | 'w' | 'align' | 'noWrap'>;

@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  cellAt, clearText, deleteColumns, deleteRows, distributeColumns, distributeRows, fitColumn, growRange, growRows,
+  insertColumn, insertRow, moveColumnLine, moveRowLine, setAlign, setBorders, setFill, setTextLook, sharedLook,
+  stepFontSize, type CellRange,
+} from './editTable.ts';
+import type { BorderStyle, TableCellData, TableElement } from './types.ts';
+
+const line = (widthPt = 1, color = 'CCCCCC'): BorderStyle => ({ color, alpha: 1, widthPt, dash: 'solid' });
+const cell = (text: string, change: Partial<TableCellData> = {}): TableCellData => ({
+  text, runs: text ? [{ text }] : [], color: '111111', fontSizePt: 12, fontFace: 'Arial', align: 'left', valign: 'middle',
+  isHeader: false, borders: {}, paddingPt: { top: 4, right: 4, bottom: 4, left: 4 }, ...change,
+});
+/** A A C / D E F / D H I : a merged header and a merged first column. */
+const table: TableElement = {
+  id: 't', kind: 'table', x: 1, y: 1, w: 6, h: 1.5, zIndex: 1, colWidthsIn: [2, 2, 2], rowHeightsIn: [0.5, 0.5, 0.5],
+  rows: [
+    [cell('A', { colspan: 2, isHeader: true, fill: { hex: '0F172A', alpha: 1 } }), cell('C', { isHeader: true })],
+    [cell('D', { rowspan: 2 }), cell('E', { borders: { bottom: line() } }), cell('F')],
+    [cell('H'), cell('I')],
+  ],
+};
+const range = (top: number, left: number, bottom = top, right = left): CellRange => ({ top, left, bottom, right });
+/** "A>2" is two columns wide, "Dv2" is two rows high, "_" is a blank cell. */
+const drawn = (t: TableElement) =>
+  t.rows.map((row) => row.map((c) => `${c.text || '_'}${c.colspan ? `>${c.colspan}` : ''}${c.rowspan ? `v${c.rowspan}` : ''}`).join(' '));
+const at = (t: TableElement, row: number, col: number) => {
+  const place = cellAt(t, row, col);
+  assert.ok(place, `a cell at ${row}, ${col}`);
+  return place.cell;
+};
+const near = (sizes: number[], expected: number[]) =>
+  assert.ok(sizes.length === expected.length && sizes.every((v, i) => Math.abs(v - expected[i]) < 0.001), `${sizes} is not ${expected}`);
+
+test('merged cells are found at every place they cover', () => {
+  assert.equal(at(table, 0, 1).text, 'A');
+  assert.equal(at(table, 2, 0).text, 'D');
+  assert.equal(at(table, 2, 1).text, 'H');
+});
+
+test('a selection that touches a merged cell takes all of it, and what that touches', () => {
+  assert.deepEqual(growRange(table, range(1, 1)), range(1, 1));
+  assert.deepEqual(growRange(table, range(0, 1, 1, 1)), range(0, 0, 2, 1));
+});
+
+test('a look goes to every word of the selected cells and to no other cell', () => {
+  const mixed = { ...table, rows: [table.rows[0], table.rows[1], [cell('H x', { runs: [{ text: 'H ' }, { text: 'x', bold: true, color: 'FF0000' }] }), cell('I')]] };
+  const changed = setTextLook(mixed, range(2, 1), { bold: true, color: '1D4ED8' });
+  assert.deepEqual(at(changed, 2, 1).runs, [{ text: 'H ', bold: true, color: '1D4ED8' }, { text: 'x', bold: true, color: '1D4ED8' }]);
+  assert.deepEqual(at(changed, 2, 2), at(mixed, 2, 2));
+  assert.deepEqual(at(setTextLook(changed, range(2, 1), { bold: false }), 2, 1).runs.map((r) => Boolean(r.bold)), [false, false]);
+});
+
+test('text typed later in a formatted blank cell can be seen: the slide color is not its text color', () => {
+  const filler = { ...cell('', { color: 'FFFFFF' }), isHeader: undefined };
+  const withFiller = { ...table, rows: [table.rows[0], table.rows[1], [cell('H'), filler]] };
+  const changed = at(setTextLook(withFiller, range(2, 2), { bold: true }), 2, 2);
+  assert.equal(changed.runs[0].color ?? changed.color, '111111');
+  assert.equal(changed.runs[0].bold, true);
+});
+
+test('bigger text gets more room between its lines', () => {
+  const tight = { ...table, rows: [table.rows[0], table.rows[1], [cell('H', { lineSpacingPt: 15 }), cell('I', { runs: [{ text: 'I', fontSizePt: 20 }] })]] };
+  const changed = stepFontSize(tight, range(2, 1, 2, 2), 4);
+  assert.deepEqual([at(changed, 2, 1).fontSizePt, at(changed, 2, 1).runs[0].fontSizePt, at(changed, 2, 1).lineSpacingPt], [16, 16, 20]);
+  assert.equal(at(changed, 2, 2).runs[0].fontSizePt, 24, 'each text grows from its own size');
+});
+
+test('the toolbar shows what the selected cells have in common', () => {
+  const bold = setTextLook(table, range(1, 1), { bold: true });
+  assert.equal(sharedLook(bold, range(1, 1)).bold, true);
+  assert.equal(sharedLook(bold, range(1, 1, 1, 2)).bold, undefined, 'mixed');
+  assert.equal(sharedLook(bold, range(1, 1, 1, 2)).fontSizePt, 12);
+  assert.equal(sharedLook(table, range(0, 0)).fill, '0F172A');
+  assert.equal(sharedLook(table, range(1, 1)).fill, null, 'no shading');
+});
+
+test('shading and alignment change only the selected cells', () => {
+  const changed = setAlign(setFill(table, range(1, 1, 1, 2), 'DBEAFE'), range(1, 1), { align: 'right', valign: 'top' });
+  assert.deepEqual(at(changed, 1, 2).fill, { hex: 'DBEAFE', alpha: 1 });
+  assert.deepEqual([at(changed, 1, 1).align, at(changed, 1, 1).valign, at(changed, 1, 2).align], ['right', 'top', 'left']);
+  assert.equal(at(setFill(changed, range(1, 1), null), 1, 1).fill, undefined);
+  assert.equal(at(changed, 2, 1).fill, undefined);
+});
+
+test('a line between two cells belongs to both, so browser and PowerPoint draw the same one', () => {
+  const thick = line(2, '000000');
+  const top = setBorders(table, range(2, 1, 2, 2), 'top', thick);
+  assert.deepEqual([at(top, 2, 1).borders.top, at(top, 1, 1).borders.bottom], [thick, thick]);
+  assert.equal(at(top, 2, 1).borders.left, undefined);
+  assert.equal(at(top, 1, 0).borders.bottom, undefined, 'the merged cell next to it is not touched');
+
+  const none = setBorders(top, range(1, 1), 'none', thick);
+  assert.deepEqual([at(none, 1, 1).borders, at(none, 2, 1).borders.top], [{}, undefined]);
+});
+
+test('outside and inside borders', () => {
+  const sides = (t: TableElement, row: number, col: number) => Object.keys(at(t, row, col).borders).sort().join(' ');
+  const block = range(1, 1, 2, 2);
+  const plain = setBorders(table, range(0, 0, 2, 2), 'none', line());
+  assert.equal(sides(setBorders(plain, block, 'outside', line()), 1, 1), 'left top');
+  assert.equal(sides(setBorders(plain, block, 'inside', line()), 1, 1), 'bottom right');
+  assert.equal(sides(setBorders(plain, block, 'all', line()), 1, 1), 'bottom left right top');
+});
+
+test('a new row looks like its neighbor, has no text, and makes the table taller', () => {
+  const shaded = setFill(setTextLook(table, range(2, 1), { bold: true }), range(2, 1), 'DBEAFE');
+  const changed = insertRow(shaded, 3, 2);
+  assert.deepEqual(drawn(changed), ['A>2 C', 'Dv2 E F', 'H I', '_ _ _']);
+  assert.deepEqual([at(changed, 3, 1).fill?.hex, at(changed, 3, 1).runs], ['DBEAFE', [{ text: '', bold: true }]]);
+  assert.equal(changed.h, 2);
+  near(changed.rowHeightsIn, [0.5, 0.5, 0.5, 0.5]);
+});
+
+test('a row inserted inside a merged cell makes that cell taller', () => {
+  assert.deepEqual(drawn(insertRow(table, 2, 1)), ['A>2 C', 'Dv3 E F', '_ _', 'H I']);
+});
+
+test('a row next to the header is a normal row', () => {
+  const changed = insertRow(table, 1, 0);
+  assert.deepEqual(drawn(changed), ['A>2 C', '_ _ _', 'Dv2 E F', 'H I']);
+  assert.deepEqual([at(changed, 1, 0).fill, at(changed, 1, 0).isHeader], [undefined, false]);
+});
+
+test('a new column keeps the table on the slide: the others give it room', () => {
+  const changed = insertColumn(table, 3, 2, [0, 0, 0], 6);
+  assert.deepEqual(drawn(changed), ['A>2 C _', 'Dv2 E F _', 'H I _']);
+  assert.equal(changed.w, 6);
+  near(changed.colWidthsIn, [1.5, 1.5, 1.5, 1.5]);
+  assert.deepEqual(drawn(insertColumn(table, 1, 0, [0, 0, 0], 6)), ['A>3 C', 'Dv2 _ E F', '_ H I']);
+});
+
+test('a new column never makes a figure break: a column at its longest word stays, then the table grows', () => {
+  near(insertColumn(table, 3, 2, [1.9, 0.5, 0.5], 6).colWidthsIn, [1.9, 4.1 / 3, 4.1 / 3, 4.1 / 3]);
+  const full = insertColumn(table, 3, 2, [2, 2, 2], 6.2);
+  assert.ok(full.w > 6 && full.w <= 6.2, `${full.w}`);
+});
+
+test('deleting rows shrinks a merged cell and keeps its text until its last row goes', () => {
+  assert.deepEqual(drawn(deleteRows(table, 1, 1)), ['A>2 C', 'D H I']);
+  assert.deepEqual(drawn(deleteRows(table, 2, 2)), ['A>2 C', 'D E F']);
+  assert.deepEqual(drawn(deleteRows(table, 1, 2)), ['A>2 C']);
+  assert.equal(deleteRows(table, 1, 1).h, 1);
+});
+
+test('deleting columns keeps the width of the table', () => {
+  const changed = deleteColumns(table, 0, 0);
+  assert.deepEqual(drawn(changed), ['A C', 'E F', 'H I']);
+  assert.equal(changed.w, 6);
+  assert.deepEqual(drawn(deleteColumns(table, 1, 2)), ['A', 'D'], 'no row is left without cells');
+});
+
+test('a column line moves width from one side to the other and stops at the longest word', () => {
+  near(moveColumnLine(table, 1, 0.5, [0.4, 0.4, 0.4]).colWidthsIn, [2.5, 1.5, 2]);
+  near(moveColumnLine(table, 1, -5, [0.4, 0.4, 0.4]).colWidthsIn, [0.4, 3.6, 2]);
+  near(moveColumnLine(table, 1, 5, [0.4, 1.2, 0.4]).colWidthsIn, [2.8, 1.2, 2]);
+  assert.equal(moveColumnLine(table, 1, 0.5, [0, 0, 0]).w, 6);
+  near(moveColumnLine(table, 1, 0, [3, 0, 0]).colWidthsIn, [2, 2, 2]);
+});
+
+test('a row line changes one row and the height of the table, and stops at the text', () => {
+  const taller = moveRowLine(table, 1, 0.5, [0.3, 0.3, 0.3]);
+  near(taller.rowHeightsIn, [0.5, 1, 0.5]);
+  assert.equal(taller.h, 2);
+  near(moveRowLine(table, 1, -5, [0.3, 0.3, 0.3]).rowHeightsIn, [0.5, 0.3, 0.5]);
+});
+
+test('fit gives a column the width of its longest text', () => {
+  near(fitColumn(table, 1, 2.6, [0.4, 0.4, 0.4]).colWidthsIn, [2, 2.6, 1.4]);
+  near(fitColumn(table, 2, 1, [0.4, 0.4, 0.4]).colWidthsIn, [2, 3, 1]);
+  near(fitColumn(table, 1, 9, [0.4, 0.4, 0.4]).colWidthsIn, [2, 3.6, 0.4]);
+});
+
+test('distribute makes the chosen columns or rows equal, and no figure breaks', () => {
+  const uneven = { ...table, colWidthsIn: [3, 2, 1], rowHeightsIn: [0.3, 0.4, 0.8] };
+  near(distributeColumns(uneven, 1, 2, [0, 0, 0]).colWidthsIn, [3, 1.5, 1.5]);
+  near(distributeColumns(uneven, 1, 1, [0, 0, 0]).colWidthsIn, [2, 2, 2]);
+  near(distributeColumns(uneven, 0, 2, [2.6, 0, 0]).colWidthsIn, [2.6, 1.7, 1.7]);
+  near(distributeRows(uneven, 0, 2, [0, 0, 0]).rowHeightsIn, [0.5, 0.5, 0.5]);
+  assert.equal(distributeRows(uneven, 0, 2, [0, 0, 0]).h, 1.5);
+});
+
+test('sizes follow the box of the table, not the stored widths', () => {
+  near(moveColumnLine({ ...table, w: 12 }, 1, 1, [0, 0, 0]).colWidthsIn, [5, 3, 4]);
+});
+
+test('a table grows to the height its text needs, and else stays the same object', () => {
+  assert.equal(growRows(table, [0.5, 0.5, 0.45]), table);
+  const grown = growRows(table, [0.5, 0.9, 0.5]);
+  near(grown.rowHeightsIn, [0.5, 0.9, 0.5]);
+  assert.ok(Math.abs(grown.h - 1.9) < 0.001);
+});
+
+test('clearing text keeps the look of the cell', () => {
+  const styled = setTextLook(table, range(1, 1), { italic: true });
+  assert.deepEqual([at(clearText(styled, range(1, 1)), 1, 1).text, at(clearText(styled, range(1, 1)), 1, 1).runs], ['', [{ text: '', italic: true }]]);
+});
