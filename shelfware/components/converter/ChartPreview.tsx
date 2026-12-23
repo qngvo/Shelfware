@@ -12,6 +12,21 @@ function formatValue(value: number, prefix = '', suffix = '', format?: ChartSeri
   return `${prefix}${formatted}${suffix}`;
 }
 
+function ChartLegend({ series, x, y }: { series: ChartSeries[]; x: number; y: number }) {
+  return (
+    <g>
+      {series.map((s, idx) => (
+        <g key={idx} transform={`translate(${x + idx * 120}, ${y})`}>
+          <rect x="0" y="-9" width="10" height="10" rx="2" fill={`#${s.color || '1D4ED8'}`} />
+          <text x="14" y="0" fontSize="11" fill="#475569">
+            {s.name}
+          </text>
+        </g>
+      ))}
+    </g>
+  );
+}
+
 export function ChartPreview({ chart }: ChartPreviewProps) {
   const primary = chart.series[0];
   if (!primary || chart.categories.length === 0) {
@@ -97,11 +112,18 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
     const plotL = 96;
     const plotR = 540;
     const plotT = chart.title ? 34 : 16;
-    const plotB = 200;
+    const plotB = chart.showLegend ? 186 : 200;
     const plotW = plotR - plotL;
     const count = chart.categories.length;
     const slotH = (plotB - plotT) / Math.max(1, count);
-    const barH = Math.max(10, slotH * 0.56);
+    const isGrouped = chart.series.length > 1;
+    const barH = isGrouped ? (slotH * 0.72) / chart.series.length : Math.max(10, slotH * 0.56);
+    const labelSize = isGrouped ? Math.min(12, barH) : 12;
+    // Losses: room for their labels between the bars and the category names
+    const lowest = Math.min(...allValues, 0);
+    const from = lowest - (lowest < 0 ? (niceMax - lowest) * 0.2 : 0);
+    const xForVal = (val: number) => plotL + ((val - from) / (niceMax - from)) * plotW;
+    const zeroX = xForVal(0);
 
     return (
       <div className="h-full w-full bg-white">
@@ -111,25 +133,48 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
               {chart.title}
             </text>
           )}
-          <line x1={plotL} y1={plotT} x2={plotL} y2={plotB} stroke="#cbd5e1" strokeWidth="1" />
+          <line x1={zeroX} y1={plotT} x2={zeroX} y2={plotB} stroke="#cbd5e1" strokeWidth="1" />
           {chart.categories.map((cat, idx) => {
-            const val = Number.isFinite(primary.values[idx]) ? primary.values[idx] : 0;
-            const w = Math.max(2, (Math.max(0, val) / niceMax) * plotW);
-            const y = plotT + idx * slotH + (slotH - barH) / 2;
+            const middle = plotT + (idx + 0.5) * slotH;
+            const top = middle - (barH * chart.series.length) / 2;
             return (
               <g key={idx}>
-                <text x={plotL - 8} y={y + barH / 2 + 4} textAnchor="end" fontSize="12" fill="#475569">
+                <text x={plotL - 8} y={middle + 4} textAnchor="end" fontSize="12" fill="#475569">
                   {cat}
                 </text>
-                <rect x={plotL} y={y} width={w} height={barH} rx="3" fill={`#${primary.color || '1D4ED8'}`} />
-                {chart.showDataLabels && (
-                  <text x={plotL + w + 6} y={y + barH / 2 + 4} fontSize="12" fontWeight="600" fill="#0f172a">
-                    {formatValue(val, chart.valuePrefix, chart.valueSuffix, primary.format)}
-                  </text>
-                )}
+                {chart.series.map((series, sIdx) => {
+                  const val = Number.isFinite(series.values[idx]) ? series.values[idx] : 0;
+                  const w = Math.max(2, Math.abs(xForVal(val) - zeroX));
+                  const y = top + sIdx * barH;
+                  return (
+                    <g key={sIdx}>
+                      <rect
+                        x={val < 0 ? zeroX - w : zeroX}
+                        y={y}
+                        width={w}
+                        height={barH}
+                        rx="3"
+                        fill={`#${series.color || '1D4ED8'}`}
+                      />
+                      {chart.showDataLabels && (
+                        <text
+                          x={val < 0 ? zeroX - w - 6 : zeroX + w + 6}
+                          y={y + barH / 2 + labelSize / 3}
+                          textAnchor={val < 0 ? 'end' : 'start'}
+                          fontSize={labelSize}
+                          fontWeight="600"
+                          fill="#0f172a"
+                        >
+                          {formatValue(val, chart.valuePrefix, chart.valueSuffix, series.format)}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
               </g>
             );
           })}
+          {chart.showLegend && <ChartLegend series={chart.series} x={plotL} y={212} />}
         </svg>
       </div>
     );
@@ -269,18 +314,7 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
           </text>
         ))}
 
-        {chart.showLegend && (
-          <g>
-            {chart.series.map((s, idx) => (
-              <g key={idx} transform={`translate(${padL + idx * 120}, ${svgH - 12})`}>
-                <rect x="0" y="-9" width="10" height="10" rx="2" fill={`#${s.color || '1D4ED8'}`} />
-                <text x="14" y="0" fontSize="11" fill="#475569">
-                  {s.name}
-                </text>
-              </g>
-            ))}
-          </g>
-        )}
+        {chart.showLegend && <ChartLegend series={chart.series} x={padL} y={svgH - 12} />}
       </svg>
     </div>
   );

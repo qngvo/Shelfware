@@ -56,6 +56,35 @@ const CHART_TYPE_OPTIONS: Array<{ value: ChartKind; label: string }> = [
   { value: 'doughnut', label: 'Doughnut' },
 ];
 
+interface ChartValueInputProps {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}
+
+/**
+ * A chart number. While the text is not a number yet (empty, or only a minus sign), the chart keeps
+ * the number it has. Reading that text as 0 would put a figure in the deck that nobody typed.
+ */
+function ChartValueInput({ label, value, onChange }: ChartValueInputProps) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      step="any"
+      aria-label={label}
+      value={typed ?? value}
+      onChange={(e) => {
+        setTyped(e.target.value);
+        const number = e.target.valueAsNumber;
+        if (Number.isFinite(number)) onChange(number);
+      }}
+      onBlur={() => setTyped(null)}
+      className="rounded-md border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+    />
+  );
+}
+
 function kindIcon(kind: SlideElement['kind']) {
   if (kind === 'text') return <Type className="h-3.5 w-3.5 shrink-0" />;
   if (kind === 'shape') return <Square className="h-3.5 w-3.5 shrink-0" />;
@@ -724,25 +753,21 @@ export function ElementInspector({
                           }}
                           className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
                         />
-                        <input
-                          type="number"
-                          step="any"
-                          aria-label={`Value for ${cat}`}
-                          value={series.values[idx] ?? 0}
-                          onChange={(e) => {
-                            const num = Number(e.target.value);
+                        <ChartValueInput
+                          label={`Value for ${cat}`}
+                          value={series.values[idx]}
+                          onChange={(value) =>
                             onUpdateElement(selected.id, (el) => {
                               if (el.kind !== 'chart') return el;
                               const series = el.series.map((s, sIdx) => {
                                 if (sIdx !== seriesIdx) return s;
                                 const values = [...s.values];
-                                values[idx] = Number.isFinite(num) ? num : 0;
+                                values[idx] = value;
                                 return { ...s, values };
                               });
                               return { ...el, series };
-                            });
-                          }}
-                          className="rounded-md border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                            })
+                          }
                         />
                       </div>
                     ))}

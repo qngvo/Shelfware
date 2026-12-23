@@ -145,7 +145,8 @@ function addLineToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: LineElement
   });
 }
 
-function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartElement, deckFont: string | null) {
+/** Returns the number format of each series, in the order the series have in the file. */
+function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartElement, deckFont: string | null): string[] {
   const typeMap: Record<ChartElement['chartType'], PptxGenJS.CHART_NAME> = {
     col: pptx.ChartType.bar,
     bar: pptx.ChartType.bar,
@@ -211,12 +212,14 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
     slide.addChart(typeMap[el.chartType] || pptx.ChartType.bar, dataOf(main), {
       ...chartOpts,
       ...(el.chartType === 'line' ? lineOpts : {}),
-      // PowerPoint draws the first horizontal bar at the bottom. Turn the order so it reads top to bottom
+      // PowerPoint draws the first horizontal bar at the bottom. Turn the order so it reads top to bottom.
+      // Category names stay at the edge: next to the zero line, the bar of a loss would cover them
       ...(el.chartType === 'bar'
-        ? ({ catAxisOrientation: 'maxMin' } as unknown as PptxGenJS.IChartOpts)
+        ? ({ catAxisOrientation: 'maxMin', catAxisLabelPos: 'low' } as unknown as PptxGenJS.IChartOpts)
         : {}),
     });
-    return;
+    // A pie shows one series
+    return el.chartType === 'pie' || el.chartType === 'doughnut' ? [formatOf(main[0])] : main.map(formatOf);
   }
 
   // Columns with a line above them, each on its own scale. The axes must exist, only without labels:
@@ -266,6 +269,20 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
       catAxes: [{ ...chartFonts, catAxisLabelColor: '475569', catAxisLabelFontSize: 10 }, { catAxisHidden: true }],
     }
   );
+  return [...main, ...overlays].map(formatOf);
+}
+
+/**
+ * The library writes one number format for all series of a chart. This gives each series its own, so
+ * a margin of 18% next to revenue does not read "$18.0M".
+ */
+function setSeriesFormats(chartXml: string, formats: string[]): string {
+  const attribute = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  let index = 0;
+  return chartXml.replace(/<c:ser>[\s\S]*?<\/c:ser>/g, (series) => {
+    const format = attribute(formats[index++]);
+    return series.replace(/(<c:numFmt formatCode=)"[^"]*"/g, (_, start: string) => `${start}"${format}"`);
+  });
 }
 
 function addTextToSlide(
@@ -590,6 +607,7 @@ export async function generatePptxFromSlides(
   }
 
   let elementCount = 0;
+  const chartFormats: string[][] = [];
 
   includedSlides.forEach((slideData, idx) => {
     const useBrandedMaster = hasFooterBranding && !(footer.skipFirstSlide && idx === 0);
@@ -619,7 +637,7 @@ export async function generatePptxFromSlides(
       else if (el.kind === 'text') addTextToSlide(slide, el, deckFont);
       else if (el.kind === 'table') addTableToSlide(slide, el, deckFont);
       else if (el.kind === 'image') addImageToSlide(slide, el);
-      else if (el.kind === 'chart') addChartToSlide(pptx, slide, el, deckFont);
+      else if (el.kind === 'chart') chartFormats.push(addChartToSlide(pptx, slide, el, deckFont));
     }
 
     if (includeNotes && slideData.notes) {
@@ -629,9 +647,10 @@ export async function generatePptxFromSlides(
 
   const filename = sanitizeExportFilename(deckTitle);
   const needsTransitionXml = Boolean(buildTransitionXml(settings.transition));
+  const hasMixedFormats = chartFormats.some((formats) => new Set(formats).size > 1);
 
   let blob: Blob;
-  if (needsTransitionXml) {
+  if (needsTransitionXml || hasMixedFormats) {
     const rawBuf = await pptx.write({ outputType: 'arraybuffer' });
     const zip = await JSZip.loadAsync(rawBuf as ArrayBuffer);
     const slideFiles = Object.keys(zip.files).filter((name) =>
@@ -642,6 +661,15 @@ export async function generatePptxFromSlides(
         const xml = await zip.file(fileName)?.async('string');
         if (!xml) return;
         zip.file(fileName, injectTransitionsIntoSlideXml(xml, settings.transition));
+      })
+    );
+    // The library numbers the chart files in the order the charts were added
+    const chartNumber = (name: string) => Number(name.match(/^ppt\/charts\/chart(\d+)\.xml$/)?.[1] ?? 0);
+    const chartFiles = Object.keys(zip.files).filter(chartNumber).sort((a, b) => chartNumber(a) - chartNumber(b));
+    await Promise.all(
+      chartFiles.map(async (fileName, idx) => {
+        const xml = await zip.file(fileName)?.async('string');
+        if (xml && new Set(chartFormats[idx]).size > 1) zip.file(fileName, setSeriesFormats(xml, chartFormats[idx]));
       })
     );
     blob = await zip.generateAsync({
