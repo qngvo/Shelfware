@@ -1,5 +1,5 @@
 import { clamp, round3 } from './convertUtils.ts';
-import type { SlideElement, TableElement } from './types.ts';
+import type { SlideData, SlideElement, TableElement } from './types.ts';
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
@@ -157,8 +157,22 @@ export function newStep(): string {
   return `step-${steps}`;
 }
 
-/** Changes with the same `group`, one after the other, are one step for Undo. */
+/**
+ * Names the steps of quick changes, such as a held arrow key or a color that is still being chosen.
+ * The same kind of change again within the pause belongs to the same step.
+ */
+export function createStepNamer(pauseMs = 1000): (kind: string, now: number) => string {
+  let last = { kind: '', at: 0, step: '' };
+  return (kind, now) => {
+    const goesOn = last.step !== '' && kind === last.kind && now - last.at < pauseMs;
+    last = { kind, at: now, step: goesOn ? last.step : newStep() };
+    return last.step;
+  };
+}
+
+/** Changes with the same `group`, one after the other, are one step for Undo. No change is no step. */
 export function pushHistory<T>(history: HistoryState<T>, next: T, group?: string): HistoryState<T> {
+  if (next === history.present) return history;
   if (group !== undefined && group === history.group) return { ...history, present: next };
   const nextPast = [...history.past, history.present];
   const trimmed = nextPast.length > history.limit ? nextPast.slice(nextPast.length - history.limit) : nextPast;
@@ -190,6 +204,51 @@ export function redoHistory<T>(history: HistoryState<T>): HistoryState<T> {
     present: next,
     future: history.future.slice(1),
     limit: history.limit,
+  };
+}
+
+/** Changes objects of one slide. Gives the same deck back when no object changed. */
+export function changeElements(
+  slides: SlideData[],
+  slideIndex: number,
+  change: (el: SlideElement) => SlideElement
+): SlideData[] {
+  const slide = slides[slideIndex];
+  if (!slide) return slides;
+  const elements = slide.elements.map(change);
+  if (elements.every((el, i) => el === slide.elements[i])) return slides;
+  return slides.map((other) => (other === slide ? { ...slide, elements } : other));
+}
+
+function isSameSlide(a: SlideData, b: SlideData): boolean {
+  // `index` only says where the slide is
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((key) => key !== 'index')) as Set<keyof SlideData>;
+  return [...keys].every((key) => a[key] === b[key]);
+}
+
+/** Where the user must look to see what Undo or Redo changed. `shown`: the slide on the screen. */
+export function placeOfChange(
+  before: SlideData[],
+  after: SlideData[],
+  shown: number
+): { slideIndex: number; elementIds: string[] } {
+  const old = new Map(before.map((slide) => [slide.id, slide]));
+  const changed = after.flatMap((slide, i) => {
+    const was = old.get(slide.id);
+    return was && isSameSlide(was, slide) ? [] : [i];
+  });
+  const shownId = before[shown]?.id;
+  const shownNow = after.findIndex((slide) => slide.id === shownId);
+  if (changed.length === 0) {
+    // Slides were moved or removed. If the shown one is gone, the slide before it is the nearest
+    return { slideIndex: shownNow >= 0 ? shownNow : Math.max(0, Math.min(shown, after.length) - 1), elementIds: [] };
+  }
+  if (changed.length > 1) return { slideIndex: changed.includes(shownNow) ? shownNow : changed[0], elementIds: [] };
+  const was = old.get(after[changed[0]].id);
+  const oldElements = new Set(was?.elements);
+  return {
+    slideIndex: changed[0],
+    elementIds: was ? after[changed[0]].elements.filter((el) => !oldElements.has(el)).map((el) => el.id) : [],
   };
 }
 

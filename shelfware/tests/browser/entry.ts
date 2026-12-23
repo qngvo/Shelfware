@@ -4,6 +4,7 @@ import { generatePptxFromSlides } from "../../lib/converter/pptxExporter.ts";
 import { DEFAULT_OPTIONS, getActiveRepository } from "../../lib/converter/storageRepository.ts";
 import { HTML_TEMPLATES } from "../../lib/converter/templates.ts";
 import type { AspectRatioKey, ExportSettings, SlideData } from "../../lib/converter/types.ts";
+import { openApp, slidesNow } from "./app.tsx";
 import { openSlide } from "./slide.tsx";
 
 const lab = {
@@ -24,6 +25,8 @@ const lab = {
   },
   repository: getActiveRepository(),
   openSlide,
+  openApp,
+  slidesNow,
 };
 
 declare global {

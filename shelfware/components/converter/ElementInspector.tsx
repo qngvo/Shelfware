@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignCenterHorizontal,
@@ -33,13 +33,15 @@ import type { AlignAction, AlignTarget, DistributeAction } from '@/lib/converter
 import { FONT_CHOICES, FONT_GROUPS } from '@/lib/converter/fonts';
 import { isPie, pieWarnings } from '@/lib/converter/pieChart';
 import type { ChartElement, ChartKind, SlideData, SlideElement } from '@/lib/converter/types';
+import { NumberField } from './NumberField';
 
 interface ElementInspectorProps {
   slide: SlideData;
   selectedElementIds: string[];
   onSelectElement: (id: string | null, opts?: { additive?: boolean }) => void;
   onSelectElements: (ids: string[]) => void;
-  onUpdateElement: (elementId: string, updater: (el: SlideElement) => SlideElement) => void;
+  /** Quick changes of the same `field`, such as letters or shades of a color, are one step for Undo. */
+  onUpdateElement: (elementId: string, updater: (el: SlideElement) => SlideElement, field?: string) => void;
   onDeleteElement: (elementId: string) => void;
   onDeleteSelected: () => void;
   onAlignSelected: (action: AlignAction, target: AlignTarget) => void;
@@ -235,6 +237,7 @@ export function ElementInspector({
   onCollapse,
 }: ElementInspectorProps) {
   const [layersChecklistMode, setLayersChecklistMode] = useState(false);
+  const usesMouse = useRef(false);
   if (selectedElementIds.length === 0 && layersChecklistMode) {
     setLayersChecklistMode(false);
   }
@@ -248,7 +251,20 @@ export function ElementInspector({
     selectedElements.length === 0 || (layersChecklistMode && selectedElements.length > 0);
 
   return (
-    <div className="flex h-full flex-col bg-white min-w-0 overflow-hidden">
+    <div
+      className="flex h-full flex-col bg-white min-w-0 overflow-hidden"
+      // A choice made with the mouse gives the keys back to the slide, as in PowerPoint. Else the next arrow
+      // key would change the font again. With the keyboard, the list keeps the keys.
+      onPointerDownCapture={() => {
+        usesMouse.current = true;
+      }}
+      onKeyDownCapture={() => {
+        usesMouse.current = false;
+      }}
+      onChange={(e) => {
+        if (usesMouse.current && e.target instanceof HTMLSelectElement) e.target.blur();
+      }}
+    >
       <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3.5 py-3">
         <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 min-w-0">
           <Layers className="h-4 w-4 shrink-0 text-slate-500" />
@@ -441,25 +457,27 @@ export function ElementInspector({
                   >
                     Size (pt)
                   </label>
-                  <input
+                  <NumberField
+                    key={selected.id}
                     id="inspector-font-size"
-                    type="number"
                     min={6}
                     max={140}
                     step={0.5}
                     value={round2(selected.fontSizePt)}
-                    onChange={(e) => {
-                      const fontSizePt = Math.max(6, Math.min(140, Number(e.target.value) || 12));
-                      onUpdateElement(selected.id, (el) =>
-                        el.kind === 'text'
-                          ? {
-                              ...el,
-                              fontSizePt,
-                              runs: el.runs.map((r) => ({ ...r, fontSizePt })),
-                            }
-                          : el
-                      );
-                    }}
+                    onCommit={(fontSizePt) =>
+                      onUpdateElement(
+                        selected.id,
+                        (el) =>
+                          el.kind === 'text'
+                            ? {
+                                ...el,
+                                fontSizePt,
+                                runs: el.runs.map((r) => ({ ...r, fontSizePt })),
+                              }
+                            : el,
+                        'font size'
+                      )
+                    }
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -552,14 +570,17 @@ export function ElementInspector({
                     value={`#${selected.color}`}
                     onChange={(e) => {
                       const hex = e.target.value.replace('#', '').toUpperCase();
-                      onUpdateElement(selected.id, (el) =>
-                        el.kind === 'text'
-                          ? {
-                              ...el,
-                              color: hex,
-                              runs: el.runs.map((r) => ({ ...r, color: hex })),
-                            }
-                          : el
+                      onUpdateElement(
+                        selected.id,
+                        (el) =>
+                          el.kind === 'text'
+                            ? {
+                                ...el,
+                                color: hex,
+                                runs: el.runs.map((r) => ({ ...r, color: hex })),
+                              }
+                            : el,
+                        'color'
                       );
                     }}
                     className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
@@ -588,10 +609,13 @@ export function ElementInspector({
                     value={`#${selected.fill?.hex || 'FFFFFF'}`}
                     onChange={(e) => {
                       const hex = e.target.value.replace('#', '').toUpperCase();
-                      onUpdateElement(selected.id, (el) =>
-                        el.kind === 'shape'
-                          ? { ...el, fill: { hex, alpha: el.fill?.alpha ?? 1 }, gradientDataUrl: undefined }
-                          : el
+                      onUpdateElement(
+                        selected.id,
+                        (el) =>
+                          el.kind === 'shape'
+                            ? { ...el, fill: { hex, alpha: el.fill?.alpha ?? 1 }, gradientDataUrl: undefined }
+                            : el,
+                        'fill'
                       );
                     }}
                     className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
@@ -612,10 +636,13 @@ export function ElementInspector({
                     value={`#${selected.border.color}`}
                     onChange={(e) => {
                       const color = e.target.value.replace('#', '').toUpperCase();
-                      onUpdateElement(selected.id, (el) =>
-                        el.kind === 'shape' && el.border
-                          ? { ...el, border: { ...el.border, color } }
-                          : el
+                      onUpdateElement(
+                        selected.id,
+                        (el) =>
+                          el.kind === 'shape' && el.border
+                            ? { ...el, border: { ...el.border, color } }
+                            : el,
+                        'border color'
                       );
                     }}
                     className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
@@ -675,13 +702,16 @@ export function ElementInspector({
                     value={`#${selected.series[0]?.color || '1D4ED8'}`}
                     onChange={(e) => {
                       const color = e.target.value.replace('#', '').toUpperCase();
-                      onUpdateElement(selected.id, (el) =>
-                        el.kind === 'chart'
-                          ? {
-                              ...el,
-                              series: el.series.map((s, idx) => (idx === 0 ? { ...s, color } : s)),
-                            }
-                          : el
+                      onUpdateElement(
+                        selected.id,
+                        (el) =>
+                          el.kind === 'chart'
+                            ? {
+                                ...el,
+                                series: el.series.map((s, idx) => (idx === 0 ? { ...s, color } : s)),
+                              }
+                            : el,
+                        'series color'
                       );
                     }}
                     className="h-8 w-full cursor-pointer rounded border border-slate-200 bg-white p-0.5"
@@ -706,8 +736,11 @@ export function ElementInspector({
                   placeholder="Optional title"
                   onChange={(e) => {
                     const title = e.target.value;
-                    onUpdateElement(selected.id, (el) =>
-                      el.kind === 'chart' ? { ...el, title: title || undefined } : el
+                    onUpdateElement(
+                      selected.id,
+                      (el) =>
+                        el.kind === 'chart' ? { ...el, title: title || undefined } : el,
+                      'title'
                     );
                   }}
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
@@ -762,7 +795,7 @@ export function ElementInspector({
                               const categories = [...el.categories];
                               categories[idx] = val;
                               return { ...el, categories };
-                            });
+                            }, `category ${idx}`);
                           }}
                           className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
                         />
@@ -779,7 +812,7 @@ export function ElementInspector({
                                 return { ...s, values };
                               });
                               return { ...el, series };
-                            })
+                            }, `value ${seriesIdx} ${idx}`)
                           }
                         />
                       </div>
@@ -910,19 +943,13 @@ export function ElementInspector({
                   >
                     {field}
                   </label>
-                  <input
+                  <NumberField
+                    key={selected.id}
                     id={`inspector-${field}`}
-                    type="number"
                     step={0.05}
+                    min={field === 'w' || field === 'h' ? 0.05 : undefined}
                     value={round2(selected[field])}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (!Number.isFinite(val)) return;
-                      onUpdateElement(selected.id, (el) => ({
-                        ...el,
-                        [field]: field === 'w' || field === 'h' ? Math.max(0.05, val) : val,
-                      }));
-                    }}
+                    onCommit={(value) => onUpdateElement(selected.id, (el) => ({ ...el, [field]: value }), field)}
                     className="w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
                   />
                 </div>

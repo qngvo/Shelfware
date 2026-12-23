@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AlertCircle,
   Check,
@@ -35,9 +36,13 @@ import {
   alignElements,
   applyArrowNudge,
   autoAlignAndDistribute,
+  boundsEqual,
+  changeElements,
   clampSidebarWidth,
   createHistory,
+  createStepNamer,
   distributeElements,
+  placeOfChange,
   pushHistory,
   redoHistory,
   SIDEBAR_WIDTH_BOUNDS,
@@ -62,6 +67,7 @@ import {
   type EditorChatMessage,
   type SlideEditPlan,
 } from '@/lib/converter/editorAiUtils';
+import { commandFor, focusOf } from '@/lib/converter/shortcuts';
 import { analyzeSlideWithVisionQa } from '@/lib/converter/slideSnapshot';
 import {
   DEFAULT_OPTIONS,
@@ -189,6 +195,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
   const slides = slideHistory.present;
   const canUndo = slideHistory.past.length > 0;
   const canRedo = slideHistory.future.length > 0;
+  const [stepFor] = useState(() => createStepNamer());
 
   const [warnings, setWarnings] = useState<ExtractionWarning[]>(initial.work?.warnings ?? []);
   const [detectedSlideSize, setDetectedSlideSize] = useState<{ width: number; height: number } | null>(
@@ -219,6 +226,12 @@ function Converter({ initial }: { initial: StoredDraft }) {
 
   const [savedDecks, setSavedDecks] = useState<SavedDeckRecord[]>([]);
   const [activeDeckId, setActiveDeckId] = useState<string | null>(initial.activeDeckId);
+  /** The same, but known at once: a second save can start before the first one is done. */
+  const openDeckIdRef = useRef<string | null>(initial.activeDeckId);
+  const setOpenDeck = useCallback((id: string | null) => {
+    openDeckIdRef.current = id;
+    setActiveDeckId(id);
+  }, []);
   const [brandKits, setBrandKits] = useState<BrandKitRecord[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -320,6 +333,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
     const handleUp = () => {
       resizeDragRef.current = null;
       setResizingSide(null);
+      // The mouse is done with the edge of the panel, so the arrow keys belong to the slide again
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     };
 
     window.addEventListener('pointermove', handleMove);
@@ -496,30 +511,26 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setSlideHistory((prev) => pushHistory(prev, updater(prev.present), undoGroup));
   }, []);
 
-  const handleUndo = useCallback(() => {
-    qaRunIdRef.current += 1;
-    setSlideHistory((prev) => undoHistory(prev));
-  }, []);
-
-  const handleRedo = useCallback(() => {
-    qaRunIdRef.current += 1;
-    setSlideHistory((prev) => redoHistory(prev));
-  }, []);
+  /** Undo or Redo. Shows what it changed: the user must never lose or get something on a slide they do not see. */
+  const goThroughHistory = useCallback(
+    (go: typeof undoHistory) => {
+      const next = go(slideHistory);
+      if (next === slideHistory) return;
+      qaRunIdRef.current += 1;
+      setSlideHistory(next);
+      const { slideIndex, elementIds } = placeOfChange(slideHistory.present, next.present, activeSlideIndex);
+      setActiveSlideIndex(slideIndex);
+      setSelectedElementIds(elementIds);
+    },
+    [slideHistory, activeSlideIndex]
+  );
+  const handleUndo = useCallback(() => goThroughHistory(undoHistory), [goThroughHistory]);
+  const handleRedo = useCallback(() => goThroughHistory(redoHistory), [goThroughHistory]);
 
   const handleUpdateElement = useCallback(
     (elementId: string, updater: (el: SlideElement) => SlideElement, undoGroup?: string) => {
       commitSlidesChange(
-        (prev) =>
-          prev.map((slide, idx) =>
-            idx === activeSlideIndex
-              ? {
-                  ...slide,
-                  elements: slide.elements.map((el) =>
-                    el.id === elementId ? updater(el) : el
-                  ),
-                }
-              : slide
-          ),
+        (prev) => changeElements(prev, activeSlideIndex, (el) => (el.id === elementId ? updater(el) : el)),
         undoGroup
       );
     },
@@ -582,20 +593,14 @@ function Converter({ initial }: { initial: StoredDraft }) {
   };
 
   const handleApplyBatchBounds = useCallback(
-    (updates: Map<string, ElementBounds>) => {
-      if (updates.size === 0) return;
-      commitSlidesChange((prev) =>
-        prev.map((slide, idx) =>
-          idx === activeSlideIndex
-            ? {
-                ...slide,
-                elements: slide.elements.map((el) => {
-                  const next = updates.get(el.id);
-                  return next ? { ...el, x: next.x, y: next.y, w: next.w, h: next.h } : el;
-                }),
-              }
-            : slide
-        )
+    (updates: Map<string, ElementBounds>, undoGroup?: string) => {
+      commitSlidesChange(
+        (prev) =>
+          changeElements(prev, activeSlideIndex, (el) => {
+            const next = updates.get(el.id);
+            return next && !boundsEqual(el, next) ? { ...el, x: next.x, y: next.y, w: next.w, h: next.h } : el;
+          }),
+        undoGroup
       );
     },
     [activeSlideIndex, commitSlidesChange]
@@ -735,63 +740,38 @@ function Converter({ initial }: { initial: StoredDraft }) {
     handleApplyBatchBounds(updates);
   }, [activeSlide, selectedElementIds, activePreset.widthIn, activePreset.heightIn, handleApplyBatchBounds]);
 
-  // Keyboard shortcuts for direct canvas editing: Undo/Redo, Arrow nudge, Delete, Escape
+  // Keys for the slide. The list of all keys is in shortcuts.ts
   useEffect(() => {
     if (route !== 'converter' || showExportModal || showOptionsMenu) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isEditingField =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable);
-      if (isEditingField) return;
-
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
+      // The part with the focus already used this key, such as the edge of a panel
+      if (e.defaultPrevented) return;
+      const command = commandFor(e, focusOf(e.target instanceof Element ? e.target : null));
+      if (command === 'undo' || command === 'redo') {
         e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        handleRedo();
+        if (command === 'undo') handleUndo();
+        else handleRedo();
         return;
       }
 
       if (selectedElementIds.length === 0 || !activeSlide) return;
-
-      if (
-        e.key === 'ArrowLeft' ||
-        e.key === 'ArrowRight' ||
-        e.key === 'ArrowUp' ||
-        e.key === 'ArrowDown'
-      ) {
-        const selectedSet = new Set(selectedElementIds);
-        const targets = activeSlide.elements.filter((item) => selectedSet.has(item.id));
-        if (targets.length === 0) return;
+      if (command === 'nudge') {
         e.preventDefault();
         const updates = new Map<string, ElementBounds>();
-        for (const el of targets) {
+        for (const el of activeSlide.elements) {
+          if (!selectedElementIds.includes(el.id)) continue;
           updates.set(
             el.id,
-            applyArrowNudge(el, e.key, e.shiftKey, activePreset.widthIn, activePreset.heightIn)
+            applyArrowNudge(el, e.key as Parameters<typeof applyArrowNudge>[1], e.shiftKey, activePreset.widthIn, activePreset.heightIn)
           );
         }
-        handleApplyBatchBounds(updates);
-        return;
-      }
-
-      if (e.key === 'Delete' || e.key === 'Backspace') {
+        // A held key, or some quick presses, are one step for Undo
+        handleApplyBatchBounds(updates, stepFor(`move ${selectedElementIds.join(' ')}`, e.timeStamp));
+      } else if (command === 'delete') {
         e.preventDefault();
         handleDeleteSelected();
-        return;
-      }
-
-      if (e.key === 'Escape') {
+      } else if (command === 'clear') {
         setSelectedElementIds([]);
       }
     };
@@ -810,6 +790,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     handleRedo,
     handleApplyBatchBounds,
     handleDeleteSelected,
+    stepFor,
   ]);
 
   const handleFileRead = useCallback((file: File | undefined) => {
@@ -830,7 +811,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
       convertedRef.current = null;
       setHtml(content);
       setOptions((prev) => ({ ...prev }));
-      setActiveDeckId(null);
+      setOpenDeck(null);
       setDeckTitle(file.name.replace(/\.html?$/i, '').replace(/[-_]+/g, ' '));
       setRoute('converter');
       setActiveSlideIndex(0);
@@ -839,13 +820,13 @@ function Converter({ initial }: { initial: StoredDraft }) {
     };
     reader.onerror = () => setParseError('Could not read the selected file.');
     reader.readAsText(file);
-  }, []);
+  }, [setOpenDeck]);
 
   const handleUseTemplate = useCallback((tpl: HtmlTemplate) => {
     autoDetectNextRef.current = false;
     convertedRef.current = null;
     setHtml(tpl.html);
-    setActiveDeckId(null);
+    setOpenDeck(null);
     setDeckTitle(tpl.name);
     setOptions((prev) => ({
       ...prev,
@@ -856,32 +837,58 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setSelectedElementIds([]);
     setRoute('converter');
     setExportError(null);
-  }, []);
+  }, [setOpenDeck]);
 
   const handleSaveCurrentDeck = useCallback(async () => {
     if (!html.trim()) return;
     try {
       const now = Date.now();
-      const existing = activeDeckId ? savedDecks.find((d) => d.id === activeDeckId) : undefined;
+      // The deck has its id before the first save starts, so saving again is the same deck and not a copy
+      const id = openDeckIdRef.current ?? generateRecordId('deck');
+      openDeckIdRef.current = id;
+      const existing = savedDecks.find((d) => d.id === id);
+      // While a new file is being read, the slides on screen are still those of the old file. A changed option
+      // is different: until the new slides are there, the edits on screen are the work of the user
+      const isFromThisFile = convertedRef.current?.html === html;
       const record: SavedDeckRecord = {
-        id: existing?.id || generateRecordId('deck'),
+        id,
         title: deckTitle.trim() || 'Untitled presentation',
         html,
         aspectRatio: options.aspectRatio,
         slideCount: slides.length,
         options,
-        work: { slides, warnings, detectedSlideSize },
+        work: isFromThisFile ? { slides, warnings, detectedSlideSize } : undefined,
         createdAt: existing?.createdAt || now,
         updatedAt: now,
       };
       const saved = await repository.saveDeck(record);
-      setActiveDeckId(saved.id);
+      // Another file can be open by now
+      if (openDeckIdRef.current === id) setActiveDeckId(id);
       setSavedDecks(await repository.listDecks());
       setExportNotice(`Saved "${saved.title}" locally.`);
     } catch {
       setExportError('Could not save deck — browser storage may be full.');
     }
-  }, [activeDeckId, savedDecks, deckTitle, html, options, slides, warnings, detectedSlideSize, repository]);
+  }, [savedDecks, deckTitle, html, options, slides, warnings, detectedSlideSize, repository]);
+
+  // Ctrl+S works on every page of the app, also while the user types
+  const saveRef = useRef(handleSaveCurrentDeck);
+  useLayoutEffect(() => {
+    saveRef.current = handleSaveCurrentDeck;
+  }, [handleSaveCurrentDeck]);
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (commandFor(e, focusOf(e.target instanceof Element ? e.target : null)) !== 'save') return;
+      e.preventDefault();
+      if (e.repeat) return;
+      // A number that is still being typed counts too. It must be in the slides before they are saved
+      const field = document.activeElement;
+      if (field instanceof HTMLElement && field.dataset.typing) flushSync(() => field.blur());
+      void saveRef.current();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, []);
 
   const handleOpenSavedDeck = useCallback((deck: SavedDeckRecord) => {
     autoDetectNextRef.current = false;
@@ -892,7 +899,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setSlideHistory(createHistory(deck.work?.slides ?? [], 50));
     setWarnings(deck.work?.warnings ?? []);
     setDetectedSlideSize(deck.work?.detectedSlideSize ?? null);
-    setActiveDeckId(deck.id);
+    setOpenDeck(deck.id);
     setDeckTitle(deck.title);
     setHtml(deck.html);
     setOptions(deck.options);
@@ -900,7 +907,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setSelectedElementIds([]);
     setRoute('converter');
     setExportError(null);
-  }, []);
+  }, [setOpenDeck]);
 
   const handleDuplicateSavedDeck = useCallback(
     async (deck: SavedDeckRecord) => {
@@ -922,10 +929,10 @@ function Converter({ initial }: { initial: StoredDraft }) {
       const title = savedDecks.find((d) => d.id === id)?.title ?? 'this deck';
       if (!window.confirm(`Delete "${title}"? This cannot be undone.`)) return;
       await repository.deleteDeck(id);
-      if (activeDeckId === id) setActiveDeckId(null);
+      if (openDeckIdRef.current === id) setOpenDeck(null);
       setSavedDecks(await repository.listDecks());
     },
-    [repository, activeDeckId, savedDecks]
+    [repository, savedDecks, setOpenDeck]
   );
 
   const handleSaveBrandKit = useCallback(
@@ -1826,7 +1833,9 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         selectedElementIds={selectedElementIds}
                         onSelectElement={handleSelectElement}
                         onSelectElements={setSelectedElementIds}
-                        onUpdateElement={handleUpdateElement}
+                        onUpdateElement={(id, updater, field) =>
+                          handleUpdateElement(id, updater, field && stepFor(`${field} ${id}`, performance.now()))
+                        }
                         onDeleteElement={handleDeleteElement}
                         onDeleteSelected={handleDeleteSelected}
                         onAlignSelected={handleAlignSelected}

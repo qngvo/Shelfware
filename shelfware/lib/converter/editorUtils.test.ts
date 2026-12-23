@@ -6,19 +6,23 @@ import {
   applyDragDelta,
   applyResizeHandle,
   autoAlignAndDistribute,
+  changeElements,
   clampSidebarWidth,
   computeSelectionBounds,
   computeSnapGuides,
   snapEdge,
   snapResize,
   createHistory,
+  createStepNamer,
   distributeElements,
   fitTableToBox,
+  placeOfChange,
   pushHistory,
   redoHistory,
   SIDEBAR_WIDTH_BOUNDS,
   undoHistory,
 } from './editorUtils.ts';
+import type { ShapeElement, SlideData } from './types.ts';
 
 test('applyDragDelta moves element and clamps within slide bounds', () => {
   const start = { x: 1, y: 1, w: 3, h: 2 };
@@ -305,4 +309,68 @@ test('snapEdge snaps to edges and not to the middle of an object', () => {
   const box = { id: 'box', x: 4, y: 0, w: 2, h: 1 };
   assert.equal(snapEdge('x', 5.95, { from: 2, to: 4 }, [box], 13.333, 7.5).position, 6);
   assert.deepEqual(snapEdge('x', 5.05, { from: 2, to: 4 }, [box], 13.333, 7.5), { position: 5.05, guides: [] });
+});
+
+const box = (id: string): ShapeElement => ({ id, kind: 'shape', shapeType: 'rect', x: 1, y: 1, w: 1, h: 1, zIndex: 1 });
+const deckOf = (...slides: string[][]): SlideData[] =>
+  slides.map((ids, index) => ({ id: `s${index + 1}`, index, title: `Slide ${index + 1}`, background: { color: 'FFFFFF' }, elements: ids.map(box) }));
+
+test('a change that changes nothing is not a step', () => {
+  const h = pushHistory(createHistory('a'), 'b');
+  assert.equal(pushHistory(h, 'b'), h);
+  const undone = undoHistory(h);
+  assert.equal(redoHistory(pushHistory(undone, 'a')).present, 'b');
+});
+
+test('changeElements changes objects of one slide, and gives the same deck back when nothing changed', () => {
+  const deck = deckOf(['a', 'b'], ['c']);
+  const moved = changeElements(deck, 0, (el) => (el.id === 'b' ? { ...el, x: 2 } : el));
+  assert.equal(moved[0].elements[1].x, 2);
+  assert.equal(moved[0].elements[0], deck[0].elements[0]);
+  assert.equal(moved[1], deck[1]);
+  assert.equal(changeElements(deck, 0, (el) => el), deck);
+});
+
+test('quick changes of the same kind are one step, a pause or another kind starts a new one', () => {
+  const stepFor = createStepNamer(1000);
+  const first = stepFor('move a', 0);
+  assert.equal(stepFor('move a', 900), first);
+  assert.equal(stepFor('move a', 1800), first);
+  const later = stepFor('move a', 3000);
+  assert.notEqual(later, first);
+  const other = stepFor('move b', 3100);
+  assert.notEqual(other, later);
+  assert.notEqual(stepFor('move a', 3200), later);
+});
+
+test('placeOfChange finds the slide and the objects that changed', () => {
+  const before = deckOf(['a', 'b'], ['c'], ['d', 'e']);
+  const after = changeElements(before, 2, (el) => ({ ...el, x: 5 }));
+  assert.deepEqual(placeOfChange(before, after, 0), { slideIndex: 2, elementIds: ['d', 'e'] });
+});
+
+test('placeOfChange selects an object that came back, and nothing when one went away', () => {
+  const full = deckOf(['a'], ['b', 'c']);
+  const less = full.map((s, i) => (i === 1 ? { ...s, elements: s.elements.slice(0, 1) } : s));
+  assert.deepEqual(placeOfChange(less, full, 0), { slideIndex: 1, elementIds: ['c'] });
+  assert.deepEqual(placeOfChange(full, less, 0), { slideIndex: 1, elementIds: [] });
+});
+
+test('placeOfChange stays on the shown slide when many slides changed', () => {
+  const before = deckOf(['a'], ['b'], ['c']);
+  const after = before.map((s) => ({ ...s, elements: s.elements.map((el) => ({ ...el, x: 3 })) }));
+  assert.deepEqual(placeOfChange(before, after, 1), { slideIndex: 1, elementIds: [] });
+});
+
+test('placeOfChange follows slides that were moved, added or removed', () => {
+  const [s1, s2, s3] = deckOf(['a'], ['b'], ['c']);
+  const renumber = (slides: SlideData[]) => slides.map((s, index) => ({ ...s, index }));
+  // Slide 2 went back down; it was shown at the top
+  assert.deepEqual(placeOfChange(renumber([s2, s1, s3]), renumber([s1, s2, s3]), 0), { slideIndex: 1, elementIds: [] });
+  // The copy that was shown is gone: show the slide before it
+  assert.deepEqual(placeOfChange(renumber([s1, s2, s3]), renumber([s1, s2]), 2), { slideIndex: 1, elementIds: [] });
+  assert.deepEqual(placeOfChange(renumber([s1, s2, s3]), renumber([s2, s3]), 0), { slideIndex: 0, elementIds: [] });
+  // A slide came back
+  assert.deepEqual(placeOfChange(renumber([s1, s3]), renumber([s1, s2, s3]), 1), { slideIndex: 1, elementIds: [] });
+  assert.deepEqual(placeOfChange(renumber([s1]), [], 0), { slideIndex: 0, elementIds: [] });
 });

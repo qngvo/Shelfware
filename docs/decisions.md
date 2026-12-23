@@ -113,3 +113,15 @@ Each approved choice about how Shelfware is built: what we chose, why, and what 
   - No app code reads the database yet, so the distance between Vercel and Supabase costs nothing today.
 - **Tradeoffs and risks:** Once pages read the database, each call crosses the US, roughly 0.07 seconds per call. A page that makes several calls in a row adds this up. Fix, if needed: set Vercel's Function Region to Portland (`pdx1`). One setting, no cost.
 - **Revisit when:** the first feature that reads the database is built. Measure page speed then, and decide with the number.
+
+## 9. Slide editor: extend our own, learn from open-source editors
+
+- **Date:** 2026-12-23
+- **Decision:** The slide editor stays our own code. No canvas library (Konva, Fabric), no whiteboard (tldraw), no handle library (Moveable). We study open-source editors and use their ideas. User decision.
+- **Why:**
+  - The hard part of this product is tables, text and charts that look the same in PowerPoint. We have that part. Canvas libraries are strong at dragging boxes and weak at the hard part: about 2,700 lines of working screen code would have to be built again.
+  - Slides have about 20 objects. Canvas libraries earn their place with thousands.
+- **Rule for borrowed code:** Excalidraw, Konva and Fabric have the MIT license: code may be copied if their license note goes with it. tldraw's license is commercial: ideas from its public guides only, no code.
+- **Considered and rejected:** see `docs/features/edit-like-powerpoint/INTERACTION_SPEC.md`, section 7.
+- **Tradeoffs and risks:** We write and maintain the logic to move, resize and group several objects ourselves.
+- **Revisit when:** bullets (step 7 of that spec) show that our typing code is too weak. Then a library for typing only, not for the slide.

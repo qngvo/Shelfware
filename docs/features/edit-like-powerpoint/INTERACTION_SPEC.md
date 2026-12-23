@@ -1,6 +1,6 @@
 # Interaction spec: edit like PowerPoint
 
-**Date:** 2026-12-23 · **Status:** waiting for approval. No code is changed.
+**Date:** 2026-12-23 · **Status:** approved on 2026-12-23: P0 list, build order, recommendations A and B, and no canvas library. C is still open
 
 **Goal (user):** a PowerPoint user can edit a slide here by muscle memory.
 
@@ -244,7 +244,7 @@ Rule: first stop the harm, then the most frequent work, then what depends on it.
 
 | Step | What you can do after it | Closes | Builds | Size |
 |---|---|---|---|---|
-| **1. Fix what is broken** | Type a font size, drag a picture, trust Ctrl+Z everywhere, press Ctrl+S | B1, B2, B4, B6, U1, U2 | History; start of Commands | S |
+| **1. Fix what is broken** (built 2026-12-23) | Type a font size, drag a picture, trust Ctrl+Z everywhere, press Ctrl+S | B1, B2, B4, B6, U1, U2 | History; start of Commands | S |
 | **2. Several objects at once** | Drag a box around a card and move, nudge or resize it as one. Logos keep their shape | B3, B5, S1, S2, T1, T2 | Pointer, Transform math | M |
 | **3. Copy, paste, order, right-click** | Copy objects to another slide, paste a logo, add a text box, bring to front, all from a right-click menu | C1, C2, C3, G2, M1, N1, V3 | Commands, Clipboard | M |
 | **4. Groups** | Ctrl+G, and PowerPoint opens a real group | G1 | Object data, Export | M |

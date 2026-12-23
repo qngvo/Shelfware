@@ -638,6 +638,8 @@ export function SlideRenderer({
                 <img
                   src={el.dataUrl}
                   alt={el.alt}
+                  // The browser would start its own drag of the picture and end ours
+                  draggable={false}
                   referrerPolicy="no-referrer"
                   className="h-full w-full"
                   style={{
