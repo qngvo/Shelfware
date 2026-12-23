@@ -1,9 +1,10 @@
 import { ASPECT_PRESETS, rgbToCss, stripScriptsFromHtml } from './convertUtils.ts';
-import type { AspectRatioKey, QaSlideResult, SlideData, TextElement } from './types.ts';
+import { computeColumnStarts } from './tableExtractor.ts';
+import type { AspectRatioKey, BorderStyle, QaSlideResult, SlideData, TextElement } from './types.ts';
 
 function mapCanvasFont(pptxFont: string): string {
   const f = (pptxFont || '').toLowerCase();
-  if (f === 'calibri') return 'Inter, "Segoe UI", Arial, sans-serif';
+  if (f === 'calibri') return 'Calibri, Carlito, "Segoe UI", Arial, sans-serif';
   if (f === 'arial') return 'Arial, Inter, sans-serif';
   if (f === 'consolas') return '"JetBrains Mono", ui-monospace, monospace';
   if (f === 'georgia') return 'Georgia, "Times New Roman", serif';
@@ -184,35 +185,54 @@ export async function renderSlideDataToPngBase64(
 
     if (el.kind === 'table') {
       ctx.save();
-      let curY = y;
-      const totalColW = el.colWidthsIn.reduce((a, b) => a + b, 0) || el.w || 1;
-      for (let r = 0; r < el.rows.length; r++) {
-        const row = el.rows[r];
-        const rowH = inToPxY(el.rowHeightsIn[r] || 0.35);
-        let curX = x;
-        for (let c = 0; c < row.length; c++) {
-          const cell = row[c];
-          const cw = ((el.colWidthsIn[c] || el.w / Math.max(1, row.length)) / totalColW) * w;
+      const colX = [x];
+      el.colWidthsIn.forEach((cw) => colX.push(colX[colX.length - 1] + inToPxX(cw)));
+      const rowY = [y];
+      el.rowHeightsIn.forEach((rh) => rowY.push(rowY[rowY.length - 1] + inToPxY(rh)));
+      const starts = computeColumnStarts(el.rows);
+      el.rows.forEach((row, r) =>
+        row.forEach((cell, c) => {
+          const col = starts[r][c];
+          const left = colX[col] ?? x;
+          const right = colX[Math.min(colX.length - 1, col + (cell.colspan ?? 1))];
+          const top = rowY[r];
+          const bottom = rowY[Math.min(rowY.length - 1, r + (cell.rowspan ?? 1))];
           if (cell.fill) {
             ctx.fillStyle = rgbToCss(cell.fill);
-            ctx.fillRect(curX, curY, cw, rowH);
+            ctx.fillRect(left, top, right - left, bottom - top);
           }
-          ctx.strokeStyle = `#${cell.borderColor || el.borderColor || 'CBD5E1'}`;
-          ctx.lineWidth = Math.max(0.75, ptToPx(cell.borderWidthPt ?? el.borderWidthPt));
-          ctx.beginPath();
-          ctx.moveTo(curX, curY + rowH);
-          ctx.lineTo(curX + cw, curY + rowH);
-          ctx.stroke();
+          const strokeSide = (border: BorderStyle | undefined, x1: number, y1: number, x2: number, y2: number) => {
+            if (!border) return;
+            ctx.strokeStyle = `#${border.color}`;
+            ctx.lineWidth = Math.max(0.75, ptToPx(border.widthPt));
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+          };
+          strokeSide(cell.borders.top, left, top, right, top);
+          strokeSide(cell.borders.right, right, top, right, bottom);
+          strokeSide(cell.borders.bottom, left, bottom, right, bottom);
+          strokeSide(cell.borders.left, left, top, left, bottom);
 
-          ctx.fillStyle = `#${cell.color}`;
+          const padL = ptToPx(cell.paddingPt.left);
+          const padR = ptToPx(cell.paddingPt.right);
           const fPx = Math.max(7, ptToPx(cell.fontSizePt));
+          const lineH = cell.lineSpacingPt ? ptToPx(cell.lineSpacingPt) : fPx * 1.2;
+          ctx.fillStyle = `#${cell.color}`;
           ctx.font = `${cell.italic ? 'italic ' : ''}${cell.bold ? '700' : '400'} ${fPx}px ${mapCanvasFont(cell.fontFace)}`;
           ctx.textBaseline = 'top';
-          ctx.fillText(cell.text.slice(0, 60), curX + 4, curY + 4, Math.max(8, cw - 8));
-          curX += cw;
-        }
-        curY += rowH;
-      }
+          ctx.textAlign = cell.align;
+          const textX =
+            cell.align === 'right' ? right - padR : cell.align === 'center' ? (left + right) / 2 : left + padL;
+          const lines = wrapTextLines(ctx, cell.text, Math.max(8, right - left - padL - padR), false);
+          const textH = lines.length * lineH;
+          let textY = top + ptToPx(cell.paddingPt.top);
+          if (cell.valign === 'middle') textY = (top + bottom - textH) / 2;
+          else if (cell.valign === 'bottom') textY = bottom - ptToPx(cell.paddingPt.bottom) - textH;
+          lines.forEach((line, i) => ctx.fillText(line, textX, textY + i * lineH));
+        })
+      );
       ctx.restore();
       continue;
     }

@@ -24,12 +24,14 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "esbuild": "0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.2",
+    "jsdom": "^31.3.0",
     "playwright-core": "1.66.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"

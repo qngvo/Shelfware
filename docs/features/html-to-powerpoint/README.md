@@ -1,6 +1,6 @@
 # HTML to PowerPoint, with an editor
 
-**Status:** Waiting for merge (fonts, editing on the slide); the rest is done · **Updated:** 2026-12-22 · **Branch:** `feature/edit-text-on-slide`
+**Status:** Waiting for merge (tables v3, deck font, fonts, editing on the slide); the rest is done · **Updated:** 2026-12-22 · **Branch:** `feature/table-export-v3` (contains `feature/edit-text-on-slide`)
 
 ## What and why
 A banker opens an HTML deck (for example one made by an AI tool), corrects it in the browser, and downloads a PowerPoint file with real text, tables and charts. It is the user's SlidePress demo, carried over with the same screens. It is the output end that the AI deck builder will need: the builder creates slides, and gets this editor and export.
@@ -27,6 +27,14 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-22 — More fonts: 23 in place of 6, one list in `lib/converter/fonts.ts`. Only fonts that the browser can show and that Office has or downloads. Aptos is left out: browsers cannot show it. User asked for more; Engineering chose the list.
 - 2026-12-22 — A font picked in the editor is the font in the PowerPoint file. The font choices in the export window replace only the four fonts that import uses (Calibri, Arial, Georgia, Consolas) — before, Verdana left as Calibri, and Cambria would leave as Georgia. Engineering.
 - 2026-12-22 — A text box grows with its text while the user types, so the box in PowerPoint holds the same text. A one-line box starts to wrap at the edge of the slide. Engineering.
+- 2026-12-22 — Tables are read, shown and exported with the user's v3 table code. For tables v3 wins; for everything else the current app wins. A cell holds styled runs, four borders and padding, measured in the browser. User.
+- 2026-12-22 — Tables built from `<div>` blocks become real tables ("Convert layout tables" in Options, on by default). User. Blocks with a photo or round color blend behind them stay separate boxes, because a table cell holds one color. Engineering.
+- 2026-12-22 — Arial and Times New Roman in the HTML keep their own font. User (v3).
+- 2026-12-22 — One "Deck font" in the export window replaces the four choices (body, headings, serif, mono): a deck normally uses one font. It applies to all text, tables, charts and the footer. Default: "Keep original fonts". Old brand kits use their body font; a kit that never changed its fonts keeps original fonts. User. This replaces the decision above about the four fonts.
+- 2026-12-22 — Calibri is shown as Calibri, or as Carlito (same letter widths) on a computer without it. User (v3).
+- 2026-12-22 — Decks saved with old tables are converted when they are read, not by raising the database version: a tab that is still open with the old version would block the new one. They keep their old look; opening the HTML file again gives the better table. Engineering.
+- 2026-12-22 — Changes to the v3 files: import endings; `textRuns.ts` keeps this app's newer text reading (footnote marks, blended colors); `tableCellText.ts` reads blended text colors. Nothing else. Engineering.
+- 2026-12-22 — Libraries for tests only: `jsdom`, `@types/jsdom`. User (v3).
 
 ## Progress
 - 2026-12-22 — First build with redesigned screens. Rejected by the user. It is in the branch history (commits `570e6f4` to `0ec4ff2`).
@@ -35,6 +43,8 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-22 — Chart numbers read back from the exported file in desktop PowerPoint match the source, including a margin line over revenue, two companies side by side, and a loss year.
 - 2026-12-22 — Double-click to edit text boxes and table cells; bold and color inside the text stay; one Undo takes back one edit — proof: 9 tests with a real mouse and keyboard (`tests/browser/edit-text.test.ts`), and three edited slides opened in desktop PowerPoint.
 - 2026-12-22 — All 23 fonts show as themselves in desktop PowerPoint on the user's PC — proof: one line per font, looked at.
+- 2026-12-22 — Tables v3 — proof: v3's own 22 tests; all templates exported before and after and compared in desktop PowerPoint: slides without a table convert to the same objects and look the same, tables gained bold words, line breaks, labels, captions and correct lines. 15 checks clicked through in the real app, with a draft, a deck and brand kits in the old format.
+- Unproven: v3 tables on real client decks.
 - Unproven: the five fonts that Office downloads (Lato, Montserrat, Open Sans, Poppins, Roboto) on another PC or on Mac.
 - Unproven: "Edit AI" with a real key; PowerPoint on Mac, Keynote and Google Slides; Safari and Firefox; long decks; real client decks.
 
@@ -46,7 +56,7 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 ## Open questions
 - Which AI provider, and what may be sent to it? This decides "Edit AI" and the silent check. — user.
 - Should an unread chart show its exact picture by default, instead of a blank space? — user.
-- Show Calibri with its real width? On screen it is drawn with Inter, which is wider, so text can wrap or overlap on screen and not in PowerPoint. Carlito is a free font with the same widths. It changes the look. — user.
+- Known fault, older than v3: resizing a table on the slide changes the screen but not the PowerPoint file (`colW` in `addTableToSlide` keeps the old widths). Fix it? — user.
 
 ## Next step
 Logins, teams and deal access, so decks can be saved and shared on the server (`ConverterRepository` in `lib/converter/storageRepository.ts` is the part to replace).

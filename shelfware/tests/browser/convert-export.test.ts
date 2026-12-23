@@ -72,8 +72,13 @@ test("raised footnote marks never join the number before them", async () => {
   );
   assert.equal(words(textOn(deck, 0, "Net debt")), "Net debt FY25¹");
   const table = deck.slides[0].elements.find((el) => el.kind === "table");
-  assert.deepEqual(table?.rows[0].map((cell) => cell.text), ["EBITDA²", "10 20"]);
+  assert.deepEqual(table?.rows[0].map((cell) => cell.text), ["EBITDA²", "10\n20"]);
   assert.deepEqual(messages(deck), []);
+
+  const xml = await slideXml(await exportDeck(deck), 1);
+  const cells = (xml.match(/<a:tc>[\s\S]*?<\/a:tc>/g) ?? []).map((cell) => cell.match(/<a:p>[\s\S]*?<\/a:p>/g) ?? []);
+  assert.match(cells[0][0], /<a:t>EBITDA<\/a:t>[\s\S]*baseline="\d+"[\s\S]*<a:t>2<\/a:t>/, "a raised 2 in PowerPoint");
+  assert.equal(cells[1].length, 2, "10 and 20 on their own lines");
 });
 
 test("text that looks like a script attribute keeps its number", async () => {
@@ -81,9 +86,20 @@ test("text that looks like a script attribute keeps its number", async () => {
   assert.equal(words(textOn(deck, 0, "Phase")), "Phase one = $5M of capex");
 });
 
-test("a number that does not reach the slide is reported", async () => {
+test("a table caption stays on the slide, above the table", async () => {
   const deck = await convert(
     '<section class="slide"><h1>Growth of 12%</h1><table><caption>Backlog 55.5</caption><tr><td>Orders</td></tr></table></section>',
+  );
+  const caption = textOn(deck, 0, "Backlog 55.5");
+  const table = deck.slides[0].elements.find((el) => el.kind === "table");
+  assert.ok(table && caption.y < table.y);
+  assert.deepEqual(messages(deck), []);
+});
+
+test("a number that does not reach the slide is reported", async () => {
+  // The browser squeezes this column to nothing, so its number cannot be seen or exported
+  const deck = await convert(
+    '<section class="slide"><h1>Growth of 12%</h1><table style="table-layout:fixed;width:400px;border-spacing:0"><tr><td>Orders</td><td style="width:0;padding:0;overflow:hidden">55.5</td></tr></table></section>',
   );
   assert.ok(messages(deck).some((m) => /not found on the converted slide: 55\.5\./.test(m)));
 });

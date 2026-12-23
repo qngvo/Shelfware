@@ -1,5 +1,6 @@
 import { round3 } from './convertUtils.ts';
-import type { TextElement, TextRun } from './types.ts';
+import { scriptText } from './sourceText.ts';
+import type { TableElement, TextElement, TextRun } from './types.ts';
 
 /**
  * Reads the text a user typed on the slide. Every piece keeps the look (bold, color, link) of the
@@ -7,7 +8,7 @@ import type { TextElement, TextRun } from './types.ts';
  */
 export function readTypedRuns(editor: HTMLElement, before: TextRun[]): TextRun[] {
   const runs: TextRun[] = [];
-  const firstLook = before.find((run) => !run.breakLine) ?? { text: '' };
+  const firstLook = before.find((run) => run.text || !run.breakLine) ?? { text: '' };
   let look = firstLook;
   let lastLook: TextRun | null = null;
   const addBreak = () => {
@@ -24,7 +25,7 @@ export function readTypedRuns(editor: HTMLElement, before: TextRun[]): TextRun[]
       if (i > 0) addBreak();
       if (!line) return;
       if (lastLook === look) runs[runs.length - 1].text += line;
-      else runs.push({ ...look, text: line });
+      else runs.push(typedRun(look, line));
       lastLook = look;
     });
   };
@@ -32,10 +33,33 @@ export function readTypedRuns(editor: HTMLElement, before: TextRun[]): TextRun[]
 
   // A browser does not show a line break at the very end; it is there to hold the cursor
   if (runs.at(-1)?.breakLine) runs.pop();
-  return runs.length > 0 ? runs : [{ ...firstLook, text: '' }];
+  return runs.length > 0 ? runs : [typedRun(firstLook, '')];
 }
 
-export const plainText = (runs: TextRun[]) => runs.map((run) => (run.breakLine ? '\n' : run.text)).join('');
+/** New text with the look of a run. The line break belonged to the old text, so it is left out. */
+function typedRun(look: TextRun, text: string): TextRun {
+  const run = { ...look, text };
+  delete run.breakLine;
+  return run;
+}
+
+/** The words only, one line per line. Raised and lowered figures stay raised and lowered: "FY25¹". */
+export function plainText(runs: TextRun[]): string {
+  return runs
+    .map((run) => ((run.script && scriptText(run.script === 'super' ? 'sup' : 'sub', run.text)) ?? run.text) + (run.breakLine ? '\n' : ''))
+    .join('');
+}
+
+/** The runs a user starts typing with. A blank cell has none, so it gets one with the look the text should have. */
+export function runsToTypeIn(table: TableElement, row: number, col: number): TextRun[] {
+  const cell = table.rows[row][col];
+  if (cell.runs.length > 0) return cell.runs;
+  // The HTML had no cell here. Its color is the color behind the table, so text in it would not be seen
+  const isFiller = cell.isHeader === undefined;
+  const model = isFiller ? [...table.rows[row], ...table.rows.flat()].find((other) => other.runs.length > 0) : cell;
+  const { bold, italic, color, fontSizePt, fontFace } = model?.runs[0] ?? model ?? cell;
+  return [{ text: '', bold, italic, color, fontSizePt, fontFace }];
+}
 
 type TextBox = Pick<TextElement, 'x' | 'w' | 'align' | 'noWrap'>;
 

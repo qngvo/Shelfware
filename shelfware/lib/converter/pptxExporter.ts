@@ -7,14 +7,13 @@ import {
   buildTransitionXml,
   injectTransitionsIntoSlideXml,
   normalizeHexColor,
-  resolveMappedFont,
 } from './exportSettings.ts';
 import type {
   AspectRatioKey,
+  BorderStyle,
   ChartElement,
   ChartSeries,
   ExportSettings,
-  FontMappingSettings,
   ImageElement,
   LineElement,
   MasterFooterSettings,
@@ -23,6 +22,7 @@ import type {
   SlideElement,
   TableElement,
   TextElement,
+  TextRun,
 } from './types.ts';
 
 export interface ExportResult {
@@ -144,7 +144,7 @@ function addLineToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: LineElement
   });
 }
 
-function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartElement) {
+function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartElement, deckFont: string | null) {
   const typeMap: Record<ChartElement['chartType'], PptxGenJS.CHART_NAME> = {
     col: pptx.ChartType.bar,
     bar: pptx.ChartType.bar,
@@ -169,7 +169,17 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
         : '#,##0.##';
   const hasLoss = main.some((s) => s.values.some((v) => v < 0));
 
+  const chartFonts = deckFont
+    ? {
+        titleFontFace: deckFont,
+        legendFontFace: deckFont,
+        dataLabelFontFace: deckFont,
+        catAxisLabelFontFace: deckFont,
+        valAxisLabelFontFace: deckFont,
+      }
+    : {};
   const chartOpts: PptxGenJS.IChartOpts = {
+    ...chartFonts,
     x: el.x,
     y: el.y,
     w: el.w,
@@ -234,6 +244,7 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
         data: dataOf(overlays),
         options: {
           ...lineOpts,
+          ...chartFonts,
           chartColors: overlays.map((s) => s.color),
           showValue: el.showDataLabels,
           dataLabelPosition: 't',
@@ -251,7 +262,7 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
         { ...bareAxis, valAxisMaxVal: columnTop * 1.6 },
         { ...bareAxis, valAxisMinVal: low - span * 4, valAxisMaxVal: high + span * 0.8 },
       ],
-      catAxes: [{ catAxisLabelColor: '475569', catAxisLabelFontSize: 10 }, { catAxisHidden: true }],
+      catAxes: [{ ...chartFonts, catAxisLabelColor: '475569', catAxisLabelFontSize: 10 }, { catAxisHidden: true }],
     }
   );
 }
@@ -259,9 +270,8 @@ function addChartToSlide(pptx: PptxGenJS, slide: PptxGenJS.Slide, el: ChartEleme
 function addTextToSlide(
   slide: PptxGenJS.Slide,
   el: TextElement,
-  fontMapping: FontMappingSettings
+  deckFont: string | null
 ) {
-  const mappedBaseFont = resolveMappedFont(el.fontFace, fontMapping);
   const textItems: PptxGenJS.TextProps[] = el.runs.map((run) => ({
     text: run.text,
     options: {
@@ -271,7 +281,7 @@ function addTextToSlide(
       strike: run.strike ? 'sngStrike' : undefined,
       color: run.color ?? el.color,
       fontSize: run.fontSizePt ?? el.fontSizePt,
-      fontFace: resolveMappedFont(run.fontFace ?? el.fontFace, fontMapping),
+      fontFace: deckFont ?? run.fontFace ?? el.fontFace,
       charSpacing: run.letterSpacingPt,
       hyperlink: run.hyperlink ? { url: run.hyperlink } : undefined,
       breakLine: run.breakLine,
@@ -290,7 +300,7 @@ function addTextToSlide(
     fit: 'none',
     autoFit: false,
     lineSpacing: el.lineSpacingPt,
-    fontFace: mappedBaseFont,
+    fontFace: deckFont ?? el.fontFace,
     fontSize: el.fontSizePt,
     color: el.color,
   };
@@ -318,22 +328,47 @@ function addTextToSlide(
   slide.addText(textItems, opts);
 }
 
+function toTableBorder(border: BorderStyle | undefined): PptxGenJS.BorderProps {
+  if (!border) return { type: 'none' };
+  return { type: border.dash === 'solid' ? 'solid' : 'dash', pt: border.widthPt, color: border.color };
+}
+
 function addTableToSlide(
   slide: PptxGenJS.Slide,
   el: TableElement,
-  fontMapping: FontMappingSettings
+  deckFont: string | null
 ) {
   const tableData: PptxGenJS.TableRow[] = el.rows.map((row) =>
     row.map((cell) => ({
-      text: cell.text,
+      // An empty cell still needs one run, or PowerPoint falls back to 18pt and makes the row tall.
+      text: (cell.runs.length > 0 ? cell.runs : [{ text: '' } as TextRun]).map((run) => ({
+        text: run.text,
+        options: {
+          bold: run.bold ?? false,
+          italic: run.italic ?? false,
+          underline: run.underline ? { style: 'sng' as const } : undefined,
+          strike: run.strike ? ('sngStrike' as const) : undefined,
+          color: run.color ?? cell.color,
+          fontSize: run.fontSizePt ?? cell.fontSizePt,
+          fontFace: deckFont ?? run.fontFace ?? cell.fontFace,
+          charSpacing: run.letterSpacingPt,
+          hyperlink: run.hyperlink ? { url: run.hyperlink } : undefined,
+          breakLine: run.breakLine,
+          highlight: run.highlight,
+          superscript: run.script === 'super' || undefined,
+          subscript: run.script === 'sub' || undefined,
+        },
+      })),
       options: {
         bold: cell.bold,
         italic: cell.italic,
         color: cell.color,
         fontSize: cell.fontSizePt,
-        fontFace: resolveMappedFont(cell.fontFace, fontMapping),
+        fontFace: deckFont ?? cell.fontFace,
         align: cell.align,
         valign: cell.valign,
+        textDirection: cell.textDirection,
+        lineSpacing: cell.lineSpacingPt,
         colspan: cell.colspan,
         rowspan: cell.rowspan,
         fill: cell.fill
@@ -343,14 +378,18 @@ function addTableToSlide(
             }
           : undefined,
         border: [
-          { type: 'solid', pt: cell.borderWidthPt ?? el.borderWidthPt, color: cell.borderColor ?? el.borderColor },
-          { type: 'none' },
-          { type: 'solid', pt: cell.borderWidthPt ?? el.borderWidthPt, color: cell.borderColor ?? el.borderColor },
-          { type: 'none' },
+          toTableBorder(cell.borders.top),
+          toTableBorder(cell.borders.right),
+          toTableBorder(cell.borders.bottom),
+          toTableBorder(cell.borders.left),
         ],
-        margin: cell.paddingPt
-          ? [cell.paddingPt.top, cell.paddingPt.right, cell.paddingPt.bottom, cell.paddingPt.left]
-          : [5, 7, 5, 7],
+        // PptxGenJS reads margins as points or inches depending on the top value, so always pass inches.
+        margin: [
+          cell.paddingPt.top / 72,
+          cell.paddingPt.right / 72,
+          cell.paddingPt.bottom / 72,
+          cell.paddingPt.left / 72,
+        ],
       },
     }))
   );
@@ -492,7 +531,8 @@ export async function generatePptxFromSlides(
   }
 
   const settings = exportSettings || DEFAULT_EXPORT_SETTINGS;
-  const fontMapping = settings.fontMapping;
+  const { deckFont } = settings;
+  const footerFont = deckFont ?? 'Calibri';
   const footer = settings.footer;
   const preset = ASPECT_PRESETS[aspectRatio] || ASPECT_PRESETS['16:9'];
   const pptx = new PptxGenJS();
@@ -522,7 +562,7 @@ export async function generatePptxFromSlides(
     const masterProps: PptxGenJS.SlideMasterProps = {
       title: BRANDED_MASTER,
       background: { color: 'FFFFFF' },
-      objects: buildBrandedMasterObjects(footer, preset.widthIn, preset.heightIn, fontMapping.sans),
+      objects: buildBrandedMasterObjects(footer, preset.widthIn, preset.heightIn, footerFont),
     };
     if (footer.showSlideNumber) {
       masterProps.slideNumber = {
@@ -530,7 +570,7 @@ export async function generatePptxFromSlides(
         y: barY,
         w: 0.5,
         h: barH,
-        fontFace: fontMapping.sans,
+        fontFace: footerFont,
         fontSize: clamp(footer.fontSizePt || 9, 7, 14),
         color: normalizeHexColor(footer.textColor, '64748B'),
         align: 'right',
@@ -574,10 +614,10 @@ export async function generatePptxFromSlides(
       elementCount += 1;
       if (el.kind === 'shape') addShapeToSlide(pptx, slide, el);
       else if (el.kind === 'line') addLineToSlide(pptx, slide, el);
-      else if (el.kind === 'text') addTextToSlide(slide, el, fontMapping);
-      else if (el.kind === 'table') addTableToSlide(slide, el, fontMapping);
+      else if (el.kind === 'text') addTextToSlide(slide, el, deckFont);
+      else if (el.kind === 'table') addTableToSlide(slide, el, deckFont);
       else if (el.kind === 'image') addImageToSlide(slide, el);
-      else if (el.kind === 'chart') addChartToSlide(pptx, slide, el);
+      else if (el.kind === 'chart') addChartToSlide(pptx, slide, el, deckFont);
     }
 
     if (includeNotes && slideData.notes) {

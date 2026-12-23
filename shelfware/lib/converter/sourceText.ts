@@ -19,21 +19,6 @@ export function scriptText(tag: string, text: string): string | null {
   return mapped.every((ch) => ch !== undefined) ? mapped.join('') : null;
 }
 
-const BLOCK_TAGS = /^(br|div|p|li|ul|ol|h[1-6]|tr|section)$/;
-
-/** The text of a table cell. A line break counts as a space: "10<br>20" must not read "1020". */
-export function cellText(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) {
-    const text = node.textContent ?? '';
-    const tag = node.parentElement?.tagName.toLowerCase() ?? '';
-    return scriptText(tag, text) ?? text;
-  }
-  const inner = Array.from(node.childNodes, cellText).join('');
-  return node instanceof node.ownerDocument!.defaultView!.Element && BLOCK_TAGS.test(node.tagName.toLowerCase())
-    ? ` ${inner} `
-    : inner;
-}
-
 const SKIPPED = 'script, style, noscript, template, title, defs, aside.notes, [data-notes]';
 
 /** Every number a reader can see on the slide. */

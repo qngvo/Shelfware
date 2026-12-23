@@ -11,11 +11,20 @@ import {
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
-import { growOneLineBox, plainText, readTypedRuns } from '@/lib/converter/editText';
+import { growOneLineBox, plainText, readTypedRuns, runsToTypeIn } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
 import { ChartPreview } from './ChartPreview';
 import { SlideTextEditor } from './SlideTextEditor';
-import type { AspectRatioKey, SlideData, SlideElement, TableElement, TextElement } from '@/lib/converter/types';
+import type {
+  AspectRatioKey,
+  BorderStyle,
+  SlideData,
+  SlideElement,
+  TableCellData,
+  TableElement,
+  TextElement,
+  TextRun,
+} from '@/lib/converter/types';
 
 interface SlideRendererProps {
   slide: SlideData;
@@ -74,6 +83,12 @@ const BOX_COLORS: Record<SlideElement['kind'], string> = {
   line: '#475569',
   blank: '#94a3b8',
 };
+
+function tableBorderCss(border: BorderStyle | undefined, ptToPx: (pt: number) => number): string {
+  if (!border) return 'none';
+  const style = border.dash === 'solid' ? 'solid' : 'dashed';
+  return `${Math.max(1, ptToPx(border.widthPt))}px ${style} #${border.color}`;
+}
 
 export function SlideRenderer({
   slide,
@@ -240,6 +255,31 @@ export function SlideRenderer({
     };
   };
 
+  const drawCellRuns = (cell: TableCellData, runs: TextRun[]) =>
+    runs.map((run, runIdx) => (
+      <span
+        key={runIdx}
+        data-run={runIdx}
+        style={{
+          fontWeight: run.bold ? 700 : 400,
+          fontStyle: run.italic ? 'italic' : 'normal',
+          textDecoration:
+            [run.underline && 'underline', run.strike && 'line-through']
+              .filter(Boolean)
+              .join(' ') || undefined,
+          color: `#${run.color ?? cell.color}`,
+          fontSize: `${ptToPx(run.fontSizePt ?? cell.fontSizePt) * (run.script ? 0.66 : 1)}px`,
+          verticalAlign: run.script,
+          lineHeight: run.script ? 0 : undefined,
+          backgroundColor: run.highlight ? `#${run.highlight}` : undefined,
+          fontFamily: previewFontStack(run.fontFace ?? cell.fontFace),
+        }}
+      >
+        {run.text}
+        {run.breakLine && <br />}
+      </span>
+    ));
+
   const sorted = [...slide.elements].filter((e) => !e.hidden).sort((a, b) => a.zIndex - b.zIndex);
   const selectedIdSet = new Set(interactive ? selectedElementIds : []);
   const selectedElements = interactive ? sorted.filter((e) => selectedIdSet.has(e.id)) : [];
@@ -294,14 +334,15 @@ export function SlideRenderer({
 
   const typeInCell = (session: TypingSession, editor: HTMLElement) => {
     const { start, cell } = session;
-    if (!cell) return;
-    const text = plainText(readTypedRuns(editor, []));
+    if (!cell || start.kind !== 'table') return;
+    const runs = readTypedRuns(editor, runsToTypeIn(start, cell.row, cell.col));
+    const text = plainText(runs);
     onType?.(start.id, session.id, (el) =>
       el.kind === 'table'
         ? {
             ...el,
             rows: el.rows.map((row, r) =>
-              r === cell.row ? row.map((c, i) => (i === cell.col ? { ...c, text } : c)) : row
+              r === cell.row ? row.map((c, i) => (i === cell.col ? { ...c, text, runs } : c)) : row
             ),
           }
         : el
@@ -638,7 +679,7 @@ export function SlideRenderer({
                   </colgroup>
                   <tbody>
                     {el.rows.map((row, rIdx) => (
-                      <tr key={rIdx}>
+                      <tr key={rIdx} style={{ height: `${ptToPx((el.rowHeightsIn[rIdx] ?? 0) * 72)}px` }}>
                         {row.map((cell, cIdx) => (
                           <td
                             key={cIdx}
@@ -647,20 +688,25 @@ export function SlideRenderer({
                             onDoubleClick={(e) => startTyping(e, el, { row: rIdx, col: cIdx })}
                             style={{
                               boxSizing: 'border-box',
-                              padding: cell.paddingPt
-                                ? `${ptToPx(cell.paddingPt.top)}px ${ptToPx(cell.paddingPt.right)}px ${ptToPx(cell.paddingPt.bottom)}px ${ptToPx(cell.paddingPt.left)}px`
-                                : '6px 8px',
+                              padding: `${ptToPx(cell.paddingPt.top)}px ${ptToPx(cell.paddingPt.right)}px ${ptToPx(cell.paddingPt.bottom)}px ${ptToPx(cell.paddingPt.left)}px`,
                               fontSize: `${ptToPx(cell.fontSizePt)}px`,
                               fontFamily: previewFontStack(cell.fontFace),
                               fontWeight: cell.bold ? 700 : 400,
                               fontStyle: cell.italic ? 'italic' : 'normal',
                               color: `#${cell.color}`,
                               backgroundColor: cell.fill ? rgbToCss(cell.fill) : undefined,
+                              writingMode: cell.textDirection
+                                ? cell.textDirection === 'vert270'
+                                  ? 'sideways-lr'
+                                  : 'vertical-rl'
+                                : undefined,
                               textAlign: cell.align,
                               verticalAlign: cell.valign,
-                              borderTop: `${Math.max(1, ptToPx(cell.borderWidthPt ?? el.borderWidthPt))}px solid #${cell.borderColor ?? el.borderColor}`,
-                              borderBottom: `${Math.max(1, ptToPx(cell.borderWidthPt ?? el.borderWidthPt))}px solid #${cell.borderColor ?? el.borderColor}`,
-                              lineHeight: cell.lineHeight ?? 1.28,
+                              borderTop: tableBorderCss(cell.borders.top, ptToPx),
+                              borderRight: tableBorderCss(cell.borders.right, ptToPx),
+                              borderBottom: tableBorderCss(cell.borders.bottom, ptToPx),
+                              borderLeft: tableBorderCss(cell.borders.left, ptToPx),
+                              lineHeight: cell.lineSpacingPt ? `${ptToPx(cell.lineSpacingPt)}px` : 1.2,
                               whiteSpace: 'pre-wrap',
                             }}
                           >
@@ -672,10 +718,10 @@ export function SlideRenderer({
                                 onType={(editor) => typeInCell(session, editor)}
                                 onDone={() => setTyping(null)}
                               >
-                                {cell.text}
+                                {drawCellRuns(cell, runsToTypeIn(el, rIdx, cIdx))}
                               </SlideTextEditor>
                             ) : (
-                              cell.text
+                              drawCellRuns(cell, cell.runs)
                             )}
                           </td>
                         ))}

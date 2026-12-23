@@ -1,10 +1,13 @@
+import { round2 } from './convertUtils.ts';
 import { sanitizeExportSettings } from './exportSettings.ts';
 import type {
   AspectRatioKey,
+  BorderStyle,
   ConversionOptions,
   ExportSettings,
   ExtractionWarning,
   SlideData,
+  TableCellData,
 } from './types.ts';
 
 /** The converted slides with every edit the user made. Without it, reopening a deck would start over. */
@@ -72,6 +75,7 @@ export const DEFAULT_OPTIONS: ConversionOptions = {
   aspectRatio: '16:9',
   splitMode: 'auto',
   preserveSvgs: true,
+  convertDivTables: true,
   diagramMode: 'auto',
   unparsedChartFallback: 'blank',
   skipHidden: true,
@@ -97,12 +101,55 @@ export function upsertById<T extends { id: string; updatedAt: number }>(items: T
   return sortByUpdatedDesc(next);
 }
 
+/** How decks saved until 2026-12-22 hold a table: plain text, and one line above and below each cell. */
+interface OldTableLook {
+  borderColor?: string;
+  borderWidthPt?: number;
+}
+type OldTableCell = Omit<TableCellData, 'runs' | 'borders' | 'paddingPt' | 'lineSpacingPt'> &
+  OldTableLook & { paddingPt?: TableCellData['paddingPt']; lineHeight?: number };
+
+function upgradeCell(cell: TableCellData | OldTableCell, table: OldTableLook): TableCellData {
+  if ('runs' in cell) return cell;
+  const { borderColor, borderWidthPt, lineHeight, ...kept } = cell;
+  const line: BorderStyle = {
+    color: borderColor ?? table.borderColor ?? 'CBD5E1',
+    alpha: 1,
+    widthPt: borderWidthPt ?? table.borderWidthPt ?? 0.75,
+    dash: 'solid',
+  };
+  const lines = cell.text ? cell.text.split('\n') : [];
+  return {
+    ...kept,
+    runs: lines.map((text, i) => ({
+      text,
+      bold: cell.bold,
+      italic: cell.italic,
+      ...(i < lines.length - 1 ? { breakLine: true } : {}),
+    })),
+    borders: { top: line, bottom: line },
+    paddingPt: cell.paddingPt ?? { top: 5, right: 7, bottom: 5, left: 7 },
+    lineSpacingPt: lineHeight ? round2(lineHeight * cell.fontSizePt) : undefined,
+    isHeader: Boolean(cell.isHeader),
+  };
+}
+
+/** Decks are upgraded each time they are read, so an old deck opens and nothing saved is rewritten behind the user's back. */
+function upgradeTables(slide: SlideData): SlideData {
+  return {
+    ...slide,
+    elements: slide.elements.map((el) =>
+      el.kind === 'table' ? { ...el, rows: el.rows.map((row) => row.map((cell) => upgradeCell(cell, el as OldTableLook))) } : el
+    ),
+  };
+}
+
 function sanitizeWork(raw: unknown): DeckWork | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const work = raw as Partial<DeckWork>;
   if (!Array.isArray(work.slides) || work.slides.length === 0) return undefined;
   return {
-    slides: work.slides,
+    slides: work.slides.map(upgradeTables),
     warnings: Array.isArray(work.warnings) ? work.warnings : [],
     detectedSlideSize: work.detectedSlideSize ?? null,
   };

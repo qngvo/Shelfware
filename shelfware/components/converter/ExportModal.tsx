@@ -8,7 +8,6 @@ import {
   Loader2,
   Maximize2,
   PanelBottom,
-  RotateCcw,
   Sparkles,
   SquareSplitHorizontal,
   Trash2,
@@ -17,8 +16,6 @@ import {
 } from 'lucide-react';
 import { ASPECT_PRESETS, sanitizeExportFilename } from '@/lib/converter/convertUtils';
 import {
-  DEFAULT_FONT_MAPPING,
-  FONT_ROLE_CHOICES,
   TRANSITION_OPTIONS,
   TRANSITION_SPEED_OPTIONS,
   getTransitionSummaryLabel,
@@ -26,11 +23,11 @@ import {
   resolveExportSlideIndices,
   type ExportScope,
 } from '@/lib/converter/exportSettings';
+import { FONT_GROUPS, previewFontStack } from '@/lib/converter/fonts';
 import type { BrandKitRecord } from '@/lib/converter/storageRepository';
 import type {
   AspectRatioKey,
   ExportSettings,
-  FontMappingSettings,
   SlideData,
   SlideTransitionType,
 } from '@/lib/converter/types';
@@ -57,37 +54,10 @@ interface ExportModalProps {
 
 type ModalTab = 'transitions' | 'fonts' | 'footer';
 
-const FONT_ROLE_META: Array<{
-  key: keyof FontMappingSettings;
-  label: string;
-  sample: string;
-  fallbackFamily: string;
-}> = [
-  {
-    key: 'sans',
-    label: 'Body & UI sans-serif',
-    sample: 'Quarterly revenue grew 24% across all regions.',
-    fallbackFamily: 'sans-serif',
-  },
-  {
-    key: 'display',
-    label: 'Headings & display',
-    sample: 'Strategic Roadmap 2027',
-    fallbackFamily: 'sans-serif',
-  },
-  {
-    key: 'serif',
-    label: 'Serif accents & quotes',
-    sample: 'Clarity compounds across every decision.',
-    fallbackFamily: 'serif',
-  },
-  {
-    key: 'mono',
-    label: 'Code & monospace',
-    sample: 'ARR +24.8%  |  NRR 118%',
-    fallbackFamily: 'monospace',
-  },
-];
+/** Aptos is the newest Office font. Browsers cannot show it, so it is offered here and not in the editor. */
+const DECK_FONT_GROUPS = FONT_GROUPS.map((group) =>
+  group.label === 'Sans serif' ? { ...group, fonts: ['Aptos', ...group.fonts] } : group
+);
 
 function renderTransitionIcon(type: SlideTransitionType) {
   switch (type) {
@@ -364,7 +334,7 @@ export function ExportModal({
           {(
             [
               { id: 'transitions', label: 'Transitions', icon: Sparkles },
-              { id: 'fonts', label: 'Font mapping', icon: Type },
+              { id: 'fonts', label: 'Deck font', icon: Type },
               { id: 'footer', label: 'Master footer', icon: PanelBottom },
             ] as const
           ).map((tab) => {
@@ -509,80 +479,52 @@ export function ExportModal({
 
           {activeTab === 'fonts' && (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h3 className="text-xs font-semibold text-slate-900">Default PowerPoint font mappings</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Remap detected web font families to consistent PowerPoint fonts across every slide and table cell.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeSettings({
-                      ...settings,
-                      fontMapping: { ...DEFAULT_FONT_MAPPING },
-                    })
-                  }
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  Reset defaults
-                </button>
+              <div>
+                <h3 className="text-xs font-semibold text-slate-900">Deck font</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Use one font for all text in the file, including tables, charts and the footer.
+                </p>
               </div>
 
-              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
-                {FONT_ROLE_META.map((role) => {
-                  const selectedFont = settings.fontMapping[role.key];
-                  return (
-                    <div
-                      key={role.key}
-                      className="grid grid-cols-1 gap-2 p-3.5 sm:grid-cols-[190px_1fr] sm:items-center sm:gap-4"
-                    >
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={`font-map-${role.key}`}
-                          className="block text-xs font-semibold text-slate-800"
-                        >
-                          {role.label}
-                        </label>
-                        <select
-                          id={`font-map-${role.key}`}
-                          value={selectedFont}
-                          onChange={(e) =>
-                            onChangeSettings({
-                              ...settings,
-                              fontMapping: {
-                                ...settings.fontMapping,
-                                [role.key]: e.target.value,
-                              },
-                            })
-                          }
-                          className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
-                        >
-                          {FONT_ROLE_CHOICES[role.key].map((font) => (
-                            <option key={font} value={font}>
-                              {font}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                        <span
-                          style={{
-                            fontFamily: `"${selectedFont}", ${role.fallbackFamily}`,
-                          }}
-                          className="block truncate text-sm text-slate-900"
-                        >
-                          {role.sample}
-                        </span>
-                        <span className="mt-0.5 block text-[10px] text-slate-400">
-                          Exports as {selectedFont}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 p-3.5 sm:grid-cols-[190px_1fr] sm:items-center sm:gap-4">
+                <select
+                  id="deck-font"
+                  aria-label="Deck font"
+                  value={settings.deckFont ?? ''}
+                  onChange={(e) => onChangeSettings({ ...settings, deckFont: e.target.value || null })}
+                  className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="">Keep original fonts</option>
+                  {settings.deckFont && !DECK_FONT_GROUPS.some((group) => group.fonts.includes(settings.deckFont ?? '')) && (
+                    <option value={settings.deckFont}>{settings.deckFont}</option>
+                  )}
+                  {DECK_FONT_GROUPS.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.fonts.map((font) => (
+                        <option key={font} value={font}>
+                          {font}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <div className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                  {settings.deckFont ? (
+                    <>
+                      <span
+                        style={{ fontFamily: previewFontStack(settings.deckFont) }}
+                        className="block truncate text-sm text-slate-900"
+                      >
+                        Quarterly revenue grew 24% across all regions.
+                      </span>
+                      <span className="mt-0.5 block text-[10px] text-slate-400">
+                        All text exports as {settings.deckFont}
+                      </span>
+                    </>
+                  ) : (
+                    'Every text keeps the font it has in the editor.'
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -904,7 +846,7 @@ export function ExportModal({
                         borderTop: settings.footer.showDivider
                           ? `1px solid ${footerAccentHex}`
                           : '1px solid transparent',
-                        fontFamily: `"${settings.fontMapping.sans}", Arial, sans-serif`,
+                        fontFamily: previewFontStack(settings.deckFont ?? 'Calibri'),
                         fontSize: `${Math.max(9, Math.min(13, settings.footer.fontSizePt + 1))}px`,
                         color: footerTextHex,
                       }}

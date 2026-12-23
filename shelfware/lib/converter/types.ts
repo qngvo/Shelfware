@@ -89,6 +89,10 @@ export interface TextRun {
   letterSpacingPt?: number;
   hyperlink?: string;
   breakLine?: boolean;
+  /** Color behind the text, 6-char hex. Used in table cells. */
+  highlight?: string;
+  /** Footnote marks and chemical formulas. Used in table cells. */
+  script?: 'super' | 'sub';
 }
 
 export interface TextElement extends BaseElement {
@@ -114,8 +118,18 @@ export interface TextElement extends BaseElement {
   noWrap?: boolean;
 }
 
+export interface TableCellBorders {
+  top?: BorderStyle;
+  right?: BorderStyle;
+  bottom?: BorderStyle;
+  left?: BorderStyle;
+}
+
 export interface TableCellData {
+  /** Plain text of the cell, with '\n' between lines. Used for labels and the QA snapshot. */
   text: string;
+  /** Styled pieces of the cell. A run with breakLine ends its line. This is what gets exported. */
+  runs: TextRun[];
   bold?: boolean;
   italic?: boolean;
   color: string; // 6-char hex
@@ -124,12 +138,14 @@ export interface TableCellData {
   fill?: RgbaColor;
   align: 'left' | 'center' | 'right';
   valign: 'top' | 'middle' | 'bottom';
+  /** vert reads downward, vert270 reads upward. */
+  textDirection?: 'vert' | 'vert270';
   colspan?: number;
   rowspan?: number;
-  borderColor?: string;
-  borderWidthPt?: number;
-  paddingPt?: { top: number; right: number; bottom: number; left: number };
-  lineHeight?: number;
+  /** A missing side means the HTML shows no line there. */
+  borders: TableCellBorders;
+  paddingPt: { top: number; right: number; bottom: number; left: number };
+  lineSpacingPt?: number;
   isHeader?: boolean;
 }
 
@@ -138,8 +154,6 @@ export interface TableElement extends BaseElement {
   rows: TableCellData[][];
   colWidthsIn: number[];
   rowHeightsIn: number[];
-  borderColor: string;
-  borderWidthPt: number;
 }
 
 export interface ImageElement extends BaseElement {
@@ -224,6 +238,8 @@ export interface ConversionOptions {
   aspectRatio: AspectRatioKey;
   splitMode: SplitMode;
   preserveSvgs: boolean;
+  /** Export tables made of layout blocks (<div>) as real tables. */
+  convertDivTables: boolean;
   diagramMode: DiagramMode;
   unparsedChartFallback: UnparsedChartFallback;
   skipHidden: boolean;
@@ -263,13 +279,6 @@ export interface SlideTransitionSettings {
   advanceAfterSec: number; // 0 = advance on click only
 }
 
-export interface FontMappingSettings {
-  sans: string;
-  display: string;
-  serif: string;
-  mono: string;
-}
-
 export interface MasterFooterSettings {
   enabled: boolean;
   leftText: string;
@@ -285,7 +294,8 @@ export interface MasterFooterSettings {
 
 export interface ExportSettings {
   transition: SlideTransitionSettings;
-  fontMapping: FontMappingSettings;
+  /** One font for all text in the file. null keeps the font that each text has. */
+  deckFont: string | null;
   footer: MasterFooterSettings;
 }
 

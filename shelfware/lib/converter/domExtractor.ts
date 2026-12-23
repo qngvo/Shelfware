@@ -25,8 +25,22 @@ import {
   showSlides,
 } from './prepareSlide.ts';
 import { figuresOnElement, missingFigures } from './printedNumbers.ts';
-import { cellText, drawsWithScript, scriptText, visibleFigures } from './sourceText.ts';
+import { drawsWithScript, visibleFigures } from './sourceText.ts';
 import { processInlineSvgVisual } from './svgEngine.ts';
+import { plainText } from './editText.ts';
+import { findDivTables } from './divTable.ts';
+import { extractTableElement, type TableLayout } from './tableExtractor.ts';
+import {
+  SKIP_TAGS,
+  applyTextTransform,
+  extractInlineRuns,
+  isFontBold,
+  normalizeWhitespace,
+  paintsText,
+  parseDash,
+  readTextColor,
+  trimEdgeWhitespaceRuns,
+} from './textRuns.ts';
 import type {
   AspectRatioKey,
   BorderStyle,
@@ -34,13 +48,10 @@ import type {
   ExtractionWarning,
   ImageElement,
   LineElement,
-  RgbaColor,
   ShapeElement,
   SlideData,
   SlideElement,
   SplitMode,
-  TableCellData,
-  TableElement,
   TextElement,
   TextRun,
 } from './types.ts';
@@ -83,37 +94,10 @@ const INLINE_TAGS = new Set([
   'wbr',
 ]);
 
-const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'meta', 'link', 'title', 'head', 'template']);
-
 let idCounter = 0;
 function nextId(prefix: string): string {
   idCounter += 1;
   return `${prefix}-${idCounter}`;
-}
-
-function normalizeWhitespace(text: string): string {
-  return text.replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ');
-}
-
-function applyTextTransform(text: string, transform: string): string {
-  if (transform === 'uppercase') return text.toUpperCase();
-  if (transform === 'lowercase') return text.toLowerCase();
-  if (transform === 'capitalize') {
-    return text.replace(/\b\w/g, (ch) => ch.toUpperCase());
-  }
-  return text;
-}
-
-function isFontBold(fontWeight: string): boolean {
-  const num = parseInt(fontWeight, 10);
-  if (!Number.isNaN(num)) return num >= 600;
-  return fontWeight === 'bold' || fontWeight === 'bolder';
-}
-
-function parseDash(style: string): 'solid' | 'dash' | 'sysDot' {
-  if (style === 'dashed') return 'dash';
-  if (style === 'dotted') return 'sysDot';
-  return 'solid';
 }
 
 function hasOnlyInlineChildren(el: Element): boolean {
@@ -183,6 +167,13 @@ async function rasterizeUrlToPng(
 /** Photos, several layers and round blends. A single linear blend has its own path. */
 function needsDrawing(backgroundImage: string): boolean {
   return /url\(|radial-gradient|conic-gradient|gradient\(.*gradient\(/.test(backgroundImage);
+}
+
+function hasDrawnBackground(win: Window, root: Element): boolean {
+  return [root, ...root.querySelectorAll('*')].some((el) => {
+    const cs = win.getComputedStyle(el);
+    return !paintsText(cs) && needsDrawing(cs.backgroundImage);
+  });
 }
 
 function lostPicture(slideIndex: number): ExtractionWarning {
@@ -319,134 +310,6 @@ function isNeutralLightGrayHex(hex: string): boolean {
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   return max - min <= 20 && min >= 190 && max <= 248;
-}
-
-/** Text painted with a color blend has no color of its own, so it takes the first color of the blend. */
-function readTextColor(cs: CSSStyleDeclaration): RgbaColor | null {
-  const own = parseCssColor(cs.getPropertyValue('-webkit-text-fill-color') || cs.color);
-  if (own || !paintsText(cs)) return own;
-  const first = cs.backgroundImage.match(/(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)/);
-  return first ? parseCssColor(first[0]) : null;
-}
-
-function paintsText(cs: CSSStyleDeclaration): boolean {
-  return cs.getPropertyValue('-webkit-background-clip') === 'text' || cs.backgroundClip === 'text';
-}
-
-function extractInlineRuns(
-  win: Window,
-  node: Node,
-  inherited: {
-    bold: boolean;
-    italic: boolean;
-    underline: boolean;
-    strike: boolean;
-    color: string;
-    fontSizePt: number;
-    fontFace: string;
-    letterSpacingPt?: number;
-    textTransform: string;
-    hyperlink?: string;
-  },
-  viewportW: number,
-  slideWidthIn: number,
-  scaleText: number,
-  isRoot = false
-): TextRun[] {
-  const runs: TextRun[] = [];
-
-  if (node.nodeType === Node.TEXT_NODE) {
-    const raw = node.textContent || '';
-    if (!raw) return runs;
-    const normalized = normalizeWhitespace(raw);
-    if (!normalized) return runs;
-    const raised = scriptText(node.parentElement?.tagName.toLowerCase() ?? '', normalized);
-    const text = raised ?? applyTextTransform(normalized, inherited.textTransform);
-    runs.push({
-      text,
-      bold: inherited.bold || undefined,
-      italic: inherited.italic || undefined,
-      underline: inherited.underline || undefined,
-      strike: inherited.strike || undefined,
-      color: inherited.color,
-      fontSizePt: inherited.fontSizePt,
-      fontFace: inherited.fontFace,
-      letterSpacingPt: inherited.letterSpacingPt,
-      hyperlink: inherited.hyperlink,
-    });
-    return runs;
-  }
-
-  if (node.nodeType !== Node.ELEMENT_NODE) return runs;
-  const el = node as Element;
-  const tag = el.tagName.toLowerCase();
-  if (SKIP_TAGS.has(tag)) return runs;
-
-  if (tag === 'br') {
-    runs.push({ text: '', breakLine: true });
-    return runs;
-  }
-
-  const cs = win.getComputedStyle(el);
-  if (cs.display === 'none' || cs.visibility === 'hidden') return runs;
-
-  const colorParsed = readTextColor(cs);
-  const fontPx = parseFloat(cs.fontSize) || 16;
-  const lsPx = cs.letterSpacing && cs.letterSpacing !== 'normal' ? parseFloat(cs.letterSpacing) : NaN;
-  const textDec = cs.textDecorationLine || cs.textDecoration || '';
-  const href = tag === 'a' ? (el as HTMLAnchorElement).getAttribute('href') || undefined : inherited.hyperlink;
-  const safeHref = href && /^https?:\/\//i.test(href) ? href : undefined;
-
-  const nextInherited = {
-    bold: isFontBold(cs.fontWeight) || tag === 'strong' || tag === 'b',
-    italic: cs.fontStyle === 'italic' || cs.fontStyle === 'oblique' || tag === 'em' || tag === 'i',
-    underline: textDec.includes('underline') || tag === 'u',
-    strike: textDec.includes('line-through') || tag === 's' || tag === 'del',
-    color: colorParsed ? colorParsed.hex : inherited.color,
-    // A raised character is already small, so it needs the size of the text around it
-    fontSizePt:
-      scriptText(tag, el.textContent || '') !== null
-        ? inherited.fontSizePt
-        : pxToPt(fontPx, viewportW, slideWidthIn, scaleText),
-    fontFace: mapFontFamily(cs.fontFamily),
-    letterSpacingPt: Number.isFinite(lsPx) && Math.abs(lsPx) > 0.2 ? round2(lsPx * 0.75) : undefined,
-    textTransform: cs.textTransform || inherited.textTransform,
-    hyperlink: safeHref,
-  };
-
-  for (const child of Array.from(el.childNodes)) {
-    runs.push(...extractInlineRuns(win, child, nextInherited, viewportW, slideWidthIn, scaleText, false));
-  }
-
-  if (!isRoot && (cs.display === 'block' || cs.display === 'flex' || cs.display === 'grid') && runs.length > 0) {
-    runs.push({ text: '', breakLine: true });
-  }
-
-  return runs;
-}
-
-function trimEdgeWhitespaceRuns(runs: TextRun[]): TextRun[] {
-  const result = runs.map((r) => ({ ...r }));
-  while (result.length > 0) {
-    if (result[0].breakLine) {
-      result.shift();
-      continue;
-    }
-    result[0].text = result[0].text.replace(/^\s+/, '');
-    if (result[0].text.length === 0) result.shift();
-    else break;
-  }
-  while (result.length > 0) {
-    const last = result[result.length - 1];
-    if (last.breakLine) {
-      result.pop();
-      continue;
-    }
-    last.text = last.text.replace(/\s+$/, '');
-    if (last.text.length === 0) result.pop();
-    else break;
-  }
-  return result;
 }
 
 function guessSlideTitle(elements: SlideElement[], fallbackIndex: number): string {
@@ -764,6 +627,23 @@ export async function extractSlidesFromHtml(
         }
       }
 
+      const readTable = (table: HTMLElement, zIndex: number, divLayout?: TableLayout) => {
+        const extracted = extractTableElement({
+          win,
+          table,
+          divLayout,
+          id: nextId('tbl'),
+          zIndex,
+          slideBgHex: bgHex,
+          coords: { toInX, toInY, toInW, toInH, viewportW, widthIn, heightIn, fitScale },
+          scaleText: options.scaleText,
+          isVisible: (el) => isElementVisible(win, el, options.skipHidden),
+        });
+        // As plain text, "FY25" with footnote 1 must read "FY25¹", never "FY251"
+        extracted?.element.rows.flat().forEach((cell) => (cell.text = plainText(cell.runs)));
+        return extracted;
+      };
+
       const walk = (node: Element, parentZ: number, insideTable = false, insideList = false) => {
         const tag = node.tagName.toLowerCase();
         if (SKIP_TAGS.has(tag)) return;
@@ -897,126 +777,12 @@ export async function extractSlidesFromHtml(
         // Native editable <table>
         if (tag === 'table' && !insideTable) {
           if (isZeroBox) return;
-          const trNodes = Array.from(node.querySelectorAll('tr')).filter(
-            (tr) => tr.closest('table') === node
-          );
-          if (trNodes.length === 0) return;
-
-          const tableRows: TableCellData[][] = [];
-          const colWidthsPx: number[] = [];
-          const rowHeightsPx: number[] = [];
-
-          trNodes.forEach((tr) => {
-            const trRect = tr.getBoundingClientRect();
-            rowHeightsPx.push(Math.max(24, trRect.height));
-            const cellNodes = Array.from(tr.children).filter(
-              (c) => c.tagName.toLowerCase() === 'td' || c.tagName.toLowerCase() === 'th'
-            );
-            const rowCells: TableCellData[] = [];
-            let colCursor = 0;
-
-            cellNodes.forEach((cell) => {
-              const cellCs = win.getComputedStyle(cell);
-              const cellRect = cell.getBoundingClientRect();
-              const colspan = Math.max(1, parseInt(cell.getAttribute('colspan') || '1', 10) || 1);
-              const rowspan = Math.max(1, parseInt(cell.getAttribute('rowspan') || '1', 10) || 1);
-              if (colspan === 1) {
-                colWidthsPx[colCursor] = Math.max(colWidthsPx[colCursor] || 0, cellRect.width);
-              }
-              colCursor += colspan;
-
-              const isHeader = cell.tagName.toLowerCase() === 'th';
-              const cellColor = parseCssColor(cellCs.color) || { hex: '0F172A', alpha: 1 };
-              const cellFill = parseCssColor(cellCs.backgroundColor) || parseCssColor(win.getComputedStyle(tr).backgroundColor) || undefined;
-              const borderC =
-                parseCssColor(cellCs.borderBottomColor) ||
-                parseCssColor(cellCs.borderTopColor) || { hex: 'E2E8F0', alpha: 1 };
-              const borderW =
-                parseFloat(cellCs.borderBottomWidth) ||
-                parseFloat(cellCs.borderTopWidth) ||
-                1;
-
-              const align =
-                cellCs.textAlign === 'center' || cellCs.textAlign === 'right'
-                  ? cellCs.textAlign
-                  : 'left';
-              const valign =
-                cellCs.verticalAlign === 'top' || cellCs.verticalAlign === 'bottom'
-                  ? cellCs.verticalAlign
-                  : 'middle';
-
-              const cellFontPx = parseFloat(cellCs.fontSize) || 14;
-              const cellLhPx = parseFloat(cellCs.lineHeight);
-              const cellLineHeight =
-                Number.isFinite(cellLhPx) && cellFontPx > 0
-                  ? round2(clamp(cellLhPx / cellFontPx, 1.05, 1.9))
-                  : undefined;
-              const padScale = 0.75 * fitScale;
-              const cellPad = {
-                top: round2(clamp((parseFloat(cellCs.paddingTop) || 0) * padScale, 1, 24)),
-                right: round2(clamp((parseFloat(cellCs.paddingRight) || 0) * padScale, 2, 24)),
-                bottom: round2(clamp((parseFloat(cellCs.paddingBottom) || 0) * padScale, 1, 24)),
-                left: round2(clamp((parseFloat(cellCs.paddingLeft) || 0) * padScale, 2, 24)),
-              };
-
-              rowCells.push({
-                text: applyTextTransform(
-                  normalizeWhitespace(cellText(cell)).trim(),
-                  cellCs.textTransform || 'none'
-                ),
-                bold: isHeader || isFontBold(cellCs.fontWeight),
-                italic: cellCs.fontStyle === 'italic',
-                color: cellColor.hex,
-                fontSizePt: pxToPt(cellFontPx, viewportW, widthIn, options.scaleText * fitScale),
-                fontFace: mapFontFamily(cellCs.fontFamily),
-                fill: cellFill,
-                align,
-                valign,
-                colspan: colspan > 1 ? colspan : undefined,
-                rowspan: rowspan > 1 ? rowspan : undefined,
-                borderColor: borderC.hex,
-                borderWidthPt: round2(clamp(borderW * 0.75 * fitScale, 0.5, 3)),
-                paddingPt: cellPad,
-                lineHeight: cellLineHeight,
-                isHeader,
-              });
-            });
-
-            if (rowCells.length > 0) tableRows.push(rowCells);
-          });
-
-          const totalTableW = Math.max(0.5, toInW(rect.width));
-          const maxCols = Math.max(
-            1,
-            ...tableRows.map((r) => r.reduce((sum, c) => sum + (c.colspan || 1), 0))
-          );
-          const rawSum = Array.from({ length: maxCols }, (_, i) => colWidthsPx[i] || rect.width / maxCols).reduce(
-            (a, b) => a + b,
-            0
-          );
-          const colWidthsIn = Array.from({ length: maxCols }, (_, i) => {
-            const px = colWidthsPx[i] || rect.width / maxCols;
-            return round3((px / Math.max(1, rawSum)) * totalTableW);
-          });
-          const rowHeightsIn = rowHeightsPx.map((h) => round3(Math.max(0.28, toInH(h))));
-
-          const tableEl: TableElement = {
-            id: nextId('tbl'),
-            kind: 'table',
-            x: round3(clamp(toInX(rect.left), 0, widthIn)),
-            y: round3(clamp(toInY(rect.top), 0, heightIn)),
-            w: round3(totalTableW),
-            h: round3(Math.max(0.4, toInH(rect.height))),
-            zIndex: effectiveZ,
-            rows: tableRows,
-            colWidthsIn,
-            rowHeightsIn,
-            borderColor: 'CBD5E1',
-            borderWidthPt: 0.75,
-            label: `Table (${tableRows.length}×${maxCols})`,
-            sourceTag: 'table',
-          };
-          pushElement(tableEl);
+          const extracted = readTable(node as HTMLElement, effectiveZ);
+          const caption = (node as HTMLTableElement).caption;
+          if (caption) walk(caption, effectiveZ);
+          if (!extracted) return;
+          pushElement(extracted.element);
+          extracted.graphics.forEach((graphic) => walk(graphic, effectiveZ, graphic.tagName !== 'TABLE'));
           return;
         }
 
@@ -1129,6 +895,24 @@ export async function extractSlidesFromHtml(
                 });
               }
             }
+          }
+        }
+
+        // Tables made of layout blocks. What is left over, such as a title above the rows, is walked as usual.
+        const inDivTable = new Set<Element>();
+        if (options.convertDivTables && !insideTable && !isZeroBox) {
+          const divTables = findDivTables(
+            { win, unit: slidePxW / 1280 },
+            node
+          );
+          for (const { layout, consumed } of divTables) {
+            // A table cell holds one color, so blocks with a drawn background stay separate boxes
+            if (consumed.some((el) => hasDrawnBackground(win, el))) continue;
+            const extracted = readTable(node as HTMLElement, effectiveZ + 0.02, layout);
+            if (!extracted) continue;
+            pushElement(extracted.element);
+            extracted.graphics.forEach((graphic) => walk(graphic, effectiveZ + 0.02, true));
+            consumed.forEach((el) => inDivTable.add(el));
           }
         }
 
@@ -1276,12 +1060,13 @@ export async function extractSlidesFromHtml(
               ? Math.max(8, rect.height)
               : Math.max(8, rect.height - (hasPaddingBox ? padT + padB : 0));
 
+            const textAlign = cs.textAlign.replace('-webkit-', ''); // Chrome centers a table caption with -webkit-center
             const align = isCompactBoxBadge
-              ? cs.textAlign === 'right'
+              ? textAlign === 'right'
                 ? 'right'
                 : 'center'
-              : cs.textAlign === 'center' || cs.textAlign === 'right' || cs.textAlign === 'justify'
-                ? cs.textAlign
+              : textAlign === 'center' || textAlign === 'right' || textAlign === 'justify'
+                ? textAlign
                 : cs.display.includes('flex') && cs.justifyContent === 'center'
                   ? 'center'
                   : 'left';
@@ -1390,6 +1175,7 @@ export async function extractSlidesFromHtml(
 
         // Recurse into child elements
         for (const child of Array.from(node.children)) {
+          if (inDivTable.has(child)) continue;
           walk(child, effectiveZ, insideTable, insideList || tag === 'ul' || tag === 'ol');
         }
       };

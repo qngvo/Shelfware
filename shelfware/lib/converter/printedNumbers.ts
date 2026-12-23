@@ -79,7 +79,10 @@ export function figuresOnElement(element: SlideElement): string[] {
     case "text":
       return element.runs.flatMap((run) => figuresIn(run.text));
     case "table":
-      return element.rows.flat().flatMap((cell) => figuresIn(cell.text));
+      // A footnote mark is not a figure, and piece by piece "FY25" with mark 1 never reads as 251
+      return element.rows.flat().flatMap((cell) =>
+        cell.runs.flatMap((run) => (run.script && /^[\d\s+\-(),]*$/.test(run.text) ? [] : figuresIn(run.text))),
+      );
     case "chart":
       return [
         ...element.categories.flatMap(figuresIn),

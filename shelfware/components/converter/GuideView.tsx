@@ -16,7 +16,7 @@ const MAPPING_ROWS = [
     notes: 'Maintains paragraph spacing and list hierarchy with native PowerPoint bullet formatting.',
   },
   {
-    html: '<table>, <thead>, <tr>, <th>, <td>',
+    html: '<table>, and tables built from <div> rows',
     pptx: 'Native OOXML PowerPoint table',
     notes: 'Retains cell fills, borders, colspan/rowspan merges, alignments, and proportional column widths.',
   },

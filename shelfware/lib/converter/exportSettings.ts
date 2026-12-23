@@ -1,7 +1,6 @@
 import { clamp, round2 } from './convertUtils.ts';
 import type {
   ExportSettings,
-  FontMappingSettings,
   MasterFooterSettings,
   SlideTransitionSettings,
   SlideTransitionSpeed,
@@ -31,20 +30,6 @@ export const TRANSITION_SPEED_OPTIONS: Array<{
   { id: 'slow', label: 'Slow' },
 ];
 
-export const FONT_ROLE_CHOICES: Record<keyof FontMappingSettings, string[]> = {
-  sans: ['Calibri', 'Aptos', 'Arial', 'Segoe UI', 'Helvetica', 'Verdana', 'Tahoma', 'Trebuchet MS'],
-  display: ['Arial', 'Aptos Display', 'Calibri', 'Segoe UI', 'Trebuchet MS', 'Verdana', 'Helvetica'],
-  serif: ['Georgia', 'Times New Roman', 'Garamond', 'Cambria', 'Palatino Linotype'],
-  mono: ['Consolas', 'Courier New', 'Lucida Console'],
-};
-
-export const DEFAULT_FONT_MAPPING: FontMappingSettings = {
-  sans: 'Calibri',
-  display: 'Arial',
-  serif: 'Georgia',
-  mono: 'Consolas',
-};
-
 export const DEFAULT_TRANSITION_SETTINGS: SlideTransitionSettings = {
   type: 'none',
   speed: 'med',
@@ -66,7 +51,7 @@ export const DEFAULT_MASTER_FOOTER: MasterFooterSettings = {
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   transition: { ...DEFAULT_TRANSITION_SETTINGS },
-  fontMapping: { ...DEFAULT_FONT_MAPPING },
+  deckFont: null,
   footer: { ...DEFAULT_MASTER_FOOTER },
 };
 
@@ -91,17 +76,28 @@ export function normalizeHexColor(raw: string | undefined, fallback: string): st
   return fallback.replace(/^#/, '').toUpperCase();
 }
 
+/** The fonts that settings saved until 2026-12-22 started with, one for each kind of text. */
+const OLD_FONTS = { sans: 'Calibri', display: 'Arial', serif: 'Georgia', mono: 'Consolas' };
+
+/** Old settings and brand kits: the body font becomes the deck font, if the user had changed any font. */
+function readDeckFont(raw: { deckFont?: unknown; fontMapping?: unknown }): string | null {
+  const named = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  if ('deckFont' in raw || !raw.fontMapping) return named(raw.deckFont);
+  const old = raw.fontMapping as Partial<Record<keyof typeof OLD_FONTS, unknown>>;
+  const isChanged = Object.entries(OLD_FONTS).some(([kind, font]) => (named(old[kind as keyof typeof OLD_FONTS]) ?? font) !== font);
+  return isChanged ? (named(old.sans) ?? OLD_FONTS.sans) : null;
+}
+
 export function sanitizeExportSettings(raw: unknown): ExportSettings {
   if (!raw || typeof raw !== 'object') {
     return {
       transition: { ...DEFAULT_TRANSITION_SETTINGS },
-      fontMapping: { ...DEFAULT_FONT_MAPPING },
+      deckFont: null,
       footer: { ...DEFAULT_MASTER_FOOTER },
     };
   }
   const obj = raw as Partial<ExportSettings>;
   const tr = obj.transition || ({} as Partial<SlideTransitionSettings>);
-  const fm = obj.fontMapping || ({} as Partial<FontMappingSettings>);
   const ft = obj.footer || ({} as Partial<MasterFooterSettings>);
 
   const transitionType: SlideTransitionType =
@@ -112,13 +108,6 @@ export function sanitizeExportSettings(raw: unknown): ExportSettings {
     typeof tr.advanceAfterSec === 'number' && Number.isFinite(tr.advanceAfterSec)
       ? round2(clamp(tr.advanceAfterSec, 0, 120))
       : 0;
-
-  const fontMapping: FontMappingSettings = {
-    sans: typeof fm.sans === 'string' && fm.sans.trim() ? fm.sans.trim() : DEFAULT_FONT_MAPPING.sans,
-    display: typeof fm.display === 'string' && fm.display.trim() ? fm.display.trim() : DEFAULT_FONT_MAPPING.display,
-    serif: typeof fm.serif === 'string' && fm.serif.trim() ? fm.serif.trim() : DEFAULT_FONT_MAPPING.serif,
-    mono: typeof fm.mono === 'string' && fm.mono.trim() ? fm.mono.trim() : DEFAULT_FONT_MAPPING.mono,
-  };
 
   const footer: MasterFooterSettings = {
     enabled: Boolean(ft.enabled),
@@ -141,28 +130,9 @@ export function sanitizeExportSettings(raw: unknown): ExportSettings {
 
   return {
     transition: { type: transitionType, speed, advanceAfterSec },
-    fontMapping,
+    deckFont: readDeckFont(raw),
     footer,
   };
-}
-
-/** The font that import uses for each role. The font choices in the export window replace these four. */
-const ROLE_OF_FONT = new Map<string, keyof FontMappingSettings>([
-  ['calibri', 'sans'],
-  ['arial', 'display'],
-  ['georgia', 'serif'],
-  ['consolas', 'mono'],
-]);
-
-/** The font written to PowerPoint. Any other font was picked for that text, so it stays as it is. */
-export function resolveMappedFont(
-  fontFace: string | undefined,
-  fontMapping: FontMappingSettings
-): string {
-  const font = fontFace?.trim();
-  if (!font) return fontMapping.sans;
-  const role = ROLE_OF_FONT.get(font.toLowerCase());
-  return role ? fontMapping[role] : font;
 }
 
 /**

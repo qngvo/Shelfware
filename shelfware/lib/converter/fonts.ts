@@ -37,7 +37,7 @@ export const FONT_CHOICES = FONT_GROUPS.flatMap((group) => group.fonts);
 /** The CSS fonts that show a PowerPoint font on screen. */
 export function previewFontStack(pptxFont: string): string {
   const f = pptxFont.toLowerCase();
-  if (f === 'calibri') return '"Inter", "Segoe UI", Arial, sans-serif';
+  if (f === 'calibri') return 'Calibri, Carlito, "Segoe UI", Arial, sans-serif'; // Carlito has the same letter widths as Calibri
   if (f === 'arial') return 'Arial, "Inter", "Plus Jakarta Sans", sans-serif';
   if (f === 'consolas') return '"JetBrains Mono", ui-monospace, monospace';
   if (f === 'georgia') return 'Georgia, "Times New Roman", serif';

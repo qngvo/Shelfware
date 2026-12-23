@@ -105,3 +105,39 @@ test('repository manages brand kits and sanitizes settings', async () => {
   await repo.deleteBrandKit('kit-1');
   assert.equal((await repo.listBrandKits()).length, 0);
 });
+
+test('a deck saved with old tables opens with the same text, look and lines', async () => {
+  const store = createMemoryStore();
+  const old = { color: '111111', fontSizePt: 10, fontFace: 'Calibri', align: 'left', valign: 'middle', lineHeight: 1.5 };
+  const table = {
+    id: 't', kind: 'table', x: 1, y: 1, w: 4, h: 1, zIndex: 1, colWidthsIn: [2, 2], rowHeightsIn: [0.5], borderColor: 'CBD5E1', borderWidthPt: 0.75,
+    rows: [[{ ...old, text: 'Net debt\nFY25', bold: true, borderColor: 'FF0000', borderWidthPt: 2 }, { ...old, text: '' }]],
+  };
+  const { convertDivTables: _, ...oldOptions } = DEFAULT_OPTIONS;
+  void _;
+  const work = { slides: [{ ...editedSlide, elements: [table] }], warnings: [], detectedSlideSize: null };
+  await store.update('decks', () => [{ ...deckA, options: oldOptions, work }]);
+  await store.update('draft', () => ({ html: deckA.html, options: oldOptions, work }));
+
+  const repo = createRepository(store);
+  const [deck] = await repo.listDecks();
+  for (const opened of [deck, await repo.loadDraft()]) {
+    assert.equal(opened?.options.convertDivTables, true);
+    const element = opened?.work?.slides[0].elements[0];
+    assert.ok(element?.kind === 'table');
+    const [first, empty] = element.rows[0];
+    assert.deepEqual(first.runs.map((run) => [run.text, run.bold, Boolean(run.breakLine)]), [['Net debt', true, true], ['FY25', true, false]]);
+    assert.deepEqual(first.borders, {
+      top: { color: 'FF0000', alpha: 1, widthPt: 2, dash: 'solid' },
+      bottom: { color: 'FF0000', alpha: 1, widthPt: 2, dash: 'solid' },
+    });
+    assert.equal(first.lineSpacingPt, 15);
+    assert.deepEqual(empty.runs, []);
+    assert.equal(empty.borders.top?.color, 'CBD5E1');
+    assert.deepEqual(empty.paddingPt, { top: 5, right: 7, bottom: 5, left: 7 });
+  }
+
+  // Saving and opening again changes nothing more
+  await repo.saveDeck(deck);
+  assert.deepEqual((await repo.listDecks())[0].work, deck.work);
+});

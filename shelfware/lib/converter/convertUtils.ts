@@ -55,8 +55,10 @@ const NAMED_COLORS: Record<string, string> = {
 
 const PPTX_FONT_MAP: Array<[RegExp, string]> = [
   [/jetbrains\s*mono|fira\s*code|ibm\s*plex\s*mono|courier|consolas|monospace/i, 'Consolas'],
-  [/playfair|georgia|merriweather|lora|garamond|times|source\s*serif|serif/i, 'Georgia'],
-  [/plus\s*jakarta|dm\s*sans|manrope|inter|helvetica|arial|segoe|system-ui|sans-serif/i, 'Calibri'],
+  [/^times/i, 'Times New Roman'],
+  [/^arial/i, 'Arial'],
+  [/playfair|georgia|merriweather|lora|garamond|source\s*serif|(?<!sans-)serif/i, 'Georgia'],
+  [/plus\s*jakarta|dm\s*sans|manrope|inter|helvetica|segoe|system-ui|sans-serif/i, 'Calibri'],
   [/outfit|poppins|montserrat|urbanist|bricolage/i, 'Arial'],
   [/calibri/i, 'Calibri'],
   [/verdana/i, 'Verdana'],

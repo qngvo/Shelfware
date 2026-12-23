@@ -40,6 +40,9 @@ test('mapFontFamily maps web stacks to PPTX-friendly fonts', () => {
   assert.equal(mapFontFamily('"Plus Jakarta Sans", sans-serif'), 'Calibri');
   assert.equal(mapFontFamily('"JetBrains Mono", monospace'), 'Consolas');
   assert.equal(mapFontFamily('Georgia, serif'), 'Georgia');
+  assert.equal(mapFontFamily('Roboto, sans-serif'), 'Calibri');
+  assert.equal(mapFontFamily('Arial, sans-serif'), 'Arial');
+  assert.equal(mapFontFamily('"Times New Roman", serif'), 'Times New Roman');
 });
 
 test('resolveShapeGeometry detects rect, roundRect, and oval', () => {

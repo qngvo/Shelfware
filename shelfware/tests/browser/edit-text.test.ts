@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { after, before, beforeEach } from "node:test";
 import JSZip from "jszip";
 import type { Page } from "playwright-core";
-import type { SlideData, SlideElement, TableElement, TextElement } from "../../lib/converter/types.ts";
+import type { SlideData, SlideElement, TableCellData, TableElement, TextElement, TextRun } from "../../lib/converter/types.ts";
 import { openLab } from "./open-browser.ts";
 
 /** Editing text on the slide with a real mouse and keyboard, as a user does. */
@@ -11,12 +11,16 @@ const text = (id: string, y: number, change: Partial<TextElement>): TextElement 
   id, kind: "text", x: 1, y, w: 6, h: 0.5, zIndex: 1, runs: [],
   align: "left", valign: "top", fontFace: "Arial", fontSizePt: 18, color: "111111", ...change,
 });
-const cell = (value: string) => ({
-  text: value, color: "111111", fontSizePt: 12, fontFace: "Arial", align: "left" as const, valign: "middle" as const,
+const cell = (value: string, runs: TextRun[] = value ? [{ text: value }] : []): TableCellData => ({
+  text: value, runs, color: "111111", fontSizePt: 12, fontFace: "Arial", align: "left", valign: "middle", isHeader: false,
+  borders: { bottom: { color: "CCCCCC", alpha: 1, widthPt: 1, dash: "solid" } }, paddingPt: { top: 4, right: 4, bottom: 4, left: 4 },
 });
+/** What the reader adds where the HTML has no cell: its color is the color of the slide. */
+const filler: TableCellData = { ...cell(""), color: "FFFFFF", isHeader: undefined };
+const net = cell("Net debt¹\n(audited)", [{ text: "Net " , bold: true }, { text: "debt" }, { text: "1", script: "super", breakLine: true }, { text: "(audited)", color: "64748B" }]);
 const table: TableElement = {
-  id: "table", kind: "table", x: 1, y: 5, w: 6, h: 1, zIndex: 1, colWidthsIn: [3, 3], rowHeightsIn: [0.5, 0.5],
-  borderColor: "CCCCCC", borderWidthPt: 1, rows: [[cell("Metric"), cell("FY25")], [cell("Revenue"), cell("$18.4M")]],
+  id: "table", kind: "table", x: 1, y: 5, w: 6, h: 1, zIndex: 1, colWidthsIn: [3, 3], rowHeightsIn: [0.4, 0.4, 0.5],
+  rows: [[cell("Metric"), cell("FY25")], [cell("Revenue"), cell("$18.4M")], [net, filler]],
 };
 const slide: SlideData = {
   id: "s1", index: 0, title: "Test", background: { color: "FFFFFF" },
@@ -123,7 +127,26 @@ test("a table cell is edited on its own", async () => {
   await page.keyboard.type("$19.1M");
   await page.keyboard.press("Escape");
   const { rows } = await find("table", "table");
-  assert.deepEqual(rows.map((row) => row.map((c) => c.text)), [["Metric", "FY25"], ["Revenue", "$19.1M"]]);
+  assert.deepEqual(rows.map((row) => row.map((c) => c.text)), [["Metric", "FY25"], ["Revenue", "$19.1M"], ["Net debt¹\n(audited)", ""]]);
+  assert.deepEqual(rows[1][1].runs, [{ text: "$19.1M" }], "the styled text, which is what gets exported");
+});
+
+test("typing in a table cell keeps bold words, the footnote mark, lines and colors", async () => {
+  await page.getByText("(audited)").dblclick();
+  await page.keyboard.type("unaudited");
+  const { rows } = await find("table", "table");
+  assert.equal(rows[2][0].text, "Net debt¹\nunaudited");
+  assert.deepEqual(rows[2][0].runs, [
+    { text: "Net ", bold: true }, { text: "debt" }, { text: "1", script: "super" }, { text: "", breakLine: true }, { text: "unaudited", color: "64748B" },
+  ]);
+});
+
+test("text typed where the HTML had no cell can be seen", async () => {
+  await page.locator("td").last().dblclick();
+  await page.keyboard.type("4.0");
+  const { rows } = await find("table", "table");
+  const [run] = rows[2][1].runs;
+  assert.deepEqual([rows[2][1].text, run.text, run.color ?? "111111"], ["4.0", "4.0", "111111"]);
 });
 
 test("the keyboard alone can edit: Enter selects, Enter again edits", async () => {

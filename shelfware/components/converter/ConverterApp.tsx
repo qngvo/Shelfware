@@ -146,10 +146,10 @@ interface Conversion {
 
 /** Options that do not change the slides, such as speaker notes, are left out on purpose. */
 function conversionOf(html: string, options: ConversionOptions): Conversion {
-  const { aspectRatio, splitMode, preserveSvgs, diagramMode, unparsedChartFallback, skipHidden, scaleText } = options;
+  const { aspectRatio, splitMode, preserveSvgs, convertDivTables, diagramMode, unparsedChartFallback, skipHidden, scaleText } = options;
   return {
     html,
-    options: [aspectRatio, splitMode, preserveSvgs, diagramMode, unparsedChartFallback, skipHidden, scaleText].join('|'),
+    options: [aspectRatio, splitMode, preserveSvgs, convertDivTables, diagramMode, unparsedChartFallback, skipHidden, scaleText].join('|'),
   };
 }
 
@@ -1413,6 +1413,28 @@ function Converter({ initial }: { initial: StoredDraft }) {
                             </div>
                           </div>
                         )}
+
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={options.convertDivTables}
+                            onChange={(e) =>
+                              setOptions((prev) => ({
+                                ...prev,
+                                convertDivTables: e.target.checked,
+                              }))
+                            }
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-blue-700"
+                          />
+                          <span className="text-xs text-slate-700">
+                            <span className="block font-semibold text-slate-900">
+                              Convert layout tables
+                            </span>
+                            <span className="text-slate-500 leading-snug">
+                              Turns tables built from <code className="font-mono text-[10px]">&lt;div&gt;</code> blocks into real tables. Turn off if a layout is taken for a table.
+                            </span>
+                          </span>
+                        </label>
 
                         <label className="flex items-start gap-2.5 cursor-pointer">
                           <input

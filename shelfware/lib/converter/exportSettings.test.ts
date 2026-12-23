@@ -1,5 +1,4 @@
 import test from 'node:test';
-import { FONT_CHOICES } from './fonts.ts';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_EXPORT_SETTINGS,
@@ -9,27 +8,18 @@ import {
   normalizeHexColor,
   parseSlideRange,
   resolveExportSlideIndices,
-  DEFAULT_FONT_MAPPING,
-  resolveMappedFont,
   sanitizeExportSettings,
 } from './exportSettings.ts';
 
-test('resolveMappedFont remaps sans, display, serif, and mono roles cleanly', () => {
-  const mapping = {
-    sans: 'Segoe UI',
-    display: 'Aptos Display',
-    serif: 'Garamond',
-    mono: 'Courier New',
-  };
-  assert.equal(resolveMappedFont('Calibri', mapping), 'Segoe UI');
-  assert.equal(resolveMappedFont('Arial', mapping), 'Aptos Display');
-  assert.equal(resolveMappedFont('Georgia', mapping), 'Garamond');
-  assert.equal(resolveMappedFont('Consolas', mapping), 'Courier New');
-  assert.equal(resolveMappedFont('CustomBrandFont', mapping), 'CustomBrandFont');
-});
-
-test('a font picked in the editor is the font in the PowerPoint file', () => {
-  for (const font of FONT_CHOICES) assert.equal(resolveMappedFont(font, DEFAULT_FONT_MAPPING), font);
+test('settings saved with four fonts open with one deck font', () => {
+  const four = { sans: 'Calibri', display: 'Arial', serif: 'Georgia', mono: 'Consolas' };
+  const deckFontOf = (fontMapping: unknown) => sanitizeExportSettings({ fontMapping }).deckFont;
+  assert.equal(deckFontOf(four), null, 'never changed: keep original fonts');
+  assert.equal(deckFontOf({ ...four, sans: 'Segoe UI', display: 'Verdana' }), 'Segoe UI', 'the body font');
+  assert.equal(deckFontOf({ ...four, serif: 'Garamond' }), 'Calibri', 'the body font, also if another one was changed');
+  assert.equal(deckFontOf(undefined), null);
+  assert.equal(sanitizeExportSettings({ deckFont: 'Open Sans', fontMapping: four }).deckFont, 'Open Sans');
+  assert.equal(sanitizeExportSettings({ deckFont: null, fontMapping: { ...four, sans: 'Verdana' } }).deckFont, null);
 });
 
 test('buildTransitionXml emits spec-compliant OOXML for effects and auto-advance', () => {
