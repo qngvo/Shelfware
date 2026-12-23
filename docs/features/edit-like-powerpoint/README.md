@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Waiting for merge (step 1 of 7) · **Updated:** 2026-12-23 · **Branch:** `feature/powerpoint-editing-parity`
+**Status:** Building (step 1 of 7 is merged) · **Updated:** 2026-12-23 · **Branch:** step 1 merged
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits. Today the editor handles one object at a time.
@@ -31,7 +31,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - Cards arrive from the HTML as groups (spec, section 9, C)? After step 4. — user.
 
 ## Next step
-The user says yes or no to the merge of step 1. Then step 2: several objects at once (spec, section 8).
+Step 2: several objects at once (spec, section 8). Start with its plan.
 
 ## Where it lives
 - Spec: `INTERACTION_SPEC.md` · Plan of step 1: `2026-12-23-step-1-plan.md`
