@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { itemsInside, minScaleOf, moveTogether, nudgeBy, resizeBox, scaleTogether, staysOnSlide } from './transform.ts';
+import { itemsTouched, minScaleOf, moveTogether, nudgeBy, resizeBox, scaleTogether, staysOnSlide } from './transform.ts';
 
 const slide = { w: 13.333, h: 7.5 };
 const at = (id: string, x: number, y: number, w: number, h: number) => ({ id, x, y, w, h });
@@ -92,8 +92,18 @@ test('staysOnSlide wants a strip on the slide in both directions', () => {
   assert.equal(staysOnSlide({ x: 1, y: 7.4, w: 2, h: 0.1 }, slide), true);
 });
 
-test('a selection box takes only what is fully inside it', () => {
-  const items = [at('in', 1, 1, 1, 1), at('half', 2.5, 1, 1, 1), at('line', 1, 2.5, 2, 0), at('out', 6, 6, 1, 1)];
-  assert.deepEqual(itemsInside({ x: 0.9, y: 0.9, w: 2.2, h: 2 }, items), ['in', 'line']);
-  assert.deepEqual(itemsInside({ x: 1, y: 1, w: 1, h: 1 }, items), ['in']);
+test('a selection box takes everything it touches', () => {
+  const items = [at('in', 1, 1, 1, 1), at('half', 2.5, 1, 1, 1), at('around', 0, 0, 8, 5), at('line', 1, 2.5, 2, 0), at('out', 6, 6, 1, 1)];
+  assert.deepEqual(itemsTouched({ x: 0.9, y: 0.9, w: 2.2, h: 2 }, items), ['in', 'half', 'around', 'line']);
+  // Side by side is not touched
+  assert.deepEqual(itemsTouched({ x: 7, y: 6, w: 1, h: 1 }, items), []);
+});
+
+test('a slanted line is touched where it is drawn, not in the empty corners of its box', () => {
+  const down = { ...at('down', 1, 1, 4, 2), slant: 'down' as const };
+  const up = { ...at('up', 1, 1, 4, 2), slant: 'up' as const };
+  const bottomLeft = { x: 1, y: 2.5, w: 1, h: 0.6 };
+  const middle = { x: 2.8, y: 1.8, w: 0.4, h: 0.4 };
+  assert.deepEqual(itemsTouched(bottomLeft, [down, up]), ['up']);
+  assert.deepEqual(itemsTouched(middle, [down, up]), ['down', 'up']);
 });

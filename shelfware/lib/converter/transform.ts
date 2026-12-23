@@ -119,9 +119,22 @@ export function staysOnSlide(box: ElementBounds, slide: SlideSize): boolean {
   return hasStrip(box.x, box.w, slide.w) && hasStrip(box.y, box.h, slide.h);
 }
 
-/** The objects that are fully inside a box, as in PowerPoint. */
-export function itemsInside(box: ElementBounds, items: ElementBoundsEntry[]): string[] {
-  return items
-    .filter((item) => item.x >= box.x && item.y >= box.y && item.x + item.w <= box.x + box.w && item.y + item.h <= box.y + box.h)
-    .map((item) => item.id);
+/** An object as the user sees it. */
+export interface VisibleBox extends ElementBoundsEntry {
+  /** A diagonal line fills only a small part of its box. `down`: from the top left to the bottom right. */
+  slant?: 'down' | 'up';
+}
+
+/** The objects that a box touches. One corner is enough. */
+export function itemsTouched(box: ElementBounds, items: VisibleBox[]): string[] {
+  const [right, bottom] = [box.x + box.w, box.y + box.h];
+  const isTouched = ({ x, y, w, h, slant }: VisibleBox) => {
+    if (x >= right || x + w <= box.x || y >= bottom || y + h <= box.y) return false;
+    if (!slant) return true;
+    // Where the line is at the left and the right side of the box
+    const heightAt = (at: number) => (slant === 'down' ? y + ((at - x) / w) * h : y + h - ((at - x) / w) * h);
+    const [from, to] = [heightAt(Math.max(x, box.x)), heightAt(Math.min(x + w, right))];
+    return Math.min(from, to) < bottom && Math.max(from, to) > box.y;
+  };
+  return items.filter(isTouched).map((item) => item.id);
 }

@@ -10,7 +10,7 @@ import {
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
-import { itemsInside, minScaleOf, moveTogether, resizeBox, scaleTogether, staysOnSlide } from '@/lib/converter/transform';
+import { itemsTouched, minScaleOf, moveTogether, resizeBox, scaleTogether, staysOnSlide, type VisibleBox } from '@/lib/converter/transform';
 import type { AspectPreset, SlideData, SlideElement } from '@/lib/converter/types';
 import { visibleText } from './measureText';
 import { trackPointer, type PointerEnd, type PointerNow } from './trackPointer';
@@ -40,7 +40,7 @@ const boxOf = ({ id, x, y, w, h }: SlideElement): ElementBoundsEntry => ({ id, x
 /** The one place that turns the mouse, a pen or a finger into selecting, moving and resizing objects. */
 export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, onSelect, onCommit }: SlidePointerOptions) {
   const [live, setLive] = useState<LiveChange | null>(null);
-  /** The box that the user draws to select objects, in pixels of the screen, and what is in it. */
+  /** The box that the user draws to select objects, in pixels of the screen, and what it touches. */
   const [selecting, setSelecting] = useState<{ left: number; top: number; width: number; height: number; ids: string[] } | null>(null);
   /** The objects that got another size last, and the Undo step in which that happened. */
   const [resized, setResized] = useState<{ ids: string[]; step: string } | null>(null);
@@ -68,9 +68,10 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
   };
 
   /** The objects as the user sees them. A text without a box around it is only its letters. */
-  const visibleBoxes = (): ElementBoundsEntry[] => {
+  const visibleBoxes = (): VisibleBox[] => {
     const { left, top, perX, perY } = measureSlide();
     return visibleElements().map((el) => {
+      if (el.kind === 'line' && el.orientation === 'diagonal') return { ...boxOf(el), slant: el.flipV ? 'up' : 'down' };
       if (el.kind !== 'text' || el.fill || el.border) return boxOf(el);
       const drawn = slideRef.current?.querySelector(`[data-text="${CSS.escape(el.id)}"]`);
       const letters = drawn && visibleText(drawn);
@@ -187,7 +188,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     });
   };
 
-  /** Draws a box to select what is in it. A click only clears the selection. */
+  /** Draws a box to select what it touches. A click only clears the selection. */
   const startSelecting = (e: PointerEvent) => {
     if (!isOn || e.button !== 0) return;
     e.stopPropagation();
@@ -196,7 +197,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     if (isScrollbar) return;
     const before = e.shiftKey || e.ctrlKey || e.metaKey ? selectedIds : [];
     let ids: string[] = before;
-    let boxes: ElementBoundsEntry[] | null = null;
+    let boxes: VisibleBox[] | null = null;
     const { left, top, perX, perY } = measureSlide();
     follow(
       e,
@@ -208,8 +209,8 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
           width: Math.abs(now.dx),
           height: Math.abs(now.dy),
         };
-        const inside = itemsInside({ x: (box.left - left) * perX, y: (box.top - top) * perY, w: box.width * perX, h: box.height * perY }, boxes);
-        ids = [...new Set([...before, ...inside])];
+        const touched = itemsTouched({ x: (box.left - left) * perX, y: (box.top - top) * perY, w: box.width * perX, h: box.height * perY }, boxes);
+        ids = [...new Set([...before, ...touched])];
         setSelecting({ ...box, ids });
       },
       (how) => {

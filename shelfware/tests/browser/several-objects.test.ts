@@ -112,14 +112,25 @@ test("a box around a card selects the card and all that is in it, but nothing hi
   assert.deepEqual(await selected(), [...CARD].sort());
 });
 
-test("a box that covers an object only in part does not take it", async () => {
-  await drag([1.8, 1.8], [4.5, 3.7]);
-  assert.deepEqual(await selected(), ["18.4M", "ARR", "Growth"]);
+test("a box takes every object it touches, also only in part", async () => {
+  await drag([1.8, 1.8], [2.4, 2.4]);
+  assert.deepEqual(await selected(), ["ARR", "Card"]);
+  await drag([7.5, 2.5], [8.2, 3.4]);
+  assert.deepEqual(await selected(), ["Logo"]);
 });
 
 test("a text counts by its letters, not by its invisible box", async () => {
-  await drag([0.8, 0.4], [3, 1.2]);
+  await drag([0.8, 0.4], [1.2, 1.2]);
   assert.deepEqual(await selected(), ["Title"]);
+  await drag([7, 0.4], [9, 1.2]);
+  assert.deepEqual(await selected(), []);
+});
+
+test("a diagonal line is taken only where it is drawn", async () => {
+  await drag([5.8, 6.2], [6.3, 6.6]);
+  assert.deepEqual(await selected(), []);
+  await drag([6.6, 6.3], [7.2, 5.5]);
+  assert.deepEqual(await selected(), ["Slope"]);
 });
 
 test("a box can start above the slide, and go to the left and up", async () => {

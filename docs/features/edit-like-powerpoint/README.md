@@ -24,12 +24,14 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — Objects can hang over the edge of the slide, but a strip of 0.25" of each always stays on it: what is outside cannot be seen, so nothing may get lost there. Engineering.
 - 2026-12-23 — A finger drags only an object that is selected. Else it scrolls the page. Engineering.
 - 2026-12-23 — While the "Original" view is open, no key changes the slide behind it. Before, Delete there removed a selected object that nobody could see. Engineering.
+- 2026-12-23 — A selection box takes every object it touches, also only in part. User. This reverses "only what is fully inside" above, and is different from PowerPoint on purpose. A text still counts by its letters, and a diagonal line only where it is drawn.
 
 ## Progress
 - 2026-12-23 — Gap analysis written — proof: each interaction tried in the running app with real mouse and keyboard events (Chrome), for every object type. 24 gaps are P0; 6 of them are faults in tools that exist.
 - 2026-12-23 — Step 1 built: gaps B1, B2, B4, B6, U1, U2 closed — proof: 30 tests of the full app (`tests/browser/app.test.ts`), 26 of them seen failing on the old behavior first, 4 guard what already worked; 11 tests for the rules; `npm run check` in parts, all 242 pass; the six gaps tried again in the running app.
 - 2026-12-23 — Step 2 built: gaps B3, B5, S1, S2, T1, T2 closed. With it: straight moves with Shift, Ctrl keeps the middle, Esc cancels a drag, thin lines are easy to hit, a click beside the slide clears the selection — proof: 27 tests of the full app (`tests/browser/several-objects.test.ts`), 26 of them seen failing on the old app, 1 guards what already worked; 13 tests for the rules; `npm run check` in parts, all 283 pass; tried in the running app with mouse and finger; a full slide of 21 objects moves without a delay.
 - 2026-12-23 — A moved card, a resized chart panel, objects over the left and right edge, and a table over the left edge look the same in desktop PowerPoint. Found on the way: the export library wrote a broken place for a table over the left or top edge. Fixed, with a test for every object type.
+- 2026-12-23 — The selection box takes what it touches — proof: 3 tests of the full app and 2 for the rule, seen failing first; all 285 checks pass; tried on the KPI slide in the running app.
 - Unproven: Safari, Firefox, Mac, real client decks.
 
 ## Known and open
