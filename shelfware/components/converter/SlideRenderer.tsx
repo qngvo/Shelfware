@@ -6,6 +6,7 @@ import {
   boundsEqual,
   computeSelectionBounds,
   computeSnapGuides,
+  fitTableToBox,
   type ElementBounds,
   type ElementBoundsEntry,
   type ResizeHandle,
@@ -650,6 +651,7 @@ export function SlideRenderer({
           }
 
           if (el.kind === 'table') {
+            const { colWidthsIn, rowHeightsIn } = fitTableToBox({ ...el, w: eff.w, h: eff.h });
             return (
               <div
                 key={el.id}
@@ -673,13 +675,13 @@ export function SlideRenderer({
                   }}
                 >
                   <colgroup>
-                    {el.colWidthsIn.map((cw, idx) => (
-                      <col key={idx} style={{ width: `${(cw / Math.max(0.1, el.w)) * 100}%` }} />
+                    {colWidthsIn.map((cw, idx) => (
+                      <col key={idx} style={{ width: `${(cw / Math.max(0.1, eff.w)) * 100}%` }} />
                     ))}
                   </colgroup>
                   <tbody>
                     {el.rows.map((row, rIdx) => (
-                      <tr key={rIdx} style={{ height: `${ptToPx((el.rowHeightsIn[rIdx] ?? 0) * 72)}px` }}>
+                      <tr key={rIdx} style={{ height: `${ptToPx((rowHeightsIn[rIdx] ?? 0) * 72)}px` }}>
                         {row.map((cell, cIdx) => (
                           <td
                             key={cIdx}

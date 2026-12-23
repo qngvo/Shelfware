@@ -11,6 +11,7 @@ import {
   computeSnapGuides,
   createHistory,
   distributeElements,
+  fitTableToBox,
   pushHistory,
   redoHistory,
   SIDEBAR_WIDTH_BOUNDS,
@@ -259,4 +260,11 @@ test('clampSidebarWidth bounds drag-resized column widths to safe ranges', () =>
   assert.equal(clampSidebarWidth(900, min, max), max);
   assert.equal(clampSidebarWidth(280.6, min, max), 281);
   assert.equal(clampSidebarWidth(NaN, min, max), min);
+});
+
+test('fitTableToBox shares a new size over the columns and rows, in proportion', () => {
+  const table = { w: 6, h: 1, colWidthsIn: [8, 2, 2], rowHeightsIn: [0.5, 1.5] };
+  assert.deepEqual(fitTableToBox(table), { colWidthsIn: [4, 1, 1], rowHeightsIn: [0.25, 0.75] });
+  assert.deepEqual(fitTableToBox({ ...table, w: 12, h: 2 }), { colWidthsIn: [8, 2, 2], rowHeightsIn: [0.5, 1.5] }, 'not resized');
+  assert.deepEqual(fitTableToBox({ w: 6, h: 1, colWidthsIn: [], rowHeightsIn: [0] }), { colWidthsIn: [], rowHeightsIn: [0] });
 });

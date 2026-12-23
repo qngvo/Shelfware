@@ -19,7 +19,7 @@ const cell = (value: string, runs: TextRun[] = value ? [{ text: value }] : []): 
 const filler: TableCellData = { ...cell(""), color: "FFFFFF", isHeader: undefined };
 const net = cell("Net debt¹\n(audited)", [{ text: "Net " , bold: true }, { text: "debt" }, { text: "1", script: "super", breakLine: true }, { text: "(audited)", color: "64748B" }]);
 const table: TableElement = {
-  id: "table", kind: "table", x: 1, y: 5, w: 6, h: 1, zIndex: 1, colWidthsIn: [3, 3], rowHeightsIn: [0.4, 0.4, 0.5],
+  id: "table", kind: "table", x: 1, y: 4.5, w: 6, h: 1.3, zIndex: 1, colWidthsIn: [4.5, 1.5], rowHeightsIn: [0.4, 0.4, 0.5],
   rows: [[cell("Metric"), cell("FY25")], [cell("Revenue"), cell("$18.4M")], [net, filler]],
 };
 const slide: SlideData = {
@@ -46,6 +46,13 @@ async function find<K extends SlideElement["kind"]>(id: string, kind: K) {
   const found = (await elements()).find((el) => el.id === id);
   assert.ok(found?.kind === kind);
   return found as Extract<SlideElement, { kind: K }>;
+}
+async function exportedSlide(): Promise<string> {
+  const base64 = await page.evaluate(
+    (s) => window.shelfware.exportDeck([{ ...s, elements: window.openedSlide.elements() }], "16:9"),
+    slide,
+  );
+  return (await (await JSZip.loadAsync(base64, { base64: true })).file("ppt/slides/slide1.xml")?.async("string")) ?? "";
 }
 const runsOf = async (id: string) =>
   (await find(id, "text")).runs.map((r) => (r.breakLine ? "⏎" : r.bold ? `*${r.text}*` : r.text));
@@ -88,11 +95,7 @@ test("Enter starts a new line, empty lines too, and PowerPoint gets the same lin
   await page.keyboard.type("Second");
   assert.deepEqual((await runsOf("mixed")).slice(2), [" in 2026", "⏎", "⏎", "Second"]);
 
-  const base64 = await page.evaluate(
-    (s) => window.shelfware.exportDeck([{ ...s, elements: window.openedSlide.elements() }], "16:9"),
-    slide,
-  );
-  const xml = (await (await JSZip.loadAsync(base64, { base64: true })).file("ppt/slides/slide1.xml")?.async("string")) ?? "";
+  const xml = await exportedSlide();
   const box = xml.match(/<p:sp>[\s\S]*?<\/p:sp>/g)?.find((sp) => sp.includes("Revenue grew")) ?? "";
   const lines = (box.match(/<a:p>[\s\S]*?<\/a:p>/g) ?? []).map((p) => [...p.matchAll(/<a:t>([^<]*)/g)].map((m) => m[1]).join(""));
   assert.deepEqual(lines, ["Revenue grew 24% in 2026", "", "Second"]);
@@ -139,6 +142,28 @@ test("typing in a table cell keeps bold words, the footnote mark, lines and colo
   assert.deepEqual(rows[2][0].runs, [
     { text: "Net ", bold: true }, { text: "debt" }, { text: "1", script: "super" }, { text: "", breakLine: true }, { text: "unaudited", color: "64748B" },
   ]);
+});
+
+test("a table resized on the slide has that size in PowerPoint, with its columns and rows in proportion", async () => {
+  const inches = (xml: string, tag: RegExp) => [...xml.matchAll(tag)].map((m) => Math.round((Number(m[1]) / 914400) * 100) / 100);
+  await page.getByText("Metric").click();
+  const corner = await page.locator("[data-handle=se]").boundingBox();
+  assert.ok(corner);
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(corner.x - 192 + corner.width / 2, corner.y + 96 + corner.height / 2, { steps: 6 }); // 2 inches narrower, 1 inch taller
+  await page.mouse.up();
+
+  const { w, h } = await find("table", "table");
+  assert.ok(Math.abs(w - 4) < 0.05 && Math.abs(h - 2.3) < 0.05, `resized to ${w} x ${h}`);
+  const xml = await exportedSlide();
+  const [cols, rows] = [inches(xml, /<a:gridCol w="(\d+)"/g), inches(xml, /<a:tr h="(\d+)"/g)];
+  const near = (sizes: number[], expected: number[]) => sizes.length === expected.length && sizes.every((v, i) => Math.abs(v - expected[i]) < 0.03);
+  assert.ok(near(cols, [w * 0.75, w * 0.25]), `columns ${cols}`);
+  assert.ok(near(rows, [(h * 4) / 13, (h * 4) / 13, (h * 5) / 13]), `rows ${rows}`);
+
+  const onScreen = await page.locator("table").boundingBox();
+  assert.ok(onScreen && Math.abs(onScreen.width / 96 - w) < 0.03 && Math.abs(onScreen.height / 96 - h) < 0.05, "the same on the slide");
 });
 
 test("text typed where the HTML had no cell can be seen", async () => {

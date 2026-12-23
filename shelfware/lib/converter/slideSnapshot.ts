@@ -1,4 +1,5 @@
 import { ASPECT_PRESETS, rgbToCss, stripScriptsFromHtml } from './convertUtils.ts';
+import { fitTableToBox } from './editorUtils.ts';
 import { computeColumnStarts } from './tableExtractor.ts';
 import type { AspectRatioKey, BorderStyle, QaSlideResult, SlideData, TextElement } from './types.ts';
 
@@ -185,10 +186,11 @@ export async function renderSlideDataToPngBase64(
 
     if (el.kind === 'table') {
       ctx.save();
+      const { colWidthsIn, rowHeightsIn } = fitTableToBox(el);
       const colX = [x];
-      el.colWidthsIn.forEach((cw) => colX.push(colX[colX.length - 1] + inToPxX(cw)));
+      colWidthsIn.forEach((cw) => colX.push(colX[colX.length - 1] + inToPxX(cw)));
       const rowY = [y];
-      el.rowHeightsIn.forEach((rh) => rowY.push(rowY[rowY.length - 1] + inToPxY(rh)));
+      rowHeightsIn.forEach((rh) => rowY.push(rowY[rowY.length - 1] + inToPxY(rh)));
       const starts = computeColumnStarts(el.rows);
       el.rows.forEach((row, r) =>
         row.forEach((cell, c) => {

@@ -8,6 +8,7 @@ import {
   injectTransitionsIntoSlideXml,
   normalizeHexColor,
 } from './exportSettings.ts';
+import { fitTableToBox } from './editorUtils.ts';
 import type {
   AspectRatioKey,
   BorderStyle,
@@ -338,6 +339,7 @@ function addTableToSlide(
   el: TableElement,
   deckFont: string | null
 ) {
+  const { colWidthsIn, rowHeightsIn } = fitTableToBox(el);
   const tableData: PptxGenJS.TableRow[] = el.rows.map((row) =>
     row.map((cell) => ({
       // An empty cell still needs one run, or PowerPoint falls back to 18pt and makes the row tall.
@@ -398,8 +400,8 @@ function addTableToSlide(
     x: el.x,
     y: el.y,
     w: el.w,
-    colW: el.colWidthsIn,
-    rowH: el.rowHeightsIn,
+    colW: colWidthsIn,
+    rowH: rowHeightsIn,
     autoPage: false,
     border: { type: 'none' },
   });

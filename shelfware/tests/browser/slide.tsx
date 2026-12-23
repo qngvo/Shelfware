@@ -21,7 +21,11 @@ export function openSlide(slide: SlideData) {
           selected = id ? [id] : [];
           draw();
         }}
-        onCommitBounds={() => {}}
+        onCommitBounds={(id, bounds) => {
+          const elements = history.present.elements.map((el) => (el.id === id ? { ...el, ...bounds } : el));
+          history = pushHistory(history, { ...history.present, elements });
+          draw();
+        }}
         onType={(id, sessionId, updater) => {
           const update = (el: SlideElement) => (el.id === id ? updater(el) : el);
           const elements = history.present.elements.map(update);

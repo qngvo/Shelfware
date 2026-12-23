@@ -34,6 +34,7 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-22 — Calibri is shown as Calibri, or as Carlito (same letter widths) on a computer without it. User (v3).
 - 2026-12-22 — Decks saved with old tables are converted when they are read, not by raising the database version: a tab that is still open with the old version would block the new one. They keep their old look; opening the HTML file again gives the better table. Engineering.
 - 2026-12-22 — Changes to the v3 files: import endings; `textRuns.ts` keeps this app's newer text reading (footnote marks, blended colors); `tableCellText.ts` reads blended text colors. Nothing else. Engineering.
+- 2026-12-22 — The box of a table is its size. Column widths and row heights only say how to share it (`fitTableToBox` in `editorUtils.ts`), on the slide, in PowerPoint and in the AI picture. So every way to resize works: handles, W and H boxes, Auto-Align, AI. User asked for the fix; Engineering chose the way.
 - 2026-12-22 — Libraries for tests only: `jsdom`, `@types/jsdom`. User (v3).
 
 ## Progress
@@ -44,6 +45,7 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-22 — Double-click to edit text boxes and table cells; bold and color inside the text stay; one Undo takes back one edit — proof: 9 tests with a real mouse and keyboard (`tests/browser/edit-text.test.ts`), and three edited slides opened in desktop PowerPoint.
 - 2026-12-22 — All 23 fonts show as themselves in desktop PowerPoint on the user's PC — proof: one line per font, looked at.
 - 2026-12-22 — Tables v3 — proof: v3's own 22 tests; all templates exported before and after and compared in desktop PowerPoint: slides without a table convert to the same objects and look the same, tables gained bold words, line breaks, labels, captions and correct lines. 15 checks clicked through in the real app, with a draft, a deck and brand kits in the old format.
+- 2026-12-22 — A resized table has the same size in the PowerPoint file, with columns and rows in proportion — proof: a test that drags the corner and reads the file; tables that were not resized export exactly as before. Not looked at in desktop PowerPoint yet: it was in use.
 - Unproven: v3 tables on real client decks.
 - Unproven: the five fonts that Office downloads (Lato, Montserrat, Open Sans, Poppins, Roboto) on another PC or on Mac.
 - Unproven: "Edit AI" with a real key; PowerPoint on Mac, Keynote and Google Slides; Safari and Firefox; long decks; real client decks.
@@ -56,7 +58,6 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 ## Open questions
 - Which AI provider, and what may be sent to it? This decides "Edit AI" and the silent check. — user.
 - Should an unread chart show its exact picture by default, instead of a blank space? — user.
-- Known fault, older than v3: resizing a table on the slide changes the screen but not the PowerPoint file (`colW` in `addTableToSlide` keeps the old widths). Fix it? — user.
 
 ## Next step
 Logins, teams and deal access, so decks can be saved and shared on the server (`ConverterRepository` in `lib/converter/storageRepository.ts` is the part to replace).

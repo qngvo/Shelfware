@@ -1,5 +1,5 @@
 import { clamp, round3 } from './convertUtils.ts';
-import type { SlideElement } from './types.ts';
+import type { SlideElement, TableElement } from './types.ts';
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
@@ -124,6 +124,20 @@ export function applyArrowNudge(
   const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
   const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
   return applyDragDelta(el, dx, dy, slideW, slideH);
+}
+
+/**
+ * The column widths and row heights that fill the box of a table. The box is the size that the user
+ * sees and changes; the stored widths and heights only say how to share it.
+ */
+export function fitTableToBox(
+  table: Pick<TableElement, 'w' | 'h' | 'colWidthsIn' | 'rowHeightsIn'>
+): Pick<TableElement, 'colWidthsIn' | 'rowHeightsIn'> {
+  const share = (sizes: number[], total: number) => {
+    const sum = sizes.reduce((a, b) => a + b, 0);
+    return sum > 0 ? sizes.map((size) => (size * total) / sum) : sizes;
+  };
+  return { colWidthsIn: share(table.colWidthsIn, table.w), rowHeightsIn: share(table.rowHeightsIn, table.h) };
 }
 
 export function createHistory<T>(initial: T, limit = 50): HistoryState<T> {
