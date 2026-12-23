@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { selectPart } from '@/lib/converter/editText';
 
 interface SlideTextEditorProps {
   /** The text as it looks before editing. */
@@ -8,6 +9,10 @@ interface SlideTextEditorProps {
   inline?: boolean;
   /** Where the user double-clicked. Without it, the cursor goes to the end of the text. */
   point?: { x: number; y: number };
+  /** What to select at the start, in place of the word at `point`. */
+  select?: 'all' | { from: number; to: number };
+  /** Sees each key first. */
+  onKey?: (e: KeyboardEvent<HTMLElement>) => void;
   onType: (editor: HTMLElement) => void;
   onDone: () => void;
 }
@@ -25,22 +30,27 @@ function selectWordAt(editor: HTMLElement, point: { x: number; y: number }): boo
   return true;
 }
 
+/** A tool for this text, such as the font size field. Using it does not end the typing. */
+const isTool = (target: Element | null) => Boolean(target?.closest('[data-keeps-typing]'));
+
 /** Text that the user edits directly on the slide. */
-export function SlideTextEditor({ children, label, inline, point, onType, onDone }: SlideTextEditorProps) {
+export function SlideTextEditor({ children, label, inline, point, select, onKey, onType, onDone }: SlideTextEditorProps) {
   const ref = useRef<HTMLSpanElement>(null);
   // While the user types, the browser owns this text. React draws it once and then leaves it alone.
   const [textAtStart] = useState(children);
-  const [pointAtStart] = useState(point);
+  const [atStart] = useState({ point, select });
 
   useEffect(() => {
     const editor = ref.current;
-    if (!editor) return;
+    if (!editor || isTool(document.activeElement)) return;
     editor.focus({ preventScroll: true });
-    if (pointAtStart && selectWordAt(editor, pointAtStart)) return;
+    const { point, select } = atStart;
+    if (select && select !== 'all') return selectPart(editor, select);
+    if (!select && point && selectWordAt(editor, point)) return;
     const selection = window.getSelection();
     selection?.selectAllChildren(editor);
-    selection?.collapseToEnd();
-  }, [pointAtStart]);
+    if (select !== 'all') selection?.collapseToEnd();
+  }, [atStart]);
 
   return (
     <span
@@ -55,10 +65,11 @@ export function SlideTextEditor({ children, label, inline, point, onType, onDone
       onInput={(e) => onType(e.currentTarget)}
       onBlur={(e) => {
         // Switching to another window also blurs; the user is not done then
-        if (document.activeElement !== e.currentTarget) onDone();
+        if (document.activeElement !== e.currentTarget && !isTool(e.relatedTarget)) onDone();
       }}
       onKeyDown={(e) => {
         e.stopPropagation();
+        onKey?.(e);
         if (e.key === 'Escape') e.currentTarget.blur();
       }}
       onPointerDown={(e) => e.stopPropagation()}

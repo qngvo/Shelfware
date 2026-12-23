@@ -43,6 +43,45 @@ function typedRun(look: TextRun, text: string): TextRun {
   return run;
 }
 
+/** The part of the text that is selected, or the place of the cursor. Counts as `formatRuns` does. */
+export function selectedPart(editor: HTMLElement): { from: number; to: number } | null {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
+  const lengthTo = (node: Node, offset: number) => {
+    const before = document.createRange();
+    before.setStart(editor, 0);
+    before.setEnd(node, offset);
+    const text = before.cloneContents();
+    return (text.textContent ?? '').length + text.querySelectorAll('br').length;
+  };
+  return { from: lengthTo(range.startContainer, range.startOffset), to: lengthTo(range.endContainer, range.endOffset) };
+}
+
+export function selectPart(editor: HTMLElement, { from, to }: { from: number; to: number }): void {
+  const find = (place: number): [Node, number] => {
+    let left = place;
+    let last: [Node, number] = [editor, 0];
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node instanceof Text) {
+        if (left <= node.length) return [node, left];
+        left -= node.length;
+        last = [node, node.length];
+      } else if (node.nodeName === 'BR' && node.parentNode) {
+        const index = [...node.parentNode.childNodes].indexOf(node as ChildNode);
+        if (left === 0) return [node.parentNode, index];
+        left -= 1;
+        last = [node.parentNode, index + 1];
+      }
+    }
+    return last;
+  };
+  window.getSelection()?.setBaseAndExtent(...find(from), ...find(to));
+}
+
 /** Changes the characters between two places in the text. A line break counts as one character. */
 export function formatRuns(runs: TextRun[], from: number, to: number, change: (run: TextRun) => TextRun): TextRun[] {
   let end = 0;

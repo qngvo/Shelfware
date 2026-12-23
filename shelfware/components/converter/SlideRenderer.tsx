@@ -6,25 +6,21 @@ import {
   boundsEqual,
   computeSelectionBounds,
   computeSnapGuides,
-  fitTableToBox,
   type ElementBounds,
   type ElementBoundsEntry,
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
-import { growOneLineBox, plainText, readTypedRuns, runsToTypeIn } from '@/lib/converter/editText';
+import { growOneLineBox, plainText, readTypedRuns } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
 import { ChartPreview } from './ChartPreview';
+import { SlideTable } from './SlideTable';
 import { SlideTextEditor } from './SlideTextEditor';
 import type {
   AspectRatioKey,
-  BorderStyle,
   SlideData,
   SlideElement,
-  TableCellData,
-  TableElement,
   TextElement,
-  TextRun,
 } from '@/lib/converter/types';
 
 interface SlideRendererProps {
@@ -36,17 +32,19 @@ interface SlideRendererProps {
   onSelectElement?: (id: string | null, opts?: { additive?: boolean }) => void;
   onCommitBounds?: (id: string, bounds: ElementBounds) => void;
   onStartTyping?: () => void;
-  /** Runs on every key. All changes with the same `sessionId` are one step for Undo. */
-  onType?: (id: string, sessionId: string, updater: (el: SlideElement) => SlideElement) => void;
+  /** Runs on every key and every change of a table. All changes with the same `step` are one step for Undo. */
+  onEdit?: (id: string, step: string, updater: (el: SlideElement) => SlideElement) => void;
+  onUndo?: () => void;
+  /** The colors to offer first. */
+  deckColors?: string[];
   className?: string;
 }
 
-/** The text box or table cell that the user types in. */
+/** The text box that the user types in. */
 interface TypingSession {
   id: string;
-  /** The element before the first key. */
-  start: TextElement | TableElement;
-  cell?: { row: number; col: number };
+  /** The text box before the first key. */
+  start: TextElement;
   point?: { x: number; y: number };
 }
 
@@ -85,12 +83,6 @@ const BOX_COLORS: Record<SlideElement['kind'], string> = {
   blank: '#94a3b8',
 };
 
-function tableBorderCss(border: BorderStyle | undefined, ptToPx: (pt: number) => number): string {
-  if (!border) return 'none';
-  const style = border.dash === 'solid' ? 'solid' : 'dashed';
-  return `${Math.max(1, ptToPx(border.widthPt))}px ${style} #${border.color}`;
-}
-
 export function SlideRenderer({
   slide,
   aspectRatio,
@@ -100,7 +92,9 @@ export function SlideRenderer({
   onSelectElement,
   onCommitBounds,
   onStartTyping,
-  onType,
+  onEdit,
+  onUndo,
+  deckColors = [],
   className = '',
 }: SlideRendererProps) {
   const preset = ASPECT_PRESETS[aspectRatio] || ASPECT_PRESETS['16:9'];
@@ -116,6 +110,7 @@ export function SlideRenderer({
   } | null>(null);
 
   const [typing, setTyping] = useState<TypingSession | null>(null);
+  const [isTableBusy, setIsTableBusy] = useState(false);
 
   const scaleRef = useRef(scale);
   const presetRef = useRef(preset);
@@ -256,31 +251,6 @@ export function SlideRenderer({
     };
   };
 
-  const drawCellRuns = (cell: TableCellData, runs: TextRun[]) =>
-    runs.map((run, runIdx) => (
-      <span
-        key={runIdx}
-        data-run={runIdx}
-        style={{
-          fontWeight: run.bold ? 700 : 400,
-          fontStyle: run.italic ? 'italic' : 'normal',
-          textDecoration:
-            [run.underline && 'underline', run.strike && 'line-through']
-              .filter(Boolean)
-              .join(' ') || undefined,
-          color: `#${run.color ?? cell.color}`,
-          fontSize: `${ptToPx(run.fontSizePt ?? cell.fontSizePt) * (run.script ? 0.66 : 1)}px`,
-          verticalAlign: run.script,
-          lineHeight: run.script ? 0 : undefined,
-          backgroundColor: run.highlight ? `#${run.highlight}` : undefined,
-          fontFamily: previewFontStack(run.fontFace ?? cell.fontFace),
-        }}
-      >
-        {run.text}
-        {run.breakLine && <br />}
-      </span>
-    ));
-
   const sorted = [...slide.elements].filter((e) => !e.hidden).sort((a, b) => a.zIndex - b.zIndex);
   const selectedIdSet = new Set(interactive ? selectedElementIds : []);
   const selectedElements = interactive ? sorted.filter((e) => selectedIdSet.has(e.id)) : [];
@@ -297,15 +267,14 @@ export function SlideRenderer({
 
   const startTyping = (
     e: React.MouseEvent | React.KeyboardEvent,
-    start: TypingSession['start'],
-    cell?: TypingSession['cell']
+    start: TextElement
   ) => {
-    if (!interactive || !onType) return;
+    if (!interactive || !onEdit) return;
     e.preventDefault();
     e.stopPropagation();
     const point = 'clientX' in e ? { x: e.clientX, y: e.clientY } : undefined;
     onStartTyping?.();
-    setTyping({ id: `${start.id}@${e.timeStamp}`, start, cell, point });
+    setTyping({ id: `${start.id}@${e.timeStamp}`, start, point });
   };
 
   /** The place and size a text box needs for the text in it, so that PowerPoint shows the same lines. */
@@ -326,28 +295,11 @@ export function SlideRenderer({
   const typeInTextBox = (session: TypingSession, editor: HTMLElement) => {
     const { start } = session;
     const content = editor.parentElement;
-    if (start.kind !== 'text' || !content) return;
+    if (!content) return;
     const runs = readTypedRuns(editor, start.runs);
     const box = fitBoxToText(start, content);
     const label = plainText(runs).trim().slice(0, 34) || 'Text box';
-    onType?.(start.id, session.id, (el) => (el.kind === 'text' ? { ...el, ...box, runs, label } : el));
-  };
-
-  const typeInCell = (session: TypingSession, editor: HTMLElement) => {
-    const { start, cell } = session;
-    if (!cell || start.kind !== 'table') return;
-    const runs = readTypedRuns(editor, runsToTypeIn(start, cell.row, cell.col));
-    const text = plainText(runs);
-    onType?.(start.id, session.id, (el) =>
-      el.kind === 'table'
-        ? {
-            ...el,
-            rows: el.rows.map((row, r) =>
-              r === cell.row ? row.map((c, i) => (i === cell.col ? { ...c, text, runs } : c)) : row
-            ),
-          }
-        : el
-    );
+    onEdit?.(start.id, session.id, (el) => (el.kind === 'text' ? { ...el, ...box, runs, label } : el));
   };
 
   return (
@@ -651,87 +603,25 @@ export function SlideRenderer({
           }
 
           if (el.kind === 'table') {
-            const { colWidthsIn, rowHeightsIn } = fitTableToBox({ ...el, w: eff.w, h: eff.h });
             return (
-              <div
+              <SlideTable
                 key={el.id}
-                {...interactiveProps}
+                table={{ ...el, ...eff }}
+                preset={preset}
+                scale={scale}
+                hasTools={interactive && Boolean(onEdit)}
+                isSelected={selectedEl?.id === el.id}
+                outline={selectionOutline}
+                frameProps={interactiveProps}
                 className={interactive ? 'cursor-pointer focus:outline-none' : 'pointer-events-none'}
-                style={{
-                  position: 'absolute',
-                  left,
-                  top,
-                  width,
-                  minHeight: height,
-                  outline: selectionOutline,
-                  outlineOffset: isSelected ? '2px' : '0px',
-                }}
-              >
-                <table
-                  style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    tableLayout: 'fixed',
-                  }}
-                >
-                  <colgroup>
-                    {colWidthsIn.map((cw, idx) => (
-                      <col key={idx} style={{ width: `${(cw / Math.max(0.1, eff.w)) * 100}%` }} />
-                    ))}
-                  </colgroup>
-                  <tbody>
-                    {el.rows.map((row, rIdx) => (
-                      <tr key={rIdx} style={{ height: `${ptToPx((rowHeightsIn[rIdx] ?? 0) * 72)}px` }}>
-                        {row.map((cell, cIdx) => (
-                          <td
-                            key={cIdx}
-                            colSpan={cell.colspan}
-                            rowSpan={cell.rowspan}
-                            onDoubleClick={(e) => startTyping(e, el, { row: rIdx, col: cIdx })}
-                            style={{
-                              boxSizing: 'border-box',
-                              padding: `${ptToPx(cell.paddingPt.top)}px ${ptToPx(cell.paddingPt.right)}px ${ptToPx(cell.paddingPt.bottom)}px ${ptToPx(cell.paddingPt.left)}px`,
-                              fontSize: `${ptToPx(cell.fontSizePt)}px`,
-                              fontFamily: previewFontStack(cell.fontFace),
-                              fontWeight: cell.bold ? 700 : 400,
-                              fontStyle: cell.italic ? 'italic' : 'normal',
-                              color: `#${cell.color}`,
-                              backgroundColor: cell.fill ? rgbToCss(cell.fill) : undefined,
-                              writingMode: cell.textDirection
-                                ? cell.textDirection === 'vert270'
-                                  ? 'sideways-lr'
-                                  : 'vertical-rl'
-                                : undefined,
-                              textAlign: cell.align,
-                              verticalAlign: cell.valign,
-                              borderTop: tableBorderCss(cell.borders.top, ptToPx),
-                              borderRight: tableBorderCss(cell.borders.right, ptToPx),
-                              borderBottom: tableBorderCss(cell.borders.bottom, ptToPx),
-                              borderLeft: tableBorderCss(cell.borders.left, ptToPx),
-                              lineHeight: cell.lineSpacingPt ? `${ptToPx(cell.lineSpacingPt)}px` : 1.2,
-                              whiteSpace: 'pre-wrap',
-                            }}
-                          >
-                            {session?.cell?.row === rIdx && session.cell.col === cIdx ? (
-                              <SlideTextEditor
-                                key={session.id}
-                                label="Table cell text"
-                                point={session.point}
-                                onType={(editor) => typeInCell(session, editor)}
-                                onDone={() => setTyping(null)}
-                              >
-                                {drawCellRuns(cell, runsToTypeIn(el, rIdx, cIdx))}
-                              </SlideTextEditor>
-                            ) : (
-                              drawCellRuns(cell, cell.runs)
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                deckColors={deckColors}
+                wasMoved={() => suppressClickRef.current}
+                onSelect={() => onSelectElement?.(el.id)}
+                onEdit={(step, change) => onEdit?.(el.id, step, (now) => (now.kind === 'table' ? change(now) : now))}
+                onUndo={onUndo}
+                onStartTyping={onStartTyping}
+                onBusy={setIsTableBusy}
+              />
             );
           }
 
@@ -825,7 +715,7 @@ export function SlideRenderer({
         })}
 
         {/* Selection Resize Handles Overlay (only when interactive + editable) */}
-        {interactive && onCommitBounds && selectedEl && !typing && (() => {
+        {interactive && onCommitBounds && selectedEl && !typing && !isTableBusy && (() => {
           const b = getEffectiveBounds(selectedEl);
           const left = inToPxX(b.x);
           const top = inToPxY(b.y);

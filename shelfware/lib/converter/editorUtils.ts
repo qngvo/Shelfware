@@ -149,6 +149,14 @@ export function createHistory<T>(initial: T, limit = 50): HistoryState<T> {
   };
 }
 
+let steps = 0;
+
+/** A name for one step of Undo. */
+export function newStep(): string {
+  steps += 1;
+  return `step-${steps}`;
+}
+
 /** Changes with the same `group`, one after the other, are one step for Undo. */
 export function pushHistory<T>(history: HistoryState<T>, next: T, group?: string): HistoryState<T> {
   if (group !== undefined && group === history.group) return { ...history, present: next };

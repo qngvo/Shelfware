@@ -30,6 +30,7 @@ import { TemplatesView } from './TemplatesView';
 import { HTML_TEMPLATES } from '@/lib/converter/templates';
 import { ASPECT_PRESETS, computeDeckSummary } from '@/lib/converter/convertUtils';
 import { extractSlidesFromHtml } from '@/lib/converter/domExtractor';
+import { deckColors } from '@/lib/converter/deckColors';
 import {
   alignElements,
   applyArrowNudge,
@@ -488,6 +489,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
 
   const activeSlide = slides[activeSlideIndex] || null;
   const summary = useMemo(() => computeDeckSummary(slides), [slides]);
+  const colors = useMemo(() => deckColors(slides), [slides]);
 
   const commitSlidesChange = useCallback((updater: (prev: SlideData[]) => SlideData[], undoGroup?: string) => {
     qaRunIdRef.current += 1; // Cancel any silent background QA once the user edits
@@ -1704,7 +1706,9 @@ function Converter({ initial }: { initial: StoredDraft }) {
                       }}
                       onCommitBounds={handleCommitBounds}
                       onStartTyping={() => window.clearTimeout(inspectorTimerRef.current)}
-                      onType={(id, sessionId, updater) => handleUpdateElement(id, updater, sessionId)}
+                      onEdit={(id, step, updater) => handleUpdateElement(id, updater, step)}
+                      onUndo={handleUndo}
+                      deckColors={colors}
                     />
                   </div>
                 </div>

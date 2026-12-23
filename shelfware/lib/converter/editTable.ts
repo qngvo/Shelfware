@@ -47,6 +47,10 @@ export function placeCells(table: Grid): PlacedCell[] {
 const touches = (place: CellRange, range: CellRange) =>
   place.top <= range.bottom && place.bottom >= range.top && place.left <= range.right && place.right >= range.left;
 
+/** A change is for the cells that are fully in the range. A column under a merged header is only that column. */
+const isInside = (place: CellRange, range: CellRange) =>
+  place.top >= range.top && place.bottom <= range.bottom && place.left >= range.left && place.right <= range.right;
+
 const covering = (places: PlacedCell[], row: number, col: number) =>
   places.find((place) => touches(place, { top: row, bottom: row, left: col, right: col }));
 
@@ -73,7 +77,7 @@ export function growRange(table: Grid, range: CellRange): CellRange {
 
 function changeCells(table: TableElement, range: CellRange, change: (place: PlacedCell) => TableCellData): TableElement {
   const rows = table.rows.map((row) => [...row]);
-  for (const place of placeCells(table)) if (touches(place, range)) rows[place.row][place.index] = change(place);
+  for (const place of placeCells(table)) if (isInside(place, range)) rows[place.row][place.index] = change(place);
   return { ...table, rows };
 }
 
@@ -185,7 +189,7 @@ function shared<T extends object>(looks: T[]): Partial<T> {
 
 /** `words`: the runs that the user selected while typing in the cell, in place of all its text. */
 export function sharedLook(table: TableElement, range: CellRange, words?: TextRun[]): SharedLook {
-  const cells = placeCells(table).filter((place) => touches(place, range)).map((place) => place.cell);
+  const cells = placeCells(table).filter((place) => isInside(place, range)).map((place) => place.cell);
   const texts = cells.flatMap((cell) => {
     const runs = words ?? cell.runs;
     const withText = runs.filter((run) => run.text.trim());
@@ -215,7 +219,7 @@ export function setBorders(table: TableElement, range: CellRange, choice: Border
       if (choice === 'none') delete borders[side];
       else borders[side] = line;
     };
-    if (touches(place, range)) {
+    if (isInside(place, range)) {
       for (const side of SIDES) if (isChosen(side, place[side] === range[side])) set(side);
     } else {
       // A neighbor shares a side with the range. One that is longer than the range keeps its own line

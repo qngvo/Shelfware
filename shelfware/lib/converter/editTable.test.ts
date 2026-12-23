@@ -44,6 +44,14 @@ test('a selection that touches a merged cell takes all of it, and what that touc
   assert.deepEqual(growRange(table, range(0, 1, 1, 1)), range(0, 0, 2, 1));
 });
 
+test('a column under a merged header is only that column', () => {
+  const column = range(0, 1, 2, 1);
+  const changed = setFill(table, column, 'DBEAFE');
+  assert.deepEqual([at(changed, 0, 1).fill?.hex, at(changed, 1, 1).fill?.hex, at(changed, 2, 1).fill?.hex], ['0F172A', 'DBEAFE', 'DBEAFE']);
+  assert.equal(sharedLook(changed, column).fill, 'DBEAFE');
+  assert.equal(at(setBorders(table, column, 'all', line()), 0, 1).borders.left, undefined);
+});
+
 test('a look goes to every word of the selected cells and to no other cell', () => {
   const mixed = { ...table, rows: [table.rows[0], table.rows[1], [cell('H x', { runs: [{ text: 'H ' }, { text: 'x', bold: true, color: 'FF0000' }] }), cell('I')]] };
   const changed = setTextLook(mixed, range(2, 1), { bold: true, color: '1D4ED8' });
@@ -72,7 +80,7 @@ test('the toolbar shows what the selected cells have in common', () => {
   assert.equal(sharedLook(bold, range(1, 1)).bold, true);
   assert.equal(sharedLook(bold, range(1, 1, 1, 2)).bold, undefined, 'mixed');
   assert.equal(sharedLook(bold, range(1, 1, 1, 2)).fontSizePt, 12);
-  assert.equal(sharedLook(table, range(0, 0)).fill, '0F172A');
+  assert.equal(sharedLook(table, range(0, 0, 0, 1)).fill, '0F172A');
   assert.equal(sharedLook(table, range(1, 1)).fill, null, 'no shading');
 });
 
