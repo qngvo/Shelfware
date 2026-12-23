@@ -18,4 +18,4 @@ A banker changes a table where they see it: column width, row height, shading, b
 The user approves the design. Then write the build plan.
 
 ## Where it lives
-- Design: `2026-12-23-design.md`
+- Design: `2026-12-23-design.md` · Clickable mockup of the look (throwaway code, not for the app): `2026-12-23-mockup.html`
