@@ -10,6 +10,7 @@ import {
   isFiniteNum,
   readJsonObject,
 } from '@/lib/converter/gemini';
+import { FONT_CHOICES } from '@/lib/converter/fonts';
 
 const EDITOR_RESPONSE_SCHEMA = {
   type: 'object',
@@ -42,7 +43,7 @@ const EDITOR_RESPONSE_SCHEMA = {
           fontSizePt: { type: 'number', description: 'Optional font size in points (6-140).' },
           fontFace: {
             type: 'string',
-            enum: ['Calibri', 'Arial', 'Georgia', 'Consolas', 'Verdana', 'Trebuchet MS'],
+            enum: FONT_CHOICES,
           },
           color: { type: 'string', description: 'Optional 6-char hex text color (e.g. "FFFFFF").' },
           bold: { type: 'boolean' },

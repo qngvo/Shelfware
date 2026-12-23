@@ -1,3 +1,4 @@
+import { FONT_CHOICES } from './fonts.ts';
 import type { SlideData, SlideElement, TextElement } from './types.ts';
 
 export type EditorOpType = 'update' | 'delete';
@@ -76,14 +77,7 @@ export interface CompactEditorElement {
   lineWidthPt?: number;
 }
 
-const FONT_ALLOWLIST = new Set([
-  'Calibri',
-  'Arial',
-  'Georgia',
-  'Consolas',
-  'Verdana',
-  'Trebuchet MS',
-]);
+const FONT_ALLOWLIST = new Set(FONT_CHOICES);
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;

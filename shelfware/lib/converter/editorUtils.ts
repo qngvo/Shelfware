@@ -15,6 +15,8 @@ export interface HistoryState<T> {
   present: T;
   future: T[];
   limit: number;
+  /** Set while the last step is still growing, such as one session of typing. */
+  group?: string;
 }
 
 export const MIN_ELEMENT_SIZE_IN = 0.08;
@@ -133,7 +135,9 @@ export function createHistory<T>(initial: T, limit = 50): HistoryState<T> {
   };
 }
 
-export function pushHistory<T>(history: HistoryState<T>, next: T): HistoryState<T> {
+/** Changes with the same `group`, one after the other, are one step for Undo. */
+export function pushHistory<T>(history: HistoryState<T>, next: T, group?: string): HistoryState<T> {
+  if (group !== undefined && group === history.group) return { ...history, present: next };
   const nextPast = [...history.past, history.present];
   const trimmed = nextPast.length > history.limit ? nextPast.slice(nextPast.length - history.limit) : nextPast;
   return {
@@ -141,6 +145,7 @@ export function pushHistory<T>(history: HistoryState<T>, next: T): HistoryState<
     present: next,
     future: [],
     limit: history.limit,
+    group,
   };
 }
 

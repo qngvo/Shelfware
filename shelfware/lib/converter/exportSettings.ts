@@ -146,29 +146,23 @@ export function sanitizeExportSettings(raw: unknown): ExportSettings {
   };
 }
 
-/**
- * Resolves a deck element's extracted PPTX font family through the user's
- * batch export font mapping overrides.
- */
+/** The font that import uses for each role. The font choices in the export window replace these four. */
+const ROLE_OF_FONT = new Map<string, keyof FontMappingSettings>([
+  ['calibri', 'sans'],
+  ['arial', 'display'],
+  ['georgia', 'serif'],
+  ['consolas', 'mono'],
+]);
+
+/** The font written to PowerPoint. Any other font was picked for that text, so it stays as it is. */
 export function resolveMappedFont(
   fontFace: string | undefined,
   fontMapping: FontMappingSettings
 ): string {
-  const f = (fontFace || '').trim().toLowerCase();
-  if (!f) return fontMapping.sans;
-  if (f === 'consolas' || f === 'courier new' || f === 'courier' || f.includes('mono')) {
-    return fontMapping.mono;
-  }
-  if (f === 'georgia' || f === 'times new roman' || f === 'garamond' || f === 'cambria' || f.includes('serif')) {
-    return fontMapping.serif;
-  }
-  if (f === 'arial' || f === 'aptos display') {
-    return fontMapping.display;
-  }
-  if (f === 'calibri' || f === 'verdana' || f === 'trebuchet ms' || f === 'helvetica' || f === 'inter' || f === 'segoe ui' || f === 'dm sans' || f === 'plus jakarta sans') {
-    return fontMapping.sans;
-  }
-  return fontFace || fontMapping.sans;
+  const font = fontFace?.trim();
+  if (!font) return fontMapping.sans;
+  const role = ROLE_OF_FONT.get(font.toLowerCase());
+  return role ? fontMapping[role] : font;
 }
 
 /**

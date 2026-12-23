@@ -18,7 +18,8 @@ async function launch(): Promise<Browser> {
 export async function openLab(): Promise<{ page: Page; close: () => Promise<void> }> {
   const bundle = await build({
     entryPoints: [`${import.meta.dirname}/entry.ts`],
-    bundle: true, write: false, format: "esm", platform: "browser", target: "chrome120",
+    bundle: true, write: false, format: "esm", platform: "browser", target: "chrome120", jsx: "automatic",
+    define: { "process.env.NODE_ENV": '"production"' },
   });
   const server = createServer((request, response) => {
     const isScript = request.url === "/lab.js";

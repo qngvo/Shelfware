@@ -489,9 +489,9 @@ function Converter({ initial }: { initial: StoredDraft }) {
   const activeSlide = slides[activeSlideIndex] || null;
   const summary = useMemo(() => computeDeckSummary(slides), [slides]);
 
-  const commitSlidesChange = useCallback((updater: (prev: SlideData[]) => SlideData[]) => {
+  const commitSlidesChange = useCallback((updater: (prev: SlideData[]) => SlideData[], undoGroup?: string) => {
     qaRunIdRef.current += 1; // Cancel any silent background QA once the user edits
-    setSlideHistory((prev) => pushHistory(prev, updater(prev.present)));
+    setSlideHistory((prev) => pushHistory(prev, updater(prev.present), undoGroup));
   }, []);
 
   const handleUndo = useCallback(() => {
@@ -505,18 +505,20 @@ function Converter({ initial }: { initial: StoredDraft }) {
   }, []);
 
   const handleUpdateElement = useCallback(
-    (elementId: string, updater: (el: SlideElement) => SlideElement) => {
-      commitSlidesChange((prev) =>
-        prev.map((slide, idx) =>
-          idx === activeSlideIndex
-            ? {
-                ...slide,
-                elements: slide.elements.map((el) =>
-                  el.id === elementId ? updater(el) : el
-                ),
-              }
-            : slide
-        )
+    (elementId: string, updater: (el: SlideElement) => SlideElement, undoGroup?: string) => {
+      commitSlidesChange(
+        (prev) =>
+          prev.map((slide, idx) =>
+            idx === activeSlideIndex
+              ? {
+                  ...slide,
+                  elements: slide.elements.map((el) =>
+                    el.id === elementId ? updater(el) : el
+                  ),
+                }
+              : slide
+          ),
+        undoGroup
       );
     },
     [activeSlideIndex, commitSlidesChange]
@@ -569,6 +571,13 @@ function Converter({ initial }: { initial: StoredDraft }) {
     },
     []
   );
+
+  // Opening the panel moves the slide. Wait, so that the second click of a double-click still hits the text.
+  const inspectorTimerRef = useRef<number | undefined>(undefined);
+  const openInspectorSoon = () => {
+    window.clearTimeout(inspectorTimerRef.current);
+    inspectorTimerRef.current = window.setTimeout(() => setShowInspector(true), 500);
+  };
 
   const handleApplyBatchBounds = useCallback(
     (updates: Map<string, ElementBounds>) => {
@@ -1650,7 +1659,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
                       Slide {activeSlideIndex + 1} of {slides.length}
                       <span className="hidden sm:inline">
                         {' '}
-                        · Drag, resize, or use arrow keys to adjust
+                        · Double-click text to edit · Drag, resize, or use arrow keys to adjust
                       </span>
                     </span>
                     <span className="tabular-nums whitespace-nowrap shrink-0">
@@ -1669,9 +1678,11 @@ function Converter({ initial }: { initial: StoredDraft }) {
                       interactive
                       onSelectElement={(id, opts) => {
                         handleSelectElement(id, opts);
-                        if (id) setShowInspector(true);
+                        if (id) openInspectorSoon();
                       }}
                       onCommitBounds={handleCommitBounds}
+                      onStartTyping={() => window.clearTimeout(inspectorTimerRef.current)}
+                      onType={(id, sessionId, updater) => handleUpdateElement(id, updater, sessionId)}
                     />
                   </div>
                 </div>

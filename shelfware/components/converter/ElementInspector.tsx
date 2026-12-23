@@ -30,7 +30,8 @@ import {
 } from 'lucide-react';
 import { round2 } from '@/lib/converter/convertUtils';
 import type { AlignAction, AlignTarget, DistributeAction } from '@/lib/converter/editorUtils';
-import type { ChartKind, SlideData, SlideElement, TextElement } from '@/lib/converter/types';
+import { FONT_CHOICES, FONT_GROUPS } from '@/lib/converter/fonts';
+import type { ChartKind, SlideData, SlideElement } from '@/lib/converter/types';
 
 interface ElementInspectorProps {
   slide: SlideData;
@@ -45,8 +46,6 @@ interface ElementInspectorProps {
   onAutoAlignAndDistribute: () => void;
   onCollapse?: () => void;
 }
-
-const FONT_OPTIONS = ['Calibri', 'Arial', 'Georgia', 'Consolas', 'Verdana', 'Trebuchet MS'];
 
 const CHART_TYPE_OPTIONS: Array<{ value: ChartKind; label: string }> = [
   { value: 'col', label: 'Column' },
@@ -65,10 +64,6 @@ function kindIcon(kind: SlideElement['kind']) {
   if (kind === 'blank') return <CircleDashed className="h-3.5 w-3.5 shrink-0 text-amber-600" />;
   if (kind === 'image') return <ImageIcon className="h-3.5 w-3.5 shrink-0" />;
   return <Minus className="h-3.5 w-3.5 shrink-0" />;
-}
-
-function getElementDisplayText(el: TextElement): string {
-  return el.runs.map((r) => (r.breakLine ? '\n' : r.text)).join('');
 }
 
 const ALIGN_BUTTONS: Array<{
@@ -363,44 +358,6 @@ export function ElementInspector({
 
           {selected.kind === 'text' && (
             <div className="space-y-4">
-              <div>
-                <label
-                  htmlFor="inspector-text-content"
-                  className="mb-1.5 block text-xs font-medium text-slate-600"
-                >
-                  Text content
-                </label>
-                <textarea
-                  id="inspector-text-content"
-                  rows={4}
-                  value={getElementDisplayText(selected)}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    onUpdateElement(selected.id, (el) => {
-                      if (el.kind !== 'text') return el;
-                      const lines = value.split('\n');
-                      const newRuns = lines.flatMap((line, i) => {
-                        const run = {
-                          text: line,
-                          bold: el.bold || undefined,
-                          italic: el.italic || undefined,
-                          color: el.color,
-                          fontSizePt: el.fontSizePt,
-                          fontFace: el.fontFace,
-                        };
-                        return i < lines.length - 1 ? [run, { text: '', breakLine: true }] : [run];
-                      });
-                      return {
-                        ...el,
-                        runs: newRuns,
-                        label: value.trim().slice(0, 34) || 'Text box',
-                      };
-                    });
-                  }}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label
@@ -426,13 +383,17 @@ export function ElementInspector({
                     }}
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
                   >
-                    {!FONT_OPTIONS.includes(selected.fontFace) && (
+                    {!FONT_CHOICES.includes(selected.fontFace) && (
                       <option value={selected.fontFace}>{selected.fontFace}</option>
                     )}
-                    {FONT_OPTIONS.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
+                    {FONT_GROUPS.map((group) => (
+                      <optgroup key={group.label} label={group.label}>
+                        {group.fonts.map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>

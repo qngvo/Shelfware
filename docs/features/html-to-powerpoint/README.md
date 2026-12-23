@@ -1,6 +1,6 @@
 # HTML to PowerPoint, with an editor
 
-**Status:** Done · **Updated:** 2026-12-22 · **Branch:** merged
+**Status:** Waiting for merge (fonts, editing on the slide); the rest is done · **Updated:** 2026-12-22 · **Branch:** `feature/edit-text-on-slide`
 
 ## What and why
 A banker opens an HTML deck (for example one made by an AI tool), corrects it in the browser, and downloads a PowerPoint file with real text, tables and charts. It is the user's SlidePress demo, carried over with the same screens. It is the output end that the AI deck builder will need: the builder creates slides, and gets this editor and export.
@@ -21,12 +21,21 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-22 — The "Edit AI" tab is carried over with its Google Gemini code, but has no key, so it is off and nothing is sent. The provider choice stays open (decision 6 in `docs/decisions.md`). Engineering.
 - 2026-12-22 — The silent AI check that SlidePress runs on every opened deck is carried over but switched off (`autoQaQc` in `storageRepository.ts`) — it sends a picture of each slide to Google and moves objects without telling the user. Engineering, until the user decides.
 - 2026-12-22 — Libraries: `pptxgenjs`, `jszip` (write PowerPoint), `lucide-react` (icons), `@google/genai` (Gemini), all from SlidePress in the same versions; for tests `playwright-core`, `esbuild`. All free and open source. Engineering.
+- 2026-12-22 — Text is edited on the slide with a double-click; the "Text content" box is gone — faster and more natural, as in PowerPoint. User.
+- 2026-12-22 — Table cells are edited the same way — they had no way to change text at all. Engineering.
+- 2026-12-22 — A double-click selects the word, and a figure such as $18.4M counts as one word — so that typing never leaves half a number. Engineering.
+- 2026-12-22 — More fonts: 23 in place of 6, one list in `lib/converter/fonts.ts`. Only fonts that the browser can show and that Office has or downloads. Aptos is left out: browsers cannot show it. User asked for more; Engineering chose the list.
+- 2026-12-22 — A font picked in the editor is the font in the PowerPoint file. The font choices in the export window replace only the four fonts that import uses (Calibri, Arial, Georgia, Consolas) — before, Verdana left as Calibri, and Cambria would leave as Georgia. Engineering.
+- 2026-12-22 — A text box grows with its text while the user types, so the box in PowerPoint holds the same text. A one-line box starts to wrap at the edge of the slide. Engineering.
 
 ## Progress
 - 2026-12-22 — First build with redesigned screens. Rejected by the user. It is in the branch history (commits `570e6f4` to `0ec4ff2`).
 - 2026-12-22 — SlidePress carried over — proof: the same 24 screens were captured in both apps and compared pixel by pixel. Before the name change they were the same, apart from a banner caught at another moment and one shorter error text. After it, only the header and texts with the name differ. All 5 templates convert to the same objects.
 - 2026-12-22 — Edits survive a refresh, Save and Open, the speaker notes tick, and (with Undo) an option change; SlidePress lost them in all four — proof: scripted run in Chrome.
 - 2026-12-22 — Chart numbers read back from the exported file in desktop PowerPoint match the source, including a margin line over revenue, two companies side by side, and a loss year.
+- 2026-12-22 — Double-click to edit text boxes and table cells; bold and color inside the text stay; one Undo takes back one edit — proof: 9 tests with a real mouse and keyboard (`tests/browser/edit-text.test.ts`), and three edited slides opened in desktop PowerPoint.
+- 2026-12-22 — All 23 fonts show as themselves in desktop PowerPoint on the user's PC — proof: one line per font, looked at.
+- Unproven: the five fonts that Office downloads (Lato, Montserrat, Open Sans, Poppins, Roboto) on another PC or on Mac.
 - Unproven: "Edit AI" with a real key; PowerPoint on Mac, Keynote and Google Slides; Safari and Firefox; long decks; real client decks.
 
 ## What failed
@@ -37,6 +46,7 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 ## Open questions
 - Which AI provider, and what may be sent to it? This decides "Edit AI" and the silent check. — user.
 - Should an unread chart show its exact picture by default, instead of a blank space? — user.
+- Show Calibri with its real width? On screen it is drawn with Inter, which is wider, so text can wrap or overlap on screen and not in PowerPoint. Carlito is a free font with the same widths. It changes the look. — user.
 
 ## Next step
 Logins, teams and deal access, so decks can be saved and shared on the server (`ConverterRepository` in `lib/converter/storageRepository.ts` is the part to replace).

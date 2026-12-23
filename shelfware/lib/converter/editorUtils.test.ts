@@ -106,6 +106,21 @@ test('history stack handles push, undo, redo, branch reset, and limit', () => {
   assert.deepEqual(h.future, []);
 });
 
+test('typing in one text box is one undo step', () => {
+  let h = createHistory('Revenue', 50);
+  h = pushHistory(h, 'Revenue g', 'title-1');
+  h = pushHistory(h, 'Revenue gr', 'title-1');
+  h = pushHistory(h, 'Revenue grew', 'title-1');
+  assert.equal(undoHistory(h).present, 'Revenue');
+  assert.equal(redoHistory(undoHistory(h)).present, 'Revenue grew');
+
+  // Another change ends the step, also when the user comes back to the same box
+  h = pushHistory(h, 'moved');
+  h = pushHistory(h, 'moved, typed', 'title-1');
+  assert.equal(undoHistory(h).present, 'moved');
+  assert.equal(undoHistory(undoHistory(h)).present, 'Revenue grew');
+});
+
 test('alignElements aligns edges and centers relative to selection or slide', () => {
   const items = [
     { id: 'a', x: 1, y: 1, w: 2, h: 1 },

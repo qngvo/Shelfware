@@ -4,6 +4,7 @@ import { generatePptxFromSlides } from "../../lib/converter/pptxExporter.ts";
 import { DEFAULT_OPTIONS, getActiveRepository } from "../../lib/converter/storageRepository.ts";
 import { HTML_TEMPLATES } from "../../lib/converter/templates.ts";
 import type { AspectRatioKey, ExportSettings, SlideData } from "../../lib/converter/types.ts";
+import { openSlide } from "./slide.tsx";
 
 const lab = {
   templates: HTML_TEMPLATES.map(({ id, slideCount, aspectRatio }) => ({ id, slideCount, aspectRatio })),
@@ -22,11 +23,13 @@ const lab = {
     return String(reader.result).split(",")[1];
   },
   repository: getActiveRepository(),
+  openSlide,
 };
 
 declare global {
   interface Window {
     shelfware: typeof lab;
+    openedSlide: ReturnType<typeof openSlide>;
   }
 }
 

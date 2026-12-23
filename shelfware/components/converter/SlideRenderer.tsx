@@ -11,8 +11,11 @@ import {
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
+import { growOneLineBox, plainText, readTypedRuns } from '@/lib/converter/editText';
+import { previewFontStack } from '@/lib/converter/fonts';
 import { ChartPreview } from './ChartPreview';
-import type { AspectRatioKey, SlideData, SlideElement } from '@/lib/converter/types';
+import { SlideTextEditor } from './SlideTextEditor';
+import type { AspectRatioKey, SlideData, SlideElement, TableElement, TextElement } from '@/lib/converter/types';
 
 interface SlideRendererProps {
   slide: SlideData;
@@ -22,7 +25,19 @@ interface SlideRendererProps {
   interactive?: boolean;
   onSelectElement?: (id: string | null, opts?: { additive?: boolean }) => void;
   onCommitBounds?: (id: string, bounds: ElementBounds) => void;
+  onStartTyping?: () => void;
+  /** Runs on every key. All changes with the same `sessionId` are one step for Undo. */
+  onType?: (id: string, sessionId: string, updater: (el: SlideElement) => SlideElement) => void;
   className?: string;
+}
+
+/** The text box or table cell that the user types in. */
+interface TypingSession {
+  id: string;
+  /** The element before the first key. */
+  start: TextElement | TableElement;
+  cell?: { row: number; col: number };
+  point?: { x: number; y: number };
 }
 
 interface DragSession {
@@ -60,15 +75,6 @@ const BOX_COLORS: Record<SlideElement['kind'], string> = {
   blank: '#94a3b8',
 };
 
-function previewFontStack(pptxFont: string): string {
-  const f = pptxFont.toLowerCase();
-  if (f === 'calibri') return '"Inter", "Segoe UI", Arial, sans-serif';
-  if (f === 'arial') return 'Arial, "Inter", "Plus Jakarta Sans", sans-serif';
-  if (f === 'consolas') return '"JetBrains Mono", ui-monospace, monospace';
-  if (f === 'georgia') return 'Georgia, "Times New Roman", serif';
-  return `${pptxFont}, "Inter", Arial, sans-serif`;
-}
-
 export function SlideRenderer({
   slide,
   aspectRatio,
@@ -77,6 +83,8 @@ export function SlideRenderer({
   interactive = false,
   onSelectElement,
   onCommitBounds,
+  onStartTyping,
+  onType,
   className = '',
 }: SlideRendererProps) {
   const preset = ASPECT_PRESETS[aspectRatio] || ASPECT_PRESETS['16:9'];
@@ -90,6 +98,8 @@ export function SlideRenderer({
     mode: 'drag' | 'resize';
     guides: SnapGuide[];
   } | null>(null);
+
+  const [typing, setTyping] = useState<TypingSession | null>(null);
 
   const scaleRef = useRef(scale);
   const presetRef = useRef(preset);
@@ -244,6 +254,60 @@ export function SlideRenderer({
   const inToPxY = (inches: number) => (inches / preset.heightIn) * preset.viewportH;
   const ptToPx = (pt: number) => (pt * (preset.viewportW / preset.widthIn)) / 72;
 
+  const startTyping = (
+    e: React.MouseEvent | React.KeyboardEvent,
+    start: TypingSession['start'],
+    cell?: TypingSession['cell']
+  ) => {
+    if (!interactive || !onType) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const point = 'clientX' in e ? { x: e.clientX, y: e.clientY } : undefined;
+    onStartTyping?.();
+    setTyping({ id: `${start.id}@${e.timeStamp}`, start, cell, point });
+  };
+
+  /** The place and size a text box needs for the text in it, so that PowerPoint shows the same lines. */
+  const fitBoxToText = (start: TextElement, content: HTMLElement) => {
+    const { whiteSpace, width } = content.style;
+    content.style.whiteSpace = 'pre';
+    content.style.width = 'max-content';
+    const textWidthIn = ((content.offsetWidth + 1) / preset.viewportW) * preset.widthIn;
+    const box = growOneLineBox(start, textWidthIn, preset.widthIn);
+    content.style.whiteSpace = box.noWrap ? 'pre' : 'pre-wrap';
+    content.style.width = `${inToPxX(box.w)}px`;
+    const textHeightIn = (content.offsetHeight / preset.viewportH) * preset.heightIn;
+    content.style.whiteSpace = whiteSpace;
+    content.style.width = width;
+    return { ...box, h: Math.max(start.h, round2(textHeightIn)) };
+  };
+
+  const typeInTextBox = (session: TypingSession, editor: HTMLElement) => {
+    const { start } = session;
+    const content = editor.parentElement;
+    if (start.kind !== 'text' || !content) return;
+    const runs = readTypedRuns(editor, start.runs);
+    const box = fitBoxToText(start, content);
+    const label = plainText(runs).trim().slice(0, 34) || 'Text box';
+    onType?.(start.id, session.id, (el) => (el.kind === 'text' ? { ...el, ...box, runs, label } : el));
+  };
+
+  const typeInCell = (session: TypingSession, editor: HTMLElement) => {
+    const { start, cell } = session;
+    if (!cell) return;
+    const text = plainText(readTypedRuns(editor, []));
+    onType?.(start.id, session.id, (el) =>
+      el.kind === 'table'
+        ? {
+            ...el,
+            rows: el.rows.map((row, r) =>
+              r === cell.row ? row.map((c, i) => (i === cell.col ? { ...c, text } : c)) : row
+            ),
+          }
+        : el
+    );
+  };
+
   return (
     <div
       ref={containerRef}
@@ -288,9 +352,11 @@ export function SlideRenderer({
           const width = Math.max(el.kind === 'line' ? 1 : 2, inToPxX(eff.w));
           const height = Math.max(el.kind === 'line' ? 1 : 2, inToPxY(eff.h));
           const isSelected = interactive && selectedIdSet.has(el.id);
+          const session = interactive && typing?.start.id === el.id ? typing : null;
           const outlineColor = BOX_COLORS[el.kind];
 
-          const interactiveProps = interactive
+          // While the user types, the keys and clicks belong to the text, not to the box around it
+          const interactiveProps = interactive && !session
             ? {
                 role: 'button' as const,
                 tabIndex: 0,
@@ -304,8 +370,13 @@ export function SlideRenderer({
                     additive: e.shiftKey || e.metaKey || e.ctrlKey,
                   });
                 },
+                onDoubleClick: (e: React.MouseEvent) => {
+                  if (el.kind === 'text') startTyping(e, el);
+                },
                 onKeyDown: (e: React.KeyboardEvent) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
+                  if (e.key === 'Enter' && isSelected && el.kind === 'text') {
+                    startTyping(e, el);
+                  } else if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     e.stopPropagation();
                     onSelectElement?.(el.id, {
@@ -573,6 +644,7 @@ export function SlideRenderer({
                             key={cIdx}
                             colSpan={cell.colspan}
                             rowSpan={cell.rowspan}
+                            onDoubleClick={(e) => startTyping(e, el, { row: rIdx, col: cIdx })}
                             style={{
                               boxSizing: 'border-box',
                               padding: cell.paddingPt
@@ -589,9 +661,22 @@ export function SlideRenderer({
                               borderTop: `${Math.max(1, ptToPx(cell.borderWidthPt ?? el.borderWidthPt))}px solid #${cell.borderColor ?? el.borderColor}`,
                               borderBottom: `${Math.max(1, ptToPx(cell.borderWidthPt ?? el.borderWidthPt))}px solid #${cell.borderColor ?? el.borderColor}`,
                               lineHeight: cell.lineHeight ?? 1.28,
+                              whiteSpace: 'pre-wrap',
                             }}
                           >
-                            {cell.text}
+                            {session?.cell?.row === rIdx && session.cell.col === cIdx ? (
+                              <SlideTextEditor
+                                key={session.id}
+                                label="Table cell text"
+                                point={session.point}
+                                onType={(editor) => typeInCell(session, editor)}
+                                onDone={() => setTyping(null)}
+                              >
+                                {cell.text}
+                              </SlideTextEditor>
+                            ) : (
+                              cell.text
+                            )}
                           </td>
                         ))}
                       </tr>
@@ -606,6 +691,32 @@ export function SlideRenderer({
           const displayAlign = el.align === 'justify' ? 'justify' : el.align;
           const justifyContent =
             el.valign === 'middle' ? 'center' : el.valign === 'bottom' ? 'flex-end' : 'flex-start';
+          const text = el.runs.map((run, idx) =>
+            run.breakLine ? (
+              <br key={idx} />
+            ) : (
+              <span
+                key={idx}
+                data-run={idx}
+                style={{
+                  fontWeight: (run.bold ?? el.bold) ? 700 : 400,
+                  fontStyle: (run.italic ?? el.italic) ? 'italic' : 'normal',
+                  textDecoration: [
+                    run.underline ? 'underline' : '',
+                    run.strike ? 'line-through' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined,
+                  color: run.color ? `#${run.color}` : `#${el.color}`,
+                  fontSize: run.fontSizePt ? `${ptToPx(run.fontSizePt)}px` : undefined,
+                  fontFamily: previewFontStack(run.fontFace || el.fontFace),
+                  letterSpacing: run.letterSpacingPt ? `${ptToPx(run.letterSpacingPt)}px` : undefined,
+                }}
+              >
+                {run.text}
+              </span>
+            )
+          );
 
           return (
             <div
@@ -637,40 +748,28 @@ export function SlideRenderer({
                 backgroundColor: el.fill ? rgbToCss(el.fill) : undefined,
                 wordBreak: 'normal',
                 overflowWrap: el.noWrap ? 'normal' : 'break-word',
-                whiteSpace: el.noWrap ? 'nowrap' : undefined,
               }}
             >
-              <div style={{ whiteSpace: el.noWrap ? 'nowrap' : undefined }}>
+              <div style={{ whiteSpace: el.noWrap ? 'pre' : 'pre-wrap' }}>
                 {el.bullet === 'bullet' && (
                   <span style={{ marginRight: '8px' }} aria-hidden="true">•</span>
                 )}
                 {el.bullet === 'number' && (
                   <span style={{ marginRight: '8px' }} aria-hidden="true">1.</span>
                 )}
-                {el.runs.map((run, idx) =>
-                  run.breakLine ? (
-                    <br key={idx} />
-                  ) : (
-                    <span
-                      key={idx}
-                      style={{
-                        fontWeight: (run.bold ?? el.bold) ? 700 : 400,
-                        fontStyle: (run.italic ?? el.italic) ? 'italic' : 'normal',
-                        textDecoration: [
-                          run.underline ? 'underline' : '',
-                          run.strike ? 'line-through' : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ') || undefined,
-                        color: run.color ? `#${run.color}` : `#${el.color}`,
-                        fontSize: run.fontSizePt ? `${ptToPx(run.fontSizePt)}px` : undefined,
-                        fontFamily: previewFontStack(run.fontFace || el.fontFace),
-                        letterSpacing: run.letterSpacingPt ? `${ptToPx(run.letterSpacingPt)}px` : undefined,
-                      }}
-                    >
-                      {run.text}
-                    </span>
-                  )
+                {session ? (
+                  <SlideTextEditor
+                    key={session.id}
+                    label="Slide text"
+                    inline={Boolean(el.bullet)}
+                    point={session.point}
+                    onType={(editor) => typeInTextBox(session, editor)}
+                    onDone={() => setTyping(null)}
+                  >
+                    {text}
+                  </SlideTextEditor>
+                ) : (
+                  text
                 )}
               </div>
             </div>
@@ -678,7 +777,7 @@ export function SlideRenderer({
         })}
 
         {/* Selection Resize Handles Overlay (only when interactive + editable) */}
-        {interactive && onCommitBounds && selectedEl && (() => {
+        {interactive && onCommitBounds && selectedEl && !typing && (() => {
           const b = getEffectiveBounds(selectedEl);
           const left = inToPxX(b.x);
           const top = inToPxY(b.y);
