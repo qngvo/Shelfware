@@ -16,7 +16,7 @@ const picture: ImageElement = {
 };
 const slide = (id: string, elements: SlideElement[]): SlideData => ({ id, index: 0, title: id, background: { color: "FFFFFF" }, elements });
 const deck: SlideData[] = [
-  slide("Cover", [text("Title", 1), text("Label", 3), text("Corner", 0, { x: 0, y: 6.9 }), picture]),
+  slide("Cover", [text("Title", 1), text("Label", 3), text("Corner", 0, { x: 0, y: 6.9, w: 0.2 }), picture]),
   slide("Growth", [
     text("Heading", 1),
     {
@@ -279,7 +279,7 @@ test("typing a chart title is one step", async () => {
   assert.equal(chart.kind === "chart" && chart.title, "Revenue");
 });
 
-test("an arrow key at the edge of the slide adds no step", async () => {
+test("an arrow key that cannot move the object any further adds no step", async () => {
   await onSlide("Corner").click();
   await page.keyboard.press("ArrowLeft");
   assert.equal(await undoButton().isDisabled(), true);

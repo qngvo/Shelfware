@@ -26,7 +26,7 @@ import { GuideView } from './GuideView';
 import { HtmlSourcePreview } from './HtmlSourcePreview';
 import { EditorChatPanel } from './EditorChatPanel';
 import { SlideFilmstrip } from './SlideFilmstrip';
-import { SlideRenderer } from './SlideRenderer';
+import { SlideRenderer, type SlideView } from './SlideRenderer';
 import { TemplatesView } from './TemplatesView';
 import { HTML_TEMPLATES } from '@/lib/converter/templates';
 import { ASPECT_PRESETS, computeDeckSummary } from '@/lib/converter/convertUtils';
@@ -34,7 +34,6 @@ import { extractSlidesFromHtml } from '@/lib/converter/domExtractor';
 import { deckColors } from '@/lib/converter/deckColors';
 import {
   alignElements,
-  applyArrowNudge,
   autoAlignAndDistribute,
   boundsEqual,
   changeElements,
@@ -69,6 +68,7 @@ import {
 } from '@/lib/converter/editorAiUtils';
 import { commandFor, focusOf } from '@/lib/converter/shortcuts';
 import { analyzeSlideWithVisionQa } from '@/lib/converter/slideSnapshot';
+import { moveTogether, nudgeBy } from '@/lib/converter/transform';
 import {
   DEFAULT_OPTIONS,
   generateRecordId,
@@ -236,6 +236,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const optionsMenuRef = useRef<HTMLDivElement>(null);
+  const slideViewRef = useRef<SlideView>(null);
   const parseRunIdRef = useRef<number>(0);
   const qaRunIdRef = useRef<number>(0);
   const autoDetectNextRef = useRef<boolean>(false);
@@ -555,19 +556,6 @@ function Converter({ initial }: { initial: StoredDraft }) {
     [activeSlide, activeSlideIndex, options.aspectRatio, commitSlidesChange]
   );
 
-  const handleCommitBounds = useCallback(
-    (elementId: string, bounds: ElementBounds) => {
-      handleUpdateElement(elementId, (el) => ({
-        ...el,
-        x: bounds.x,
-        y: bounds.y,
-        w: bounds.w,
-        h: bounds.h,
-      }));
-    },
-    [handleUpdateElement]
-  );
-
   const handleSelectElement = useCallback(
     (id: string | null, opts?: { additive?: boolean }) => {
       if (id === null) {
@@ -755,19 +743,23 @@ function Converter({ initial }: { initial: StoredDraft }) {
         return;
       }
 
-      if (selectedElementIds.length === 0 || !activeSlide) return;
+      // Behind the original HTML the slide cannot be seen, so no key may change it there
+      if (!activeSlide || previewMode === 'html') return;
+      if (command === 'selectAll') {
+        e.preventDefault();
+        setSelectedElementIds(activeSlide.elements.filter((el) => !el.hidden).map((el) => el.id));
+        return;
+      }
+      if (selectedElementIds.length === 0) return;
       if (command === 'nudge') {
         e.preventDefault();
-        const updates = new Map<string, ElementBounds>();
-        for (const el of activeSlide.elements) {
-          if (!selectedElementIds.includes(el.id)) continue;
-          updates.set(
-            el.id,
-            applyArrowNudge(el, e.key as Parameters<typeof applyArrowNudge>[1], e.shiftKey, activePreset.widthIn, activePreset.heightIn)
-          );
-        }
+        const { dx, dy } = nudgeBy(e.key, e.shiftKey);
+        const items = activeSlide.elements.filter((el) => selectedElementIds.includes(el.id));
         // A held key, or some quick presses, are one step for Undo
-        handleApplyBatchBounds(updates, stepFor(`move ${selectedElementIds.join(' ')}`, e.timeStamp));
+        handleApplyBatchBounds(
+          moveTogether(items, dx, dy, { w: activePreset.widthIn, h: activePreset.heightIn }),
+          stepFor(`move ${selectedElementIds.join(' ')}`, e.timeStamp)
+        );
       } else if (command === 'delete') {
         e.preventDefault();
         handleDeleteSelected();
@@ -782,6 +774,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     route,
     showExportModal,
     showOptionsMenu,
+    previewMode,
     selectedElementIds,
     activeSlide,
     activePreset.widthIn,
@@ -1598,7 +1591,10 @@ function Converter({ initial }: { initial: StoredDraft }) {
             {/* Center Preview Stage */}
             <main className="flex flex-1 flex-col min-w-0 lg:overflow-hidden">
               {/* Canvas Stage */}
-              <div className="stage-backdrop studio-scroll flex flex-1 overflow-auto p-4 md:p-6 min-h-[360px] lg:min-h-0">
+              <div
+                className="stage-backdrop studio-scroll flex flex-1 overflow-auto p-4 md:p-6 min-h-[360px] lg:min-h-0"
+                onPointerDown={(e) => slideViewRef.current?.startSelecting(e)}
+              >
               {!activeSlide ? (
                 <div className="m-auto max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center shadow-xs">
                   <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
@@ -1653,6 +1649,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
                     </div>
                     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
                       <SlideRenderer
+                        ref={slideViewRef}
                         slide={activeSlide}
                         aspectRatio={options.aspectRatio}
                         selectedElementIds={selectedElementIds}
@@ -1662,7 +1659,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
                           handleSelectElement(id, opts);
                           if (id) setShowInspector(true);
                         }}
-                        onCommitBounds={handleCommitBounds}
+                        onSelectElements={setSelectedElementIds}
+                        onCommitBounds={handleApplyBatchBounds}
                       />
                     </div>
                   </div>
@@ -1702,6 +1700,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
                     className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md"
                   >
                     <SlideRenderer
+                      ref={slideViewRef}
                       slide={activeSlide}
                       aspectRatio={options.aspectRatio}
                       selectedElementIds={selectedElementIds}
@@ -1711,7 +1710,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         handleSelectElement(id, opts);
                         if (id) openInspectorSoon();
                       }}
-                      onCommitBounds={handleCommitBounds}
+                      onSelectElements={setSelectedElementIds}
+                      onCommitBounds={handleApplyBatchBounds}
                       onStartTyping={() => window.clearTimeout(inspectorTimerRef.current)}
                       onEdit={(id, step, updater) => handleUpdateElement(id, updater, step)}
                       onUndo={handleUndo}

@@ -2,15 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   alignElements,
-  applyArrowNudge,
-  applyDragDelta,
-  applyResizeHandle,
   autoAlignAndDistribute,
   changeElements,
   clampSidebarWidth,
   computeSelectionBounds,
   computeSnapGuides,
   snapEdge,
+  snapInRatio,
   snapResize,
   createHistory,
   createStepNamer,
@@ -23,71 +21,6 @@ import {
   undoHistory,
 } from './editorUtils.ts';
 import type { ShapeElement, SlideData } from './types.ts';
-
-test('applyDragDelta moves element and clamps within slide bounds', () => {
-  const start = { x: 1, y: 1, w: 3, h: 2 };
-  assert.deepEqual(applyDragDelta(start, 0.5, -0.25, 13.333, 7.5), {
-    x: 1.5,
-    y: 0.75,
-    w: 3,
-    h: 2,
-  });
-
-  // Clamps to bottom-right edge
-  assert.deepEqual(applyDragDelta(start, 20, 20, 13.333, 7.5), {
-    x: 10.333,
-    y: 5.5,
-    w: 3,
-    h: 2,
-  });
-
-  // Clamps to top-left edge
-  assert.deepEqual(applyDragDelta(start, -10, -5, 13.333, 7.5), {
-    x: 0,
-    y: 0,
-    w: 3,
-    h: 2,
-  });
-});
-
-test('applyResizeHandle resizes from corners and enforces minimum size', () => {
-  const start = { x: 2, y: 2, w: 4, h: 2 };
-
-  assert.deepEqual(applyResizeHandle(start, 'se', 1, 0.5, 13.333, 7.5), {
-    x: 2,
-    y: 2,
-    w: 5,
-    h: 2.5,
-  });
-
-  assert.deepEqual(applyResizeHandle(start, 'nw', -0.5, -0.5, 13.333, 7.5), {
-    x: 1.5,
-    y: 1.5,
-    w: 4.5,
-    h: 2.5,
-  });
-
-  // Enforces min width when dragged past opposite edge
-  const shrunk = applyResizeHandle(start, 'e', -10, 0, 13.333, 7.5, { minSizeIn: 0.1 });
-  assert.equal(shrunk.x, 2);
-  assert.equal(shrunk.w, 0.1);
-});
-
-test('applyResizeHandle preserves aspect ratio when locked', () => {
-  const start = { x: 1, y: 1, w: 4, h: 2 }; // 2:1
-  const resized = applyResizeHandle(start, 'se', 2, 0.1, 13.333, 7.5, {
-    lockAspectRatio: true,
-  });
-  assert.equal(resized.w, 6);
-  assert.equal(resized.h, 3);
-});
-
-test('applyArrowNudge applies fine and Shift nudge steps with clamping', () => {
-  const el = { x: 1, y: 1, w: 2, h: 1 };
-  assert.equal(applyArrowNudge(el, 'ArrowRight', false, 10, 7.5).x, 1.05);
-  assert.equal(applyArrowNudge(el, 'ArrowDown', true, 10, 7.5).y, 1.2);
-  assert.equal(applyArrowNudge({ x: 0.01, y: 0, w: 2, h: 1 }, 'ArrowLeft', false, 10, 7.5).x, 0);
-});
 
 test('history stack handles push, undo, redo, branch reset, and limit', () => {
   let h = createHistory(0, 3);
@@ -258,6 +191,33 @@ test('computeSnapGuides picks the closest candidate when multiple are within thr
 
   assert.equal(result.bounds.x, 2.02);
   assert.ok(result.guides.some((g) => g.axis === 'x' && g.position === 2.02));
+});
+
+test('computeSnapGuides can snap in one direction only, for a move in a straight line', () => {
+  const candidates = [{ id: 'other', x: 5, y: 1, w: 2, h: 1 }];
+  const { bounds, guides } = computeSnapGuides({ x: 5.05, y: 1.05, w: 1, h: 1 }, candidates, 13.333, 7.5, 0.12, 'x');
+  assert.deepEqual([bounds.x, bounds.y], [5, 1.05]);
+  assert.deepEqual([...new Set(guides.map((g) => g.axis))], ['x']);
+});
+
+test('computeSnapGuides leaves an object that hangs over the edge of the slide where it is', () => {
+  const over = { x: -0.6, y: 6.7, w: 2, h: 1.2 };
+  assert.deepEqual(computeSnapGuides(over, [], 13.333, 7.5, 0.12), { bounds: over, guides: [] });
+});
+
+test('snapInRatio snaps the nearest edge and keeps the proportions', () => {
+  // The right edge is 0.05 away from the box at 6, the bottom edge is 0.1 away from its bottom at 3.6
+  const box = { id: 'box', x: 6, y: 1, w: 3, h: 2.6 };
+  const { bounds, guides } = snapInRatio({ x: 1.95, y: 1.5, w: 4, h: 2 }, 'se', [box], 13.333, 7.5);
+  assert.deepEqual(bounds, { x: 1.95, y: 1.5, w: 4.05, h: 2.025 });
+  assert.deepEqual(guides.map((g) => [g.axis, g.position]), [['x', 6]]);
+});
+
+test('snapInRatio on a top left corner keeps the bottom right corner where it is', () => {
+  const { bounds } = snapInRatio({ x: 1.05, y: 2, w: 4, h: 2 }, 'nw', [{ id: 'title', x: 1, y: 0.5, w: 3, h: 0.5 }], 13.333, 7.5);
+  assert.deepEqual(bounds, { x: 1, y: 1.975, w: 4.05, h: 2.025 });
+  const far = { x: 2, y: 2.4, w: 4, h: 2 };
+  assert.deepEqual(snapInRatio(far, 'nw', [], 13.333, 7.5), { bounds: far, guides: [] });
 });
 
 test('clampSidebarWidth bounds drag-resized column widths to safe ranges', () => {

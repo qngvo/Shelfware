@@ -1,25 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type Ref } from 'react';
+import { createPortal } from 'react-dom';
 import { ASPECT_PRESETS, rgbToCss, round2 } from '@/lib/converter/convertUtils';
 import {
-  applyDragDelta,
-  applyResizeHandle,
-  boundsEqual,
   computeSelectionBounds,
-  computeSnapGuides,
-  newStep,
   snapEdge,
-  snapResize,
   type ElementBounds,
-  type ElementBoundsEntry,
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
 import { growOneLineBox, plainText, readTypedRuns } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
 import { ChartPreview } from './ChartPreview';
-import { visibleText } from './measureText';
 import { SlideTable } from './SlideTable';
 import { SlideTextEditor } from './SlideTextEditor';
+import { useSlidePointer } from './useSlidePointer';
 import type {
   AspectRatioKey,
   SlideData,
@@ -27,14 +21,22 @@ import type {
   TextElement,
 } from '@/lib/converter/types';
 
+export interface SlideView {
+  /** Draws a box to select objects. The area around the slide calls this, so that a box can start there. */
+  startSelecting: (e: PointerEvent) => void;
+}
+
 interface SlideRendererProps {
+  ref?: Ref<SlideView>;
   slide: SlideData;
   aspectRatio: AspectRatioKey;
   selectedElementIds?: string[];
   showBoxes?: boolean;
   interactive?: boolean;
   onSelectElement?: (id: string | null, opts?: { additive?: boolean }) => void;
-  onCommitBounds?: (id: string, bounds: ElementBounds) => void;
+  onSelectElements?: (ids: string[]) => void;
+  /** New places and sizes, for one object or many. All changes with the same `step` are one step for Undo. */
+  onCommitBounds?: (updates: Map<string, ElementBounds>, step: string) => void;
   onStartTyping?: () => void;
   /** Runs on every key and every change of a table. All changes with the same `step` are one step for Undo. */
   onEdit?: (id: string, step: string, updater: (el: SlideElement) => SlideElement) => void;
@@ -52,21 +54,6 @@ interface TypingSession {
   point?: { x: number; y: number };
 }
 
-interface DragSession {
-  mode: 'drag' | 'resize';
-  elementId: string;
-  handle?: ResizeHandle;
-  startClientX: number;
-  startClientY: number;
-  startBounds: ElementBounds;
-  currentBounds: ElementBounds;
-  hasMoved: boolean;
-  isLine: boolean;
-  isImage: boolean;
-  isTable: boolean;
-  snapCandidates: ElementBoundsEntry[];
-}
-
 const BOX_HANDLES: Array<{ id: ResizeHandle; xPct: number; yPct: number; cursor: string; label: string }> = [
   { id: 'nw', xPct: 0, yPct: 0, cursor: 'nwse-resize', label: 'top-left' },
   { id: 'n', xPct: 50, yPct: 0, cursor: 'ns-resize', label: 'top' },
@@ -77,6 +64,9 @@ const BOX_HANDLES: Array<{ id: ResizeHandle; xPct: number; yPct: number; cursor:
   { id: 'sw', xPct: 0, yPct: 100, cursor: 'nesw-resize', label: 'bottom-left' },
   { id: 'w', xPct: 0, yPct: 50, cursor: 'ew-resize', label: 'left' },
 ];
+
+/** How far beside a line the mouse still hits it, in pixels of the screen. */
+const LINE_HIT_PX = 4;
 
 const BOX_COLORS: Record<SlideElement['kind'], string> = {
   text: '#1d4ed8',
@@ -89,12 +79,14 @@ const BOX_COLORS: Record<SlideElement['kind'], string> = {
 };
 
 export function SlideRenderer({
+  ref,
   slide,
   aspectRatio,
   selectedElementIds = [],
   showBoxes = false,
   interactive = false,
   onSelectElement,
+  onSelectElements,
   onCommitBounds,
   onStartTyping,
   onEdit,
@@ -105,32 +97,10 @@ export function SlideRenderer({
   const preset = ASPECT_PRESETS[aspectRatio] || ASPECT_PRESETS['16:9'];
   const containerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
-  const dragSessionRef = useRef<DragSession | null>(null);
-  const suppressClickRef = useRef(false);
-  const [livePreview, setLivePreview] = useState<{
-    elementId: string;
-    bounds: ElementBounds;
-    mode: 'drag' | 'resize';
-    guides: SnapGuide[];
-  } | null>(null);
-
   const [typing, setTyping] = useState<TypingSession | null>(null);
   const [isTableBusy, setIsTableBusy] = useState(false);
-  /** The last step that gave a table another size. */
-  const [tableResize, setTableResize] = useState<string | null>(null);
   /** Guides for a line inside a table that the user drags. */
   const [lineGuides, setLineGuides] = useState<SnapGuide[]>([]);
-
-  const scaleRef = useRef(scale);
-  const presetRef = useRef(preset);
-  const onCommitBoundsRef = useRef(onCommitBounds);
-  const onEditRef = useRef(onEdit);
-  useEffect(() => {
-    scaleRef.current = scale;
-    presetRef.current = preset;
-    onCommitBoundsRef.current = onCommitBounds;
-    onEditRef.current = onEdit;
-  }, [scale, preset, onCommitBounds, onEdit]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -145,167 +115,31 @@ export function SlideRenderer({
     return () => ro.disconnect();
   }, [preset.viewportW]);
 
-  useEffect(() => {
-    if (!interactive) return;
-
-    const handlePointerMove = (e: PointerEvent) => {
-      const session = dragSessionRef.current;
-      if (!session) return;
-      const dxPx = e.clientX - session.startClientX;
-      const dyPx = e.clientY - session.startClientY;
-      if (!session.hasMoved && Math.hypot(dxPx, dyPx) < 3) return;
-      session.hasMoved = true;
-
-      const activeScale = Math.max(0.05, scaleRef.current);
-      const p = presetRef.current;
-      const dxIn = (dxPx / activeScale) * (p.widthIn / p.viewportW);
-      const dyIn = (dyPx / activeScale) * (p.heightIn / p.viewportH);
-
-      const rawBounds =
-        session.mode === 'drag'
-          ? applyDragDelta(session.startBounds, dxIn, dyIn, p.widthIn, p.heightIn)
-          : applyResizeHandle(
-              session.startBounds,
-              session.handle || 'se',
-              dxIn,
-              dyIn,
-              p.widthIn,
-              p.heightIn,
-              {
-                isLine: session.isLine,
-                lockAspectRatio: session.isImage && e.shiftKey,
-              }
-            );
-
-      // Shift keeps the shape of a picture; snapping one edge would change it
-      const isFree = e.altKey || (session.mode === 'resize' && session.isImage && e.shiftKey);
-      const snapped = isFree
-        ? { bounds: rawBounds, guides: [] as SnapGuide[] }
-        : session.mode === 'drag'
-          ? computeSnapGuides(rawBounds, session.snapCandidates, p.widthIn, p.heightIn)
-          : snapResize(rawBounds, session.handle || 'se', session.snapCandidates, p.widthIn, p.heightIn);
-
-      session.currentBounds = snapped.bounds;
-      setLivePreview({
-        elementId: session.elementId,
-        bounds: snapped.bounds,
-        mode: session.mode,
-        guides: snapped.guides,
-      });
-    };
-
-    const handlePointerUp = () => {
-      const session = dragSessionRef.current;
-      if (!session) return;
-      dragSessionRef.current = null;
-      setLivePreview(null);
-      if (!session.hasMoved) return;
-      // The end of a drag is no click, also when an edge snapped and the pointer is next to it
-      suppressClickRef.current = true;
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 50);
-      const { elementId, currentBounds } = session;
-      if (boundsEqual(session.startBounds, currentBounds)) return;
-      if (session.isTable && session.mode === 'resize' && onEditRef.current) {
-        // The text can need more height than the new size has. The table then adds it in the same step
-        const step = newStep();
-        setTableResize(step);
-        onEditRef.current(elementId, step, (el) => ({ ...el, ...currentBounds }));
-      } else {
-        onCommitBoundsRef.current?.(session.elementId, session.currentBounds);
-      }
-    };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerUp);
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerUp);
-    };
-  }, [interactive]);
-
-  /** The other objects, as the user sees them. A text without a box around it is only its letters. */
-  const neighborsOf = (id: string): ElementBoundsEntry[] => {
-    const slideBox = containerRef.current?.getBoundingClientRect();
-    const [perX, perY] = slideBox ? [preset.widthIn / slideBox.width, preset.heightIn / slideBox.height] : [0, 0];
-    return slide.elements
-      .filter((item) => !item.hidden && item.id !== id)
-      .map((item) => {
-        const box = { id: item.id, x: item.x, y: item.y, w: item.w, h: item.h };
-        if (!slideBox || item.kind !== 'text' || item.fill || item.border) return box;
-        const drawn = containerRef.current?.querySelector(`[data-text="${CSS.escape(item.id)}"]`);
-        const letters = drawn && visibleText(drawn);
-        if (!letters) return box;
-        return {
-          id: item.id,
-          x: (letters.left - slideBox.left) * perX,
-          y: (letters.top - slideBox.top) * perY,
-          w: (letters.right - letters.left) * perX,
-          h: (letters.bottom - letters.top) * perY,
-        };
-      });
-  };
-
-  const startDrag = (e: React.PointerEvent, el: SlideElement) => {
-    if (!interactive || !onCommitBounds || e.button !== 0) return;
-    if (e.shiftKey || e.metaKey || e.ctrlKey) {
-      // Let click handler toggle multi-selection cleanly without starting a drag
-      return;
-    }
-    e.stopPropagation();
-    const alreadyMultiSelected = selectedElementIds.length > 1 && selectedElementIds.includes(el.id);
-    if (!alreadyMultiSelected) {
-      onSelectElement?.(el.id, { additive: false });
-    }
-    dragSessionRef.current = {
-      mode: 'drag',
-      elementId: el.id,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startBounds: { x: el.x, y: el.y, w: el.w, h: el.h },
-      currentBounds: { x: el.x, y: el.y, w: el.w, h: el.h },
-      hasMoved: false,
-      isLine: el.kind === 'line',
-      isImage: el.kind === 'image',
-      isTable: el.kind === 'table',
-      snapCandidates: neighborsOf(el.id),
-    };
-  };
-
-  const startResize = (e: React.PointerEvent, el: SlideElement, handle: ResizeHandle) => {
-    if (!interactive || !onCommitBounds || e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    dragSessionRef.current = {
-      mode: 'resize',
-      elementId: el.id,
-      handle,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startBounds: { x: el.x, y: el.y, w: el.w, h: el.h },
-      currentBounds: { x: el.x, y: el.y, w: el.w, h: el.h },
-      hasMoved: false,
-      isLine: el.kind === 'line',
-      isImage: el.kind === 'image',
-      isTable: el.kind === 'table',
-      snapCandidates: neighborsOf(el.id),
-    };
-  };
+  const { live, selecting, resized, startMove, startResize, startSelecting, neighborsOf } = useSlidePointer({
+    slide,
+    preset,
+    slideRef: containerRef,
+    selectedIds: selectedElementIds,
+    isOn: interactive && Boolean(onCommitBounds),
+    onSelect: (ids) => {
+      if (ids.length === 1) onSelectElement?.(ids[0]);
+      else onSelectElements?.(ids);
+    },
+    onCommit: (updates, step) => onCommitBounds?.(updates, step),
+  });
+  useImperativeHandle(ref, () => ({ startSelecting }));
 
   const sorted = [...slide.elements].filter((e) => !e.hidden).sort((a, b) => a.zIndex - b.zIndex);
-  const selectedIdSet = new Set(interactive ? selectedElementIds : []);
+  const selectedIdSet = new Set(!interactive ? [] : (selecting?.ids ?? selectedElementIds));
   const selectedElements = interactive ? sorted.filter((e) => selectedIdSet.has(e.id)) : [];
-  const selectedEl = selectedElements.length === 1 ? selectedElements[0] : null;
+  const selectedEl = selectedElements.length === 1 && !selecting ? selectedElements[0] : null;
 
   const getEffectiveBounds = (el: SlideElement): ElementBounds =>
-    livePreview && livePreview.elementId === el.id
-      ? livePreview.bounds
-      : { x: el.x, y: el.y, w: el.w, h: el.h };
+    live?.bounds.get(el.id) ?? { x: el.x, y: el.y, w: el.w, h: el.h };
 
-  const guides = livePreview?.guides ?? lineGuides;
+  const guides = live?.guides ?? lineGuides;
+  /** The frame around all that is selected. */
+  const selectionFrame = computeSelectionBounds(selectedElements.map((el) => ({ id: el.id, ...getEffectiveBounds(el) })));
 
   const inToPxX = (inches: number) => (inches / preset.widthIn) * preset.viewportW;
   const inToPxY = (inches: number) => (inches / preset.heightIn) * preset.viewportH;
@@ -356,11 +190,7 @@ export function SlideRenderer({
         aspectRatio: `${preset.viewportW} / ${preset.viewportH}`,
         backgroundColor: `#${slide.background.color || 'FFFFFF'}`,
       }}
-      onClick={(e) => {
-        if (interactive && e.target === e.currentTarget && onSelectElement && !suppressClickRef.current) {
-          onSelectElement(null);
-        }
-      }}
+      onPointerDown={startSelecting}
     >
       <div
         className="absolute top-0 left-0 origin-top-left"
@@ -369,11 +199,6 @@ export function SlideRenderer({
           height: `${preset.viewportH}px`,
           transform: `scale(${scale})`,
           backgroundColor: `#${slide.background.color || 'FFFFFF'}`,
-        }}
-        onClick={(e) => {
-          if (interactive && e.target === e.currentTarget && onSelectElement && !suppressClickRef.current) {
-            onSelectElement(null);
-          }
         }}
       >
         {slide.background.gradientDataUrl && (
@@ -396,36 +221,38 @@ export function SlideRenderer({
           const outlineColor = BOX_COLORS[el.kind];
 
           // While the user types, the keys and clicks belong to the text, not to the box around it
-          const interactiveProps = interactive && !session
-            ? {
-                role: 'button' as const,
-                tabIndex: 0,
-                'aria-pressed': isSelected,
-                'aria-label': `Select ${el.kind}: ${el.label || el.id}`,
-                onPointerDown: (e: React.PointerEvent) => startDrag(e, el),
-                onClick: (e: React.MouseEvent) => {
-                  e.stopPropagation();
-                  if (suppressClickRef.current) return;
-                  onSelectElement?.(el.id, {
-                    additive: e.shiftKey || e.metaKey || e.ctrlKey,
-                  });
-                },
-                onDoubleClick: (e: React.MouseEvent) => {
-                  if (el.kind === 'text') startTyping(e, el);
-                },
-                onKeyDown: (e: React.KeyboardEvent) => {
-                  if (e.key === 'Enter' && isSelected && el.kind === 'text') {
-                    startTyping(e, el);
-                  } else if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
+          const interactiveProps = session
+            ? { onPointerDown: (e: PointerEvent) => e.stopPropagation() }
+            : !interactive
+              ? {}
+              : {
+                  role: 'button' as const,
+                  tabIndex: 0,
+                  'data-object': el.kind,
+                  'aria-pressed': isSelected,
+                  'aria-label': `Select ${el.kind}: ${el.label || el.id}`,
+                  onPointerDown: (e: PointerEvent) => startMove(e, el),
+                  onClick: (e: React.MouseEvent) => {
                     e.stopPropagation();
                     onSelectElement?.(el.id, {
                       additive: e.shiftKey || e.metaKey || e.ctrlKey,
                     });
-                  }
-                },
-              }
-            : {};
+                  },
+                  onDoubleClick: (e: React.MouseEvent) => {
+                    if (el.kind === 'text') startTyping(e, el);
+                  },
+                  onKeyDown: (e: React.KeyboardEvent) => {
+                    if (e.key === 'Enter' && isSelected && el.kind === 'text') {
+                      startTyping(e, el);
+                    } else if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectElement?.(el.id, {
+                        additive: e.shiftKey || e.metaKey || e.ctrlKey,
+                      });
+                    }
+                  },
+                };
 
           const selectionOutline = isSelected
             ? `2px solid #1d4ed8`
@@ -475,6 +302,8 @@ export function SlideRenderer({
 
           if (el.kind === 'line') {
             const strokePx = Math.max(1, ptToPx(el.widthPt));
+            // A line is thin. The mouse can hit it a little beside it too
+            const hitPx = LINE_HIT_PX / Math.max(0.25, scale);
             const isHoriz = el.orientation === 'horizontal';
             const isVert = el.orientation === 'vertical';
             const colorCss = rgbToCss({ hex: el.color, alpha: el.alpha });
@@ -497,7 +326,9 @@ export function SlideRenderer({
                     outline: selectionOutline,
                     outlineOffset: '2px',
                   }}
-                />
+                >
+                  {interactive && <span style={{ position: 'absolute', inset: -hitPx }} />}
+                </div>
               );
             }
 
@@ -524,6 +355,8 @@ export function SlideRenderer({
                   width: boxW + pad * 2,
                   height: boxH + pad * 2,
                   outline: selectionOutline,
+                  // Only the line itself takes the mouse, not the empty corners of its box
+                  pointerEvents: 'none',
                 }}
               >
                 <svg width="100%" height="100%" style={{ overflow: 'visible', display: 'block' }}>
@@ -550,6 +383,9 @@ export function SlideRenderer({
                     markerStart={el.arrowStart === 'triangle' ? `url(#${markerStartId})` : undefined}
                     markerEnd={el.arrowEnd === 'triangle' ? `url(#${markerEndId})` : undefined}
                   />
+                  {interactive && (
+                    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={strokePx + 2 * hitPx} style={{ pointerEvents: 'stroke' }} />
+                  )}
                 </svg>
               </div>
             );
@@ -659,20 +495,19 @@ export function SlideRenderer({
                 scale={scale}
                 hasTools={interactive && Boolean(onEdit)}
                 isSelected={selectedEl?.id === el.id}
-                isMoving={livePreview?.elementId === el.id}
+                isMoving={Boolean(live?.bounds.has(el.id))}
                 outline={selectionOutline}
                 frameProps={interactiveProps}
                 className={interactive ? 'cursor-pointer focus:outline-none' : 'pointer-events-none'}
                 deckColors={deckColors}
-                wasMoved={() => suppressClickRef.current}
                 onSelect={() => onSelectElement?.(el.id)}
                 onEdit={(step, change) => onEdit?.(el.id, step, (now) => (now.kind === 'table' ? change(now) : now))}
                 onUndo={onUndo}
                 onStartTyping={onStartTyping}
                 onBusy={setIsTableBusy}
-                resizeStep={tableResize}
+                resizeStep={resized?.ids.includes(el.id) ? resized.step : null}
                 getSnap={() => {
-                  const neighbors = neighborsOf(el.id);
+                  const neighbors = neighborsOf([el.id]);
                   return (axis, position, cross) => snapEdge(axis, position, cross, neighbors, preset.widthIn, preset.heightIn, { onlyObjects: true });
                 }}
                 onGuides={setLineGuides}
@@ -771,20 +606,21 @@ export function SlideRenderer({
         })}
 
         {/* Selection Resize Handles Overlay (only when interactive + editable) */}
-        {interactive && onCommitBounds && selectedEl && !typing && !isTableBusy && (() => {
-          const b = getEffectiveBounds(selectedEl);
+        {interactive && onCommitBounds && selectionFrame && !selecting && !typing && !isTableBusy && (() => {
+          const b = selectionFrame;
           const left = inToPxX(b.x);
           const top = inToPxY(b.y);
-          const isLine = selectedEl.kind === 'line';
+          const line = selectedEl?.kind === 'line' ? selectedEl : null;
+          const isLine = line !== null;
+          const name = selectedEl ? selectedEl.label || selectedEl.kind : 'the selection';
           const width = Math.max(isLine ? 4 : 6, inToPxX(b.w));
           const height = Math.max(isLine ? 4 : 6, inToPxY(b.h));
           const handleSizePx = Math.round(9 / Math.max(0.25, scale));
-          const handles = isLine
-            ? selectedEl.orientation === 'vertical'
+          const handles = line
+            ? line.orientation === 'vertical'
               ? BOX_HANDLES.filter((h) => h.id === 'n' || h.id === 's')
               : BOX_HANDLES.filter((h) => h.id === 'w' || h.id === 'e')
             : BOX_HANDLES;
-          const isActiveDrag = livePreview?.elementId === selectedEl.id;
 
           return (
             <div
@@ -792,20 +628,19 @@ export function SlideRenderer({
               className="pointer-events-none absolute"
               style={{
                 left,
-                top: isLine && selectedEl.orientation === 'horizontal' ? top - 2 : top,
+                top: line?.orientation === 'horizontal' ? top - 2 : top,
                 width,
-                height: isLine && selectedEl.orientation === 'horizontal' ? 4 : height,
+                height: line?.orientation === 'horizontal' ? 4 : height,
                 zIndex: 9999,
               }}
             >
-              {!(isActiveDrag && livePreview?.mode === 'drag') && handles.map((h) => (
+              {live?.mode !== 'move' && handles.map((h) => (
                 <button
                   key={h.id}
                   type="button"
                   data-handle={h.id}
-                  aria-label={`Resize ${selectedEl.label || selectedEl.kind} ${h.label}`}
-                  // eslint-disable-next-line react-hooks/refs -- runs on pointer down, not while drawing
-                  onPointerDown={(e) => startResize(e, selectedEl, h.id)}
+                  aria-label={`Resize ${name} ${h.label}`}
+                  onPointerDown={(e) => startResize(e, h.id)}
                   onClick={(e) => e.stopPropagation()}
                   className="pointer-events-auto absolute rounded-[2px] border border-blue-700 bg-white shadow-xs hover:bg-blue-50 focus:outline-none"
                   style={{
@@ -819,7 +654,7 @@ export function SlideRenderer({
                 />
               ))}
 
-              {isActiveDrag && (
+              {live && (
                 <span
                   data-testid="live-bounds-readout"
                   className="pointer-events-none absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-900 px-2 py-0.5 font-mono text-white shadow-md tabular-nums"
@@ -835,10 +670,8 @@ export function SlideRenderer({
           );
         })()}
         {/* Union bounding outline for 2+ selected elements */}
-        {interactive && selectedElements.length >= 2 && (() => {
-          const union = computeSelectionBounds(
-            selectedElements.map((el) => ({ id: el.id, ...getEffectiveBounds(el) }))
-          );
+        {interactive && selectedElements.length >= 2 && !selecting && (() => {
+          const union = selectionFrame;
           if (!union) return null;
           return (
             <div
@@ -926,6 +759,25 @@ export function SlideRenderer({
           );
         })()}
       </div>
+      {/* On top of the page, because it can start beside the slide */}
+      {selecting &&
+        createPortal(
+          <div
+            data-testid="selection-box"
+            style={{
+              position: 'fixed',
+              left: selecting.left,
+              top: selecting.top,
+              width: selecting.width,
+              height: selecting.height,
+              border: '1px solid #1d4ed8',
+              backgroundColor: 'rgba(29, 78, 216, 0.1)',
+              pointerEvents: 'none',
+              zIndex: 40,
+            }}
+          />,
+          document.body
+        )}
     </div>
   );
 }

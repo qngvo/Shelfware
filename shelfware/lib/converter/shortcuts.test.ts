@@ -18,7 +18,7 @@ const press = (keys: string, focus: Focus) => {
 
 test('on the slide every key has its command', () => {
   const expected = {
-    'Ctrl+z': 'undo', 'Cmd+z': 'undo', 'Ctrl+Shift+Z': 'redo', 'Ctrl+y': 'redo', 'Ctrl+s': 'save', 'Ctrl+S': 'save',
+    'Ctrl+z': 'undo', 'Cmd+z': 'undo', 'Ctrl+Shift+Z': 'redo', 'Ctrl+y': 'redo', 'Ctrl+s': 'save', 'Ctrl+S': 'save', 'Ctrl+a': 'selectAll', 'Cmd+a': 'selectAll',
     Delete: 'delete', Backspace: 'delete', Escape: 'clear', ArrowLeft: 'nudge', 'Shift+ArrowDown': 'nudge',
   };
   for (const [keys, command] of Object.entries(expected)) assert.equal(press(keys, 'slide'), command, keys);
@@ -27,7 +27,7 @@ test('on the slide every key has its command', () => {
 
 test('while the user types, only saving is ours', () => {
   assert.equal(press('Ctrl+s', 'text'), 'save');
-  for (const keys of ['Ctrl+z', 'Ctrl+y', 'Delete', 'Backspace', 'ArrowLeft', 'Escape']) assert.equal(press(keys, 'text'), null, keys);
+  for (const keys of ['Ctrl+z', 'Ctrl+y', 'Ctrl+a', 'Delete', 'Backspace', 'ArrowLeft', 'Escape']) assert.equal(press(keys, 'text'), null, keys);
 });
 
 test('in a list or a finished number field, Undo is ours and the other keys are not', () => {

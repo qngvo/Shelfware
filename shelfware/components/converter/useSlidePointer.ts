@@ -1,0 +1,223 @@
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import {
+  computeSelectionBounds,
+  computeSnapGuides,
+  newStep,
+  snapInRatio,
+  snapResize,
+  type ElementBounds,
+  type ElementBoundsEntry,
+  type ResizeHandle,
+  type SnapGuide,
+} from '@/lib/converter/editorUtils';
+import { itemsInside, minScaleOf, moveTogether, resizeBox, scaleTogether, staysOnSlide } from '@/lib/converter/transform';
+import type { AspectPreset, SlideData, SlideElement } from '@/lib/converter/types';
+import { visibleText } from './measureText';
+import { trackPointer, type PointerEnd, type PointerNow } from './trackPointer';
+
+interface SlidePointerOptions {
+  slide: SlideData;
+  preset: AspectPreset;
+  /** The slide on the screen. */
+  slideRef: RefObject<HTMLDivElement | null>;
+  selectedIds: string[];
+  /** Objects can be selected and changed here. If not, the slide is only a picture. */
+  isOn: boolean;
+  onSelect: (ids: string[]) => void;
+  /** All changes with the same `step` are one step for Undo. */
+  onCommit: (updates: Map<string, ElementBounds>, step: string) => void;
+}
+
+/** What the user sees while the pointer is down. The slide itself changes when it goes up. */
+export interface LiveChange {
+  mode: 'move' | 'resize';
+  bounds: Map<string, ElementBounds>;
+  guides: SnapGuide[];
+}
+
+const boxOf = ({ id, x, y, w, h }: SlideElement): ElementBoundsEntry => ({ id, x, y, w, h });
+
+/** The one place that turns the mouse, a pen or a finger into selecting, moving and resizing objects. */
+export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, onSelect, onCommit }: SlidePointerOptions) {
+  const [live, setLive] = useState<LiveChange | null>(null);
+  /** The box that the user draws to select objects, in pixels of the screen, and what is in it. */
+  const [selecting, setSelecting] = useState<{ left: number; top: number; width: number; height: number; ids: string[] } | null>(null);
+  /** The objects that got another size last, and the Undo step in which that happened. */
+  const [resized, setResized] = useState<{ ids: string[]; step: string } | null>(null);
+  const stopRef = useRef<() => void>(undefined);
+  useEffect(() => () => stopRef.current?.(), []);
+
+  /**
+   * The slide at the first move, not at the press. The press also takes the focus from the side panel, and a number
+   * that was half typed there then changes the object. A drag must not put the old number back.
+   */
+  const slideNow = useRef(slide);
+  useLayoutEffect(() => {
+    slideNow.current = slide;
+  });
+  const visibleElements = () => slideNow.current.elements.filter((el) => !el.hidden);
+
+  const size = { w: preset.widthIn, h: preset.heightIn };
+
+  /** Inches on the slide for one pixel of the screen, and where the slide starts. */
+  const measureSlide = () => {
+    const rect = slideRef.current?.getBoundingClientRect();
+    return rect && rect.width > 0 && rect.height > 0
+      ? { left: rect.left, top: rect.top, perX: size.w / rect.width, perY: size.h / rect.height }
+      : { left: 0, top: 0, perX: 0, perY: 0 };
+  };
+
+  /** The objects as the user sees them. A text without a box around it is only its letters. */
+  const visibleBoxes = (): ElementBoundsEntry[] => {
+    const { left, top, perX, perY } = measureSlide();
+    return visibleElements().map((el) => {
+      if (el.kind !== 'text' || el.fill || el.border) return boxOf(el);
+      const drawn = slideRef.current?.querySelector(`[data-text="${CSS.escape(el.id)}"]`);
+      const letters = drawn && visibleText(drawn);
+      if (!letters) return boxOf(el);
+      return {
+        id: el.id,
+        x: (letters.left - left) * perX,
+        y: (letters.top - top) * perY,
+        w: (letters.right - letters.left) * perX,
+        h: (letters.bottom - letters.top) * perY,
+      };
+    });
+  };
+  const neighborsOf = (ids: string[]) => visibleBoxes().filter((box) => !ids.includes(box.id));
+
+  const follow = (e: PointerEvent, onMove: (now: PointerNow) => void, onEnd: (how: PointerEnd) => void) => {
+    stopRef.current?.();
+    window.getSelection()?.removeAllRanges();
+    stopRef.current = trackPointer(e, onMove, onEnd);
+  };
+
+  /** Shows a change while the pointer is down. Keeps it when the pointer goes up, and forgets it on Esc. */
+  const followChange = (
+    e: PointerEvent,
+    mode: LiveChange['mode'],
+    ids: string[],
+    /** Runs at the first move. Gives back what the pointer changes from then on. */
+    begin: () => (now: PointerNow) => Omit<LiveChange, 'mode'> | null
+  ) => {
+    let change: ReturnType<typeof begin> | null = null;
+    let latest: LiveChange | null = null;
+    follow(
+      e,
+      (now) => {
+        change ??= begin();
+        const next = change(now);
+        if (!next) return;
+        latest = { mode, ...next };
+        setLive(latest);
+      },
+      (how) => {
+        setLive(null);
+        if (how !== 'done' || !latest) return;
+        const step = newStep();
+        if (mode === 'resize') setResized({ ids, step });
+        onCommit(latest.bounds, step);
+      }
+    );
+  };
+
+  const startMove = (e: PointerEvent, el: SlideElement) => {
+    if (!isOn || e.button !== 0) return;
+    e.stopPropagation();
+    if (e.ctrlKey || e.metaKey) return; // Adds or removes on click
+    const isSelected = selectedIds.includes(el.id);
+    if (!isSelected && !e.shiftKey) onSelect([el.id]);
+    const isAdded = !isSelected && e.shiftKey;
+    const ids = isSelected ? selectedIds : isAdded ? [...selectedIds, el.id] : [el.id];
+
+    followChange(e, 'move', ids, () => {
+      if (isAdded) onSelect(ids);
+      const items = visibleElements().filter((item) => ids.includes(item.id)).map(boxOf);
+      const boxes = visibleBoxes();
+      const frame = computeSelectionBounds(ids.length > 1 ? boxes.filter((box) => ids.includes(box.id)) : items);
+      const neighbors = boxes.filter((box) => !ids.includes(box.id));
+      const { perX, perY } = measureSlide();
+
+      return (now) => {
+        if (!frame) return null;
+        // Shift: a straight line, along the longer way
+        const line = !now.shiftKey ? undefined : Math.abs(now.dx) >= Math.abs(now.dy) ? 'x' : 'y';
+        const place = {
+          ...frame,
+          x: frame.x + (line === 'y' ? 0 : now.dx * perX),
+          y: frame.y + (line === 'x' ? 0 : now.dy * perY),
+        };
+        const { bounds, guides } = now.altKey
+          ? { bounds: place, guides: [] }
+          : computeSnapGuides(place, neighbors, size.w, size.h, undefined, line);
+        const byX = line === 'y' ? 0 : bounds.x - frame.x;
+        const byY = line === 'x' ? 0 : bounds.y - frame.y;
+        return { bounds: moveTogether(items, byX, byY, size), guides };
+      };
+    });
+  };
+
+  const startResize = (e: PointerEvent, handle: ResizeHandle) => {
+    if (!isOn || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    followChange(e, 'resize', selectedIds, () => {
+      const chosen = visibleElements().filter((el) => selectedIds.includes(el.id));
+      const items = chosen.map(boxOf);
+      const frame = computeSelectionBounds(items);
+      const minScale = minScaleOf(items);
+      const isCorner = handle.length === 2;
+      const hasPicture = chosen.some((el) => el.kind === 'image');
+      const neighbors = neighborsOf(selectedIds);
+      const { perX, perY } = measureSlide();
+
+      return (now) => {
+        if (!frame) return null;
+        // A logo must never get stretched by accident. The side squares stretch it on purpose
+        const keepRatio = isCorner && (hasPicture || now.shiftKey);
+        const wanted = resizeBox(frame, handle, now.dx * perX, now.dy * perY, { minScale, keepRatio, fromCenter: now.modKey });
+        const snap = keepRatio ? snapInRatio : snapResize;
+        const { bounds: box, guides } =
+          now.altKey || now.modKey ? { bounds: wanted, guides: [] } : snap(wanted, handle, neighbors, size.w, size.h);
+        const bounds = scaleTogether(items, frame, box);
+        const isLost = items.some((item) => staysOnSlide(item, size) && !staysOnSlide(bounds.get(item.id) ?? item, size));
+        return isLost ? null : { bounds, guides };
+      };
+    });
+  };
+
+  /** Draws a box to select what is in it. A click only clears the selection. */
+  const startSelecting = (e: PointerEvent) => {
+    if (!isOn || e.button !== 0) return;
+    e.stopPropagation();
+    const area = e.currentTarget;
+    const isScrollbar = e.target === area && (e.nativeEvent.offsetX > area.clientWidth || e.nativeEvent.offsetY > area.clientHeight);
+    if (isScrollbar) return;
+    const before = e.shiftKey || e.ctrlKey || e.metaKey ? selectedIds : [];
+    let ids: string[] = before;
+    let boxes: ElementBoundsEntry[] | null = null;
+    const { left, top, perX, perY } = measureSlide();
+    follow(
+      e,
+      (now) => {
+        boxes ??= visibleBoxes();
+        const box = {
+          left: Math.min(e.clientX, now.clientX),
+          top: Math.min(e.clientY, now.clientY),
+          width: Math.abs(now.dx),
+          height: Math.abs(now.dy),
+        };
+        const inside = itemsInside({ x: (box.left - left) * perX, y: (box.top - top) * perY, w: box.width * perX, h: box.height * perY }, boxes);
+        ids = [...new Set([...before, ...inside])];
+        setSelecting({ ...box, ids });
+      },
+      (how) => {
+        setSelecting(null);
+        if (how !== 'cancelled') onSelect(ids);
+      }
+    );
+  };
+
+  return { live, selecting, resized, startMove, startResize, startSelecting, neighborsOf };
+}

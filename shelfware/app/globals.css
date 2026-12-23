@@ -47,6 +47,12 @@
   background-color: rgba(15, 23, 42, 0.28);
 }
 
+/* A selected object follows the finger. On everything else, the finger scrolls the page. */
+[data-object][aria-pressed='true'],
+[data-handle] {
+  touch-action: none;
+}
+
 /* Subtle drafting-grid backdrop behind the slide preview stage */
 .stage-backdrop {
   background-color: #eef1f6;

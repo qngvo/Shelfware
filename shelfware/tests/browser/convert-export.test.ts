@@ -164,6 +164,21 @@ test("every template converts with nothing to report", async () => {
   }
 });
 
+test("objects that hang over the edge of the slide keep their place in the PowerPoint file", async () => {
+  const deck = await page.evaluate(() => window.shelfware.convertTemplate(window.shelfware.templates[0].id));
+  const kinds = ["text", "shape", "line", "table", "chart"] as const;
+  const picture: SlideElement = {
+    id: "logo", kind: "image", x: 0, y: 0, w: 1, h: 1, zIndex: 1, alt: "Logo",
+    dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  };
+  const all = deck.slides.flatMap((slide) => slide.elements);
+  const elements = [...kinds.map((kind) => all.find((el) => el.kind === kind)!), picture].map((el, i) => ({ ...el, id: `over-${i}`, x: -0.5, y: -0.25 }));
+  const file = await exportDeck({ ...deck, slides: [{ ...deck.slides[0], elements, background: { color: "FFFFFF" } }] });
+  // 914,400 units are one inch
+  const places = [...(await slideXml(file, 1)).matchAll(/<a:off x="([^"]*)" y="([^"]*)"\/>/g)].slice(1).map(([, x, y]) => [x, y]);
+  assert.deepEqual(places, Array(6).fill(["-457200", "-228600"]));
+});
+
 test("the browser keeps saved decks and the draft with their edits", async () => {
   const kept = await page.evaluate(async () => {
     const { repository, convertTemplate } = window.shelfware;

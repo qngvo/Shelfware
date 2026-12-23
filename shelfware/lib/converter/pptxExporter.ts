@@ -445,6 +445,12 @@ function addTableToSlide(
     autoPage: false,
     border: { type: 'none' },
   });
+
+  // The library converts a table place below zero from inches three times, which breaks the file. So a table that
+  // hangs over the left or top edge gets its place back here, in inches. The library then converts it once.
+  const added = (slide as unknown as { _slideObjects: Array<{ options: { x: number; y: number } }> })._slideObjects.at(-1);
+  if (added && el.x < 0) added.options.x = el.x;
+  if (added && el.y < 0) added.options.y = el.y;
 }
 
 function addImageToSlide(slide: PptxGenJS.Slide, el: ImageElement) {

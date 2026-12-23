@@ -1,4 +1,5 @@
 import { clamp, round3 } from './convertUtils.ts';
+import { MIN_ELEMENT_SIZE_IN } from './transform.ts';
 import type { SlideData, SlideElement, TableElement } from './types.ts';
 
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -17,113 +18,6 @@ export interface HistoryState<T> {
   limit: number;
   /** Set while the last step is still growing, such as one session of typing. */
   group?: string;
-}
-
-export const MIN_ELEMENT_SIZE_IN = 0.08;
-export const DEFAULT_NUDGE_IN = 0.05;
-export const SHIFT_NUDGE_IN = 0.2;
-
-export function applyDragDelta(
-  start: ElementBounds,
-  dxIn: number,
-  dyIn: number,
-  slideW: number,
-  slideH: number
-): ElementBounds {
-  const maxX = Math.max(0, slideW - Math.min(start.w, slideW));
-  const maxY = Math.max(0, slideH - Math.min(start.h, slideH));
-  return {
-    x: round3(clamp(start.x + dxIn, 0, maxX)),
-    y: round3(clamp(start.y + dyIn, 0, maxY)),
-    w: round3(start.w),
-    h: round3(start.h),
-  };
-}
-
-export function applyResizeHandle(
-  start: ElementBounds,
-  handle: ResizeHandle,
-  dxIn: number,
-  dyIn: number,
-  slideW: number,
-  slideH: number,
-  options?: { minSizeIn?: number; lockAspectRatio?: boolean; isLine?: boolean }
-): ElementBounds {
-  const minSize = options?.minSizeIn ?? MIN_ELEMENT_SIZE_IN;
-  const isLine = Boolean(options?.isLine);
-
-  let left = start.x;
-  let right = start.x + start.w;
-  let top = start.y;
-  let bottom = start.y + start.h;
-
-  const movesW = handle.includes('w');
-  const movesE = handle.includes('e');
-  const movesN = handle.includes('n');
-  const movesS = handle.includes('s');
-
-  if (movesW) {
-    const maxLeft = isLine ? right : right - minSize;
-    left = clamp(start.x + dxIn, 0, maxLeft);
-  }
-  if (movesE) {
-    const minRight = isLine ? left : left + minSize;
-    right = clamp(start.x + start.w + dxIn, minRight, slideW);
-  }
-  if (movesN) {
-    const maxTop = isLine ? bottom : bottom - minSize;
-    top = clamp(start.y + dyIn, 0, maxTop);
-  }
-  if (movesS) {
-    const minBottom = isLine ? top : top + minSize;
-    bottom = clamp(start.y + start.h + dyIn, minBottom, slideH);
-  }
-
-  let x = left;
-  let y = top;
-  let w = isLine ? Math.max(0, right - left) : Math.max(minSize, right - left);
-  let h = isLine ? Math.max(0, bottom - top) : Math.max(minSize, bottom - top);
-
-  if (options?.lockAspectRatio && !isLine && start.w > 0 && start.h > 0 && (movesW || movesE) && (movesN || movesS)) {
-    const ratio = start.w / start.h;
-    const scaleX = w / start.w;
-    const scaleY = h / start.h;
-    if (Math.abs(scaleX - 1) >= Math.abs(scaleY - 1)) {
-      const nextH = clamp(w / ratio, minSize, slideH);
-      const nextW = nextH * ratio;
-      if (movesN) y = clamp(bottom - nextH, 0, slideH - nextH);
-      if (movesW) x = clamp(right - nextW, 0, slideW - nextW);
-      w = nextW;
-      h = nextH;
-    } else {
-      const nextW = clamp(h * ratio, minSize, slideW);
-      const nextH = nextW / ratio;
-      if (movesW) x = clamp(right - nextW, 0, slideW - nextW);
-      if (movesN) y = clamp(bottom - nextH, 0, slideH - nextH);
-      w = nextW;
-      h = nextH;
-    }
-  }
-
-  return {
-    x: round3(clamp(x, 0, slideW)),
-    y: round3(clamp(y, 0, slideH)),
-    w: round3(clamp(w, isLine ? 0 : minSize, slideW)),
-    h: round3(clamp(h, isLine ? 0 : minSize, slideH)),
-  };
-}
-
-export function applyArrowNudge(
-  el: Pick<SlideElement, 'x' | 'y' | 'w' | 'h'>,
-  key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown',
-  shiftKey: boolean,
-  slideW: number,
-  slideH: number
-): ElementBounds {
-  const step = shiftKey ? SHIFT_NUDGE_IN : DEFAULT_NUDGE_IN;
-  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
-  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
-  return applyDragDelta(el, dx, dy, slideW, slideH);
 }
 
 /**
@@ -655,6 +549,37 @@ export function snapResize(
   };
 }
 
+/** Snaps a corner that keeps the proportions: the nearest edge snaps, and the other one follows. */
+export function snapInRatio(
+  bounds: ElementBounds,
+  handle: ResizeHandle,
+  candidates: ElementBoundsEntry[],
+  slideW: number,
+  slideH: number
+): { bounds: ElementBounds; guides: SnapGuide[] } {
+  const isLeft = handle.includes('w');
+  const isTop = handle.includes('n');
+  const right = bounds.x + bounds.w;
+  const bottom = bounds.y + bounds.h;
+  const scaled = (scale: number): ElementBounds => {
+    const [w, h] = [bounds.w * scale, bounds.h * scale];
+    return { x: round3(isLeft ? right - w : bounds.x), y: round3(isTop ? bottom - h : bounds.y), w: round3(w), h: round3(h) };
+  };
+  const snapX = (box: ElementBounds) =>
+    snapEdge('x', isLeft ? box.x : box.x + box.w, { from: box.y, to: box.y + box.h }, candidates, slideW, slideH, { sameMargin: slideW - (isLeft ? right : bounds.x) });
+  const snapY = (box: ElementBounds) =>
+    snapEdge('y', isTop ? box.y : box.y + box.h, { from: box.x, to: box.x + box.w }, candidates, slideW, slideH);
+
+  const [x, y] = [snapX(bounds), snapY(bounds)];
+  const byX = x.guides.length > 0 ? x.position - (isLeft ? bounds.x : right) : null;
+  const byY = y.guides.length > 0 ? y.position - (isTop ? bounds.y : bottom) : null;
+  if (byX === null && byY === null) return { bounds, guides: [] };
+  const usesX = byX !== null && (byY === null || Math.abs(byX) <= Math.abs(byY));
+  const result = scaled(usesX ? (bounds.w + (isLeft ? -byX : byX)) / bounds.w : (bounds.h + (isTop ? -byY! : byY!)) / bounds.h);
+  if (Math.min(result.w, result.h) < MIN_ELEMENT_SIZE_IN) return { bounds, guides: [] };
+  return { bounds: result, guides: (usesX ? snapX(result) : snapY(result)).guides };
+}
+
 /**
  * Computes snapped element bounds and active alignment guide lines for a dragged
  * element against slide edges/centers and other visible slide elements.
@@ -664,7 +589,9 @@ export function computeSnapGuides(
   candidates: ElementBoundsEntry[],
   slideW: number,
   slideH: number,
-  thresholdIn = DEFAULT_SNAP_THRESHOLD_IN
+  thresholdIn = DEFAULT_SNAP_THRESHOLD_IN,
+  /** For a move in a straight line: the other direction must not change. */
+  onlyAxis?: 'x' | 'y'
 ): { bounds: ElementBounds; guides: SnapGuide[] } {
   const xTargets: SnapTarget[] = [
     { pos: 0, from: 0, to: slideH, kind: 'slide' },
@@ -692,17 +619,14 @@ export function computeSnapGuides(
     );
   }
 
-  const maxX = Math.max(0, slideW - Math.min(proposed.w, slideW));
-  const maxY = Math.max(0, slideH - Math.min(proposed.h, slideH));
-
   const xAnchors = [proposed.x, proposed.x + proposed.w / 2, proposed.x + proposed.w];
   const yAnchors = [proposed.y, proposed.y + proposed.h / 2, proposed.y + proposed.h];
 
-  const xSnap = collectBestAxisSnap(xAnchors, xTargets, thresholdIn);
-  const ySnap = collectBestAxisSnap(yAnchors, yTargets, thresholdIn);
+  const xSnap = onlyAxis === 'y' ? null : collectBestAxisSnap(xAnchors, xTargets, thresholdIn);
+  const ySnap = onlyAxis === 'x' ? null : collectBestAxisSnap(yAnchors, yTargets, thresholdIn);
 
-  const snappedX = round3(clamp(proposed.x + (xSnap?.delta ?? 0), 0, maxX));
-  const snappedY = round3(clamp(proposed.y + (ySnap?.delta ?? 0), 0, maxY));
+  const snappedX = round3(proposed.x + (xSnap?.delta ?? 0));
+  const snappedY = round3(proposed.y + (ySnap?.delta ?? 0));
 
   const snappedBounds: ElementBounds = {
     x: snappedX,

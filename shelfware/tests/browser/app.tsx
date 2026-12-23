@@ -17,7 +17,8 @@ export async function openApp(slides: SlideData[]): Promise<void> {
     activeDeckId: null,
     work: { slides, warnings: [], detectedSlideSize: null },
   });
-  document.body.innerHTML = "<div></div>";
+  // As wide as the slide itself, so 96 pixels are one inch
+  document.body.innerHTML = '<div style="width: 1280px"></div>';
   const root = createRoot(document.body.firstElementChild!);
   closeApp = () => root.unmount();
   root.render(<ConverterApp />);

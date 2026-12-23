@@ -36,6 +36,7 @@ import { drawnRowHeights, neededColumnWidths, neededRowHeights } from './measure
 import { SlideTextEditor } from './SlideTextEditor';
 import { TableFrame } from './TableFrame';
 import { TableToolbar, type OpenMenu, type TableCommands } from './TableToolbar';
+import { trackPointer } from './trackPointer';
 
 interface SlideTableProps {
   table: TableElement;
@@ -53,8 +54,6 @@ interface SlideTableProps {
   frameProps: HTMLAttributes<HTMLDivElement>;
   className: string;
   deckColors: string[];
-  /** The mouse button that was just released ended a move of the table. */
-  wasMoved: () => boolean;
   onSelect: () => void;
   /** Changes with the same `step` are one step for Undo. */
   onEdit: (step: string, change: (table: TableElement) => TableElement) => void;
@@ -62,7 +61,7 @@ interface SlideTableProps {
   onStartTyping?: () => void;
   /** While the user types or drags a line, the handles around the table are in the way. */
   onBusy: (isBusy: boolean) => void;
-  /** The last step in which the frame of a table got another size. */
+  /** The step in which this table got another size, alone or with other objects. */
   resizeStep: string | null;
   /** Measures what is around the table. The answer snaps a line of the table to it. All in inches on the slide. */
   getSnap: () => (axis: 'x' | 'y', position: number, cross: { from: number; to: number }) => EdgeSnap;
@@ -101,35 +100,6 @@ function borderCss(border: BorderStyle | undefined, ptToPx: (pt: number) => numb
   return `${Math.max(1, ptToPx(border.widthPt))}px ${style} #${border.color}`;
 }
 
-/** Follows a drag. Its end is no click, also when the pointer is outside the table then: that would deselect the table. */
-function trackPointer(onDrag: (e: globalThis.PointerEvent) => void, onEnd?: () => void) {
-  let hasMoved = false;
-  const onMove = (e: globalThis.PointerEvent) => {
-    hasMoved = true;
-    onDrag(e);
-  };
-  const stopClick = (e: globalThis.MouseEvent) => e.stopPropagation();
-  const allowClicks = () => {
-    window.removeEventListener('click', stopClick, true);
-    window.removeEventListener('pointerdown', allowClicks, true);
-  };
-  const end = () => {
-    if (hasMoved) {
-      // Only the click of this mouse button going up, not the next one
-      window.addEventListener('click', stopClick, true);
-      window.addEventListener('pointerdown', allowClicks, true);
-      window.setTimeout(allowClicks, 50);
-    }
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', end);
-    window.removeEventListener('pointercancel', end);
-    onEnd?.();
-  };
-  window.addEventListener('pointermove', onMove);
-  window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', end);
-}
-
 /** The cells of a selection. Undo can make the table smaller than the selection was. */
 function rangeOf(table: TableElement, selection: Selection | null): CellRange {
   const whole = wholeTable(table);
@@ -158,7 +128,6 @@ export function SlideTable({
   frameProps,
   className,
   deckColors,
-  wasMoved,
   onSelect,
   onEdit,
   onUndo,
@@ -209,10 +178,11 @@ export function SlideTable({
   // Only the browser knows how tall the rows are with their text. After a change, the table gets those heights
   // eslint-disable-next-line react-hooks/exhaustive-deps -- any drawing can change the heights; it sets them only when they differ
   useLayoutEffect(() => {
-    if (!isActive || !tableRef.current) return;
+    const isResized = resizeStep !== lastResize.current;
+    if (!hasTools || !(isActive || isResized) || !tableRef.current) return;
     const drawn = drawnRowHeights(tableRef.current, screenPxPerIn);
     setRowHeights((now) => (now.length === drawn.length && now.every((h, i) => Math.abs(h - drawn[i]) < 0.002) ? now : drawn));
-    const step = resizeStep !== lastResize.current ? resizeStep : stepToMeasure.current;
+    const step = isResized ? resizeStep : stepToMeasure.current;
     lastResize.current = resizeStep;
     if (!step || draft) return;
     stepToMeasure.current = null;
@@ -379,10 +349,9 @@ export function SlideTable({
     const cross = axis === 'x' ? { from: from.y, to: from.y + from.h } : { from: from.x, to: from.x + from.w };
     let changed: TableElement | null = null;
     trackPointer(
+      e,
       (now) => {
-        const [x, y] = [now.clientX - e.clientX, now.clientY - e.clientY];
-        if (!changed && Math.hypot(x, y) < 3) return;
-        const wanted = start + (axis === 'x' ? x : y) / screenPxPerIn;
+        const wanted = start + (axis === 'x' ? now.dx : now.dy) / screenPxPerIn;
         // Alt switches snapping off, as for objects on the slide
         const { position, guides } = now.altKey ? { position: wanted, guides: [] } : snap(axis, wanted, cross);
         changed = change(position - start);
@@ -390,10 +359,10 @@ export function SlideTable({
         // The text can stop the line before it gets there
         onGuides(Math.abs(lineIn(changed) - position) < 0.005 ? guides : []);
       },
-      () => {
+      (how) => {
         setDraft(null);
         onGuides([]);
-        if (!changed) return;
+        if (!changed || how === 'cancelled') return;
         const { colWidthsIn, rowHeightsIn, w, h } = changed;
         edit((now) => ({ ...now, colWidthsIn, rowHeightsIn, w, h }));
       }
@@ -416,7 +385,7 @@ export function SlideTable({
     const here = { row: top, col: left };
     const anchor = e.shiftKey && selection ? selection.anchor : here;
     setSelection({ anchor, focus: here });
-    trackPointer((now) => {
+    trackPointer(e, (now) => {
       const over = document.elementFromPoint(now.clientX, now.clientY)?.closest<HTMLElement>('td[data-cell]');
       if (!over?.dataset.cell || !tableRef.current?.contains(over)) return;
       const [row, col] = over.dataset.cell.split(',').map(Number);
@@ -428,7 +397,7 @@ export function SlideTable({
     if (e.ctrlKey || e.metaKey) return;
     // Shift made the block bigger. For the slide it would mean: take the table out of the selection
     if (e.shiftKey && isActive) e.stopPropagation();
-    if (!e.shiftKey && !selection && !wasMoved()) selectCell(place);
+    if (!e.shiftKey && !selection) selectCell(place);
   };
 
   const pickStrip = (e: PointerEvent<HTMLElement>, strip: 'row' | 'column', at: number) => {
@@ -441,7 +410,7 @@ export function SlideTable({
     const pick = (to: number) => setSelection({ strip, anchor: from, focus: { row: to, col: to } });
     pick(at);
     const strips = e.currentTarget.parentElement;
-    trackPointer((now) => {
+    trackPointer(e, (now) => {
       const over = document.elementFromPoint(now.clientX, now.clientY)?.closest<HTMLElement>(`[data-strip=${strip}]`);
       if (over && strips?.contains(over)) pick(Number(over.dataset.at));
     });
@@ -459,6 +428,10 @@ export function SlideTable({
   /** Returns true if the key was for the table. */
   const onKey = (e: globalThis.KeyboardEvent, isOnButton: boolean): boolean => {
     if (toggleLook(e)) return true;
+    if (selection && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      setSelection({ anchor: { row: 0, col: 0 }, focus: { row: lastRow, col: lastCol } });
+      return true;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     const isEnter = e.key === 'Enter' && !isOnButton;
     const focus = selection && cellAt(table, Math.min(selection.focus.row, lastRow), Math.min(selection.focus.col, lastCol));
@@ -604,7 +577,7 @@ export function SlideTable({
   return (
     <div
       // While the user types, the keys and clicks belong to the text, not to the box around it
-      {...(typing ? {} : frameProps)}
+      {...(typing ? { onPointerDown: (e: PointerEvent) => e.stopPropagation() } : frameProps)}
       className={className}
       style={{
         position: 'absolute',
@@ -657,9 +630,7 @@ export function SlideTable({
             // The frame of the table moves it
             frameProps.onPointerDown?.(e as unknown as PointerEvent<HTMLDivElement>);
           }}
-          onSelectAll={() => {
-            if (!wasMoved()) setSelection(null);
-          }}
+          onSelectAll={() => setSelection(null)}
         />
       )}
       {/* The toolbar would cover the text above the table that the user lines it up with */}

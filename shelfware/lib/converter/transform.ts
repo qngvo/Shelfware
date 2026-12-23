@@ -1,0 +1,127 @@
+import { clamp, round3 } from './convertUtils.ts';
+import type { ElementBounds, ElementBoundsEntry, ResizeHandle } from './editorUtils.ts';
+
+/** The rules for moving and resizing objects, one or many. All in inches on the slide. */
+
+export const MIN_ELEMENT_SIZE_IN = 0.08;
+/** How much of an object must stay on the slide. Nothing outside the slide can be seen, so nothing may get lost there. */
+const VISIBLE_STRIP_IN = 0.25;
+const NUDGE_IN = 0.05;
+const BIG_NUDGE_IN = 0.2;
+
+interface SlideSize {
+  w: number;
+  h: number;
+}
+
+/** The moves in one direction that leave a strip of the object on the slide. */
+function roomToMove(start: number, size: number, slideSize: number): [number, number] {
+  const strip = Math.min(VISIBLE_STRIP_IN, size);
+  return [strip - (start + size), slideSize - strip - start];
+}
+
+/** Moves objects as one. The first one that reaches its limit stops all, so the space between them stays the same. */
+export function moveTogether(
+  items: ElementBoundsEntry[],
+  dx: number,
+  dy: number,
+  slide: SlideSize
+): Map<string, ElementBounds> {
+  const limited = (wanted: number, rooms: Array<[number, number]>) =>
+    // Zero is always allowed: an object can be off the slide already
+    clamp(wanted, Math.min(0, Math.max(...rooms.map(([min]) => min))), Math.max(0, Math.min(...rooms.map(([, max]) => max))));
+  const byX = limited(dx, items.map((item) => roomToMove(item.x, item.w, slide.w)));
+  const byY = limited(dy, items.map((item) => roomToMove(item.y, item.h, slide.h)));
+  return new Map(
+    items.map(({ id, x, y, w, h }) => [id, { x: round3(x + byX), y: round3(y + byY), w: round3(w), h: round3(h) }])
+  );
+}
+
+/** The step of an arrow key. */
+export function nudgeBy(key: string, isBig: boolean): { dx: number; dy: number } {
+  const step = isBig ? BIG_NUDGE_IN : NUDGE_IN;
+  return {
+    dx: key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0,
+    dy: key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0,
+  };
+}
+
+export interface ResizeRules {
+  /** The smallest part of the old size that is allowed. See `minScaleOf`. */
+  minScale: { x: number; y: number };
+  /** Corners only: width and height change by the same part. */
+  keepRatio?: boolean;
+  /** The middle stays where it is, in place of the opposite edge. */
+  fromCenter?: boolean;
+}
+
+/** The frame after a resize square was dragged by `dx`, `dy`. */
+export function resizeBox(
+  start: ElementBounds,
+  handle: ResizeHandle,
+  dx: number,
+  dy: number,
+  { minScale, keepRatio, fromCenter }: ResizeRules
+): ElementBounds {
+  const sideX = handle.includes('e') ? 1 : handle.includes('w') ? -1 : 0;
+  const sideY = handle.includes('s') ? 1 : handle.includes('n') ? -1 : 0;
+  const speed = fromCenter ? 2 : 1;
+  let w = Math.max(start.w * minScale.x, start.w + sideX * dx * speed);
+  let h = Math.max(start.h * minScale.y, start.h + sideY * dy * speed);
+  if (keepRatio && sideX && sideY && start.w > 0 && start.h > 0) {
+    const scale = Math.max(w / start.w, h / start.h, minScale.x, minScale.y);
+    w = start.w * scale;
+    h = start.h * scale;
+  }
+  const fixed = (from: number, before: number, now: number, side: number) =>
+    fromCenter ? from + (before - now) / 2 : side === -1 ? from + before - now : from;
+  return {
+    x: round3(fixed(start.x, start.w, w, sideX)),
+    y: round3(fixed(start.y, start.h, h, sideY)),
+    w: round3(w),
+    h: round3(h),
+  };
+}
+
+/** How small a frame can get before one of the objects in it is too small to use. */
+export function minScaleOf(items: ElementBounds[]): { x: number; y: number } {
+  // A line has no height, or no width: nothing to keep there
+  const of = (size: number) => (size > 0 ? Math.min(1, MIN_ELEMENT_SIZE_IN / size) : 0);
+  return { x: Math.max(...items.map((item) => of(item.w))), y: Math.max(...items.map((item) => of(item.h))) };
+}
+
+/** Fits objects into a new frame, places and sizes. Text keeps its size, as in PowerPoint. */
+export function scaleTogether(
+  items: ElementBoundsEntry[],
+  from: ElementBounds,
+  to: ElementBounds
+): Map<string, ElementBounds> {
+  const scaleX = from.w > 0 ? to.w / from.w : 1;
+  const scaleY = from.h > 0 ? to.h / from.h : 1;
+  return new Map(
+    items.map(({ id, x, y, w, h }) => [
+      id,
+      {
+        x: round3(to.x + (x - from.x) * scaleX),
+        y: round3(to.y + (y - from.y) * scaleY),
+        w: round3(w * scaleX),
+        h: round3(h * scaleY),
+      },
+    ])
+  );
+}
+
+export function staysOnSlide(box: ElementBounds, slide: SlideSize): boolean {
+  const hasStrip = (start: number, size: number, slideSize: number) => {
+    const [min, max] = roomToMove(start, size, slideSize);
+    return min <= 0.001 && max >= -0.001;
+  };
+  return hasStrip(box.x, box.w, slide.w) && hasStrip(box.y, box.h, slide.h);
+}
+
+/** The objects that are fully inside a box, as in PowerPoint. */
+export function itemsInside(box: ElementBounds, items: ElementBoundsEntry[]): string[] {
+  return items
+    .filter((item) => item.x >= box.x && item.y >= box.y && item.x + item.w <= box.x + box.w && item.y + item.h <= box.y + box.h)
+    .map((item) => item.id);
+}

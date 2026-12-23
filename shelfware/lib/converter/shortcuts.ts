@@ -1,6 +1,6 @@
 /** The keys of the editor, in one list. A right-click menu can show the same commands later. Table cells have their own keys, in SlideTable.tsx. */
 
-export type Command = 'save' | 'undo' | 'redo' | 'delete' | 'nudge' | 'clear';
+export type Command = 'save' | 'undo' | 'redo' | 'selectAll' | 'delete' | 'nudge' | 'clear';
 
 /**
  * Who gets the keys.
@@ -19,6 +19,7 @@ const SHORTCUTS: Array<{ command: Command; matches: (e: Keys) => boolean; worksI
   { command: 'save', matches: (e) => isLetter(e, 's') && !e.shiftKey, worksIn: ['slide', 'choice', 'text'] },
   { command: 'undo', matches: (e) => isLetter(e, 'z') && !e.shiftKey, worksIn: ['slide', 'choice'] },
   { command: 'redo', matches: (e) => isLetter(e, 'y') || (isLetter(e, 'z') && e.shiftKey), worksIn: ['slide', 'choice'] },
+  { command: 'selectAll', matches: (e) => isLetter(e, 'a') && !e.shiftKey, worksIn: ['slide'] },
   { command: 'delete', matches: (e) => e.key === 'Delete' || e.key === 'Backspace', worksIn: ['slide'] },
   { command: 'nudge', matches: (e) => /^Arrow(Left|Right|Up|Down)$/.test(e.key), worksIn: ['slide'] },
   { command: 'clear', matches: (e) => e.key === 'Escape', worksIn: ['slide'] },

@@ -13,6 +13,7 @@ paths:
 - **Never lose something in silence.** If a part of the source cannot be carried over, add a warning to the conversion notes.
 - **Never lose an edit.** Converting again replaces all edits. Do it only when the file or a conversion option changed, and keep Undo working.
 - **A new key is a line in `shortcuts.ts`.** Do not listen for keys anywhere else; only the cells of a table have their own keys, in `SlideTable.tsx`. Text that is being typed keeps its keys.
+- **All dragging goes through `trackPointer.ts`**, and on objects through `useSlidePointer.ts`. The rules for places and sizes are plain functions in `transform.ts`: many boxes in, many boxes out. Never write one for a single object.
 - **One action is one Undo step.** Something that fires many times (a held key, a color window, typing in a field) names its step with `stepFor`. An action that changes nothing gives the same slides back.
 - **A number field is a `NumberField`** with the object in its `key`. A number never counts before the user is done typing it.
 - **Changed the shape of `SlideData`?** Saved decks have the old shape. Convert them in `sanitizeWork` in `storageRepository.ts`: every saved deck and draft passes there when it is read.
