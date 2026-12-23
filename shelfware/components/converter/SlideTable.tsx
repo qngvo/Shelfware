@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { rgbToCss } from '@/lib/converter/convertUtils';
-import { fitTableToBox, newStep } from '@/lib/converter/editorUtils';
+import { fitTableToBox, newStep, type EdgeSnap, type SnapGuide } from '@/lib/converter/editorUtils';
 import {
   cellAt,
   clearText,
@@ -46,6 +46,8 @@ interface SlideTableProps {
   hasTools: boolean;
   /** The only thing that is selected on the slide. */
   isSelected: boolean;
+  /** The user resizes or moves it now. */
+  isMoving: boolean;
   outline?: string;
   /** Selects and moves the table, as for every object on the slide. */
   frameProps: HTMLAttributes<HTMLDivElement>;
@@ -60,6 +62,11 @@ interface SlideTableProps {
   onStartTyping?: () => void;
   /** While the user types or drags a line, the handles around the table are in the way. */
   onBusy: (isBusy: boolean) => void;
+  /** The last step in which the frame of a table got another size. */
+  resizeStep: string | null;
+  /** Measures what is around the table. The answer snaps a line of the table to it. All in inches on the slide. */
+  getSnap: () => (axis: 'x' | 'y', position: number, cross: { from: number; to: number }) => EdgeSnap;
+  onGuides: (guides: SnapGuide[]) => void;
 }
 
 interface GridPlace {
@@ -94,8 +101,25 @@ function borderCss(border: BorderStyle | undefined, ptToPx: (pt: number) => numb
   return `${Math.max(1, ptToPx(border.widthPt))}px ${style} #${border.color}`;
 }
 
-function trackPointer(onMove: (e: globalThis.PointerEvent) => void, onEnd?: () => void) {
+/** Follows a drag. Its end is no click, also when the pointer is outside the table then: that would deselect the table. */
+function trackPointer(onDrag: (e: globalThis.PointerEvent) => void, onEnd?: () => void) {
+  let hasMoved = false;
+  const onMove = (e: globalThis.PointerEvent) => {
+    hasMoved = true;
+    onDrag(e);
+  };
+  const stopClick = (e: globalThis.MouseEvent) => e.stopPropagation();
+  const allowClicks = () => {
+    window.removeEventListener('click', stopClick, true);
+    window.removeEventListener('pointerdown', allowClicks, true);
+  };
   const end = () => {
+    if (hasMoved) {
+      // Only the click of this mouse button going up, not the next one
+      window.addEventListener('click', stopClick, true);
+      window.addEventListener('pointerdown', allowClicks, true);
+      window.setTimeout(allowClicks, 50);
+    }
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', end);
     window.removeEventListener('pointercancel', end);
@@ -129,6 +153,7 @@ export function SlideTable({
   scale,
   hasTools,
   isSelected,
+  isMoving,
   outline,
   frameProps,
   className,
@@ -139,6 +164,9 @@ export function SlideTable({
   onUndo,
   onStartTyping,
   onBusy,
+  resizeStep,
+  getSnap,
+  onGuides,
 }: SlideTableProps) {
   const tableRef = useRef<HTMLTableElement>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -150,6 +178,7 @@ export function SlideTable({
   const [rowHeights, setRowHeights] = useState<number[]>([]);
   /** The last change by the user, if its rows are not measured yet. */
   const stepToMeasure = useRef<string | null>(null);
+  const lastResize = useRef(resizeStep);
 
   const isActive = hasTools && isSelected;
   const [wasActive, setWasActive] = useState(isActive);
@@ -183,7 +212,8 @@ export function SlideTable({
     if (!isActive || !tableRef.current) return;
     const drawn = drawnRowHeights(tableRef.current, screenPxPerIn);
     setRowHeights((now) => (now.length === drawn.length && now.every((h, i) => Math.abs(h - drawn[i]) < 0.002) ? now : drawn));
-    const step = stepToMeasure.current;
+    const step = resizeStep !== lastResize.current ? resizeStep : stepToMeasure.current;
+    lastResize.current = resizeStep;
     if (!step || draft) return;
     stepToMeasure.current = null;
     if (growRows(table, drawn) !== table) onEdit(step, (now) => growRows(now, drawn));
@@ -331,23 +361,38 @@ export function SlideTable({
     deleteColumns: range.left === 0 && range.right === lastCol ? undefined : () => changeGrid((now) => deleteColumns(now, range.left, range.right)),
   };
 
-  /** Shows the table while a line is dragged, and changes it once at the end. */
-  const dragLine = (e: PointerEvent, change: (xIn: number, yIn: number) => TableElement) => {
+  /** Shows the table while a line is dragged, and changes it once at the end. `lineIn`: where the line is on the slide. */
+  const dragLine = (
+    e: PointerEvent,
+    axis: 'x' | 'y',
+    from: TableElement,
+    change: (byIn: number) => TableElement,
+    lineIn: (table: TableElement) => number
+  ) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     setTyping(null);
     setMenu(null);
+    const snap = getSnap();
+    const start = lineIn(from);
+    const cross = axis === 'x' ? { from: from.y, to: from.y + from.h } : { from: from.x, to: from.x + from.w };
     let changed: TableElement | null = null;
     trackPointer(
       (now) => {
         const [x, y] = [now.clientX - e.clientX, now.clientY - e.clientY];
         if (!changed && Math.hypot(x, y) < 3) return;
-        changed = change(x / screenPxPerIn, y / screenPxPerIn);
+        const wanted = start + (axis === 'x' ? x : y) / screenPxPerIn;
+        // Alt switches snapping off, as for objects on the slide
+        const { position, guides } = now.altKey ? { position: wanted, guides: [] } : snap(axis, wanted, cross);
+        changed = change(position - start);
         setDraft(changed);
+        // The text can stop the line before it gets there
+        onGuides(Math.abs(lineIn(changed) - position) < 0.005 ? guides : []);
       },
       () => {
         setDraft(null);
+        onGuides([]);
         if (!changed) return;
         const { colWidthsIn, rowHeightsIn, w, h } = changed;
         edit((now) => ({ ...now, colWidthsIn, rowHeightsIn, w, h }));
@@ -597,12 +642,14 @@ export function SlideTable({
           onPickStrip={pickStrip}
           onDragColumn={(e, col) => {
             const minima = measureColumns('word');
-            dragLine(e, (xIn) => moveColumnLine(table, col, xIn, minima));
+            dragLine(e, 'x', table, (byIn) => moveColumnLine(table, col, byIn, minima), (now) => now.x + startsOf(fitTableToBox(now).colWidthsIn)[col]);
           }}
           onFitColumn={fitColumnToText}
           onDragRow={(e, row) => {
             const minima = measureRows();
-            dragLine(e, (_, yIn) => moveRowLine(table, row, yIn, minima));
+            // The rows as the user sees them: the browser can draw them taller than the table says
+            const drawn = growRows(table, rowHeights);
+            dragLine(e, 'y', drawn, (byIn) => moveRowLine(drawn, row, byIn, minima), (now) => now.y + startsOf(fitTableToBox(now).rowHeightsIn)[row + 1]);
           }}
           onGrip={(e) => {
             setTyping(null);
@@ -615,7 +662,8 @@ export function SlideTable({
           }}
         />
       )}
-      {isActive && !draft && (
+      {/* The toolbar would cover the text above the table that the user lines it up with */}
+      {isActive && !draft && !isMoving && (
         <TableToolbar
           tableRef={tableRef}
           look={look}

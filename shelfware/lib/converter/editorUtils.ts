@@ -523,6 +523,79 @@ function buildGuidesForSnappedAxis(
   return Array.from(byPos.values());
 }
 
+/** Lines to snap to: the edges and the middle of the slide, and the edges of the other objects. */
+function snapTargets(axis: 'x' | 'y', candidates: ElementBoundsEntry[], slideW: number, slideH: number): SnapTarget[] {
+  const [size, across] = axis === 'x' ? [slideW, slideH] : [slideH, slideW];
+  return [
+    ...[0, size / 2, size].map((pos): SnapTarget => ({ pos, from: 0, to: across, kind: 'slide' })),
+    ...candidates.flatMap((c) => {
+      const [start, length, from, to] = axis === 'x' ? [c.x, c.w, c.y, c.y + c.h] : [c.y, c.h, c.x, c.x + c.w];
+      return [start, start + length].map((pos): SnapTarget => ({ pos, from, to, kind: 'element' }));
+    }),
+  ];
+}
+
+export interface EdgeSnap {
+  position: number;
+  /** Empty when nothing is near. */
+  guides: SnapGuide[];
+}
+
+/**
+ * Snaps one edge or line that the user drags, while the rest of the object stays.
+ * `cross`: from where to where the edge runs. `sameMargin`: a place that leaves equal margins on the slide.
+ * `onlyObjects`: for a line inside an object. The middle of the slide means nothing to it.
+ */
+export function snapEdge(
+  axis: 'x' | 'y',
+  position: number,
+  cross: { from: number; to: number },
+  candidates: ElementBoundsEntry[],
+  slideW: number,
+  slideH: number,
+  { sameMargin, onlyObjects }: { sameMargin?: number; onlyObjects?: boolean } = {}
+): EdgeSnap {
+  const across = axis === 'x' ? slideH : slideW;
+  const targets = snapTargets(axis, candidates, slideW, slideH).filter((target) => !onlyObjects || target.kind === 'element');
+  if (sameMargin !== undefined) targets.push({ pos: sameMargin, from: 0, to: across, kind: 'slide' });
+  const snap = collectBestAxisSnap([position], targets, DEFAULT_SNAP_THRESHOLD_IN);
+  if (!snap) return { position, guides: [] };
+  return {
+    position: snap.snappedPos,
+    guides: buildGuidesForSnappedAxis(axis, [snap.snappedPos], cross.from, cross.to, targets, across),
+  };
+}
+
+/** Snaps the edges that a resize handle moves. */
+export function snapResize(
+  bounds: ElementBounds,
+  handle: ResizeHandle,
+  candidates: ElementBoundsEntry[],
+  slideW: number,
+  slideH: number
+): { bounds: ElementBounds; guides: SnapGuide[] } {
+  const edge = { w: bounds.x, e: bounds.x + bounds.w, n: bounds.y, s: bounds.y + bounds.h };
+  const moved = (['w', 'e', 'n', 's'] as const).filter((side) => handle.includes(side));
+  const snapOf = (side: 'n' | 's' | 'w' | 'e') =>
+    side === 'w' || side === 'e'
+      ? snapEdge('x', edge[side], { from: edge.n, to: edge.s }, candidates, slideW, slideH, { sameMargin: slideW - edge[side === 'w' ? 'e' : 'w'] })
+      : snapEdge('y', edge[side], { from: edge.w, to: edge.e }, candidates, slideW, slideH);
+
+  for (const side of moved) {
+    const before = edge[side];
+    edge[side] = snapOf(side).position;
+    const length = side === 'w' || side === 'e' ? edge.e - edge.w : edge.s - edge.n;
+    if (length < MIN_ELEMENT_SIZE_IN) edge[side] = before;
+  }
+  return {
+    bounds: { x: round3(edge.w), y: round3(edge.n), w: round3(edge.e - edge.w), h: round3(edge.s - edge.n) },
+    guides: moved.flatMap((side) => {
+      const { position, guides } = snapOf(side);
+      return position === edge[side] ? guides : [];
+    }),
+  };
+}
+
 /**
  * Computes snapped element bounds and active alignment guide lines for a dragged
  * element against slide edges/centers and other visible slide elements.

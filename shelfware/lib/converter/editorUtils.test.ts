@@ -9,6 +9,8 @@ import {
   clampSidebarWidth,
   computeSelectionBounds,
   computeSnapGuides,
+  snapEdge,
+  snapResize,
   createHistory,
   distributeElements,
   fitTableToBox,
@@ -267,4 +269,40 @@ test('fitTableToBox shares a new size over the columns and rows, in proportion',
   assert.deepEqual(fitTableToBox(table), { colWidthsIn: [4, 1, 1], rowHeightsIn: [0.25, 0.75] });
   assert.deepEqual(fitTableToBox({ ...table, w: 12, h: 2 }), { colWidthsIn: [8, 2, 2], rowHeightsIn: [0.5, 1.5] }, 'not resized');
   assert.deepEqual(fitTableToBox({ w: 6, h: 1, colWidthsIn: [], rowHeightsIn: [0] }), { colWidthsIn: [], rowHeightsIn: [0] });
+});
+
+test('snapResize moves only the edge that is dragged, and draws the guide over both objects', () => {
+  const label = { id: 'label', x: 10, y: 6, w: 2.6, h: 0.3 };
+  const result = snapResize({ x: 1, y: 2, w: 11.55, h: 3 }, 'e', [label], 13.333, 7.5);
+  assert.deepEqual(result.bounds, { x: 1, y: 2, w: 11.6, h: 3 });
+  assert.deepEqual(result.guides, [{ axis: 'x', position: 12.6, from: 2, to: 6.3, kind: 'element' }]);
+});
+
+test('snapResize on a left edge keeps the right edge where it is', () => {
+  const { bounds } = snapResize({ x: 1.06, y: 2, w: 5, h: 3 }, 'w', [{ id: 'title', x: 1, y: 1, w: 4, h: 0.5 }], 13.333, 7.5);
+  assert.deepEqual(bounds, { x: 1, y: 2, w: 5.06, h: 3 });
+});
+
+test('snapResize on a corner snaps both edges', () => {
+  const { bounds, guides } = snapResize({ x: 1, y: 2, w: 4.95, h: 3.06 }, 'se', [{ id: 'box', x: 6, y: 3, w: 3, h: 2 }], 13.333, 7.5);
+  assert.deepEqual(bounds, { x: 1, y: 2, w: 5, h: 3 });
+  assert.deepEqual(guides.map((g) => [g.axis, g.position]), [['x', 6], ['y', 5]]);
+});
+
+test('snapResize finds the width that leaves the same margin left and right', () => {
+  const { bounds } = snapResize({ x: 0.8, y: 2, w: 11.68, h: 3 }, 'e', [], 13.333, 7.5);
+  assert.ok(Math.abs(bounds.x + bounds.w - (13.333 - 0.8)) < 0.002, `${bounds.w}`);
+});
+
+test('snapResize leaves the size alone when nothing is near, or when it would become too small', () => {
+  const far = { x: 1, y: 2, w: 5, h: 3 };
+  assert.deepEqual(snapResize(far, 'e', [{ id: 'box', x: 8, y: 3, w: 3, h: 2 }], 13.333, 7.5), { bounds: far, guides: [] });
+  const thin = { x: 1, y: 2, w: 0.1, h: 3 };
+  assert.deepEqual(snapResize(thin, 'e', [{ id: 'line', x: 1, y: 0, w: 0, h: 1 }], 13.333, 7.5).bounds, thin);
+});
+
+test('snapEdge snaps to edges and not to the middle of an object', () => {
+  const box = { id: 'box', x: 4, y: 0, w: 2, h: 1 };
+  assert.equal(snapEdge('x', 5.95, { from: 2, to: 4 }, [box], 13.333, 7.5).position, 6);
+  assert.deepEqual(snapEdge('x', 5.05, { from: 2, to: 4 }, [box], 13.333, 7.5), { position: 5.05, guides: [] });
 });

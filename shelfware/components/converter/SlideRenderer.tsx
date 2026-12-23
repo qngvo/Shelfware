@@ -6,6 +6,9 @@ import {
   boundsEqual,
   computeSelectionBounds,
   computeSnapGuides,
+  newStep,
+  snapEdge,
+  snapResize,
   type ElementBounds,
   type ElementBoundsEntry,
   type ResizeHandle,
@@ -14,6 +17,7 @@ import {
 import { growOneLineBox, plainText, readTypedRuns } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
 import { ChartPreview } from './ChartPreview';
+import { visibleText } from './measureText';
 import { SlideTable } from './SlideTable';
 import { SlideTextEditor } from './SlideTextEditor';
 import type {
@@ -59,6 +63,7 @@ interface DragSession {
   hasMoved: boolean;
   isLine: boolean;
   isImage: boolean;
+  isTable: boolean;
   snapCandidates: ElementBoundsEntry[];
 }
 
@@ -111,15 +116,21 @@ export function SlideRenderer({
 
   const [typing, setTyping] = useState<TypingSession | null>(null);
   const [isTableBusy, setIsTableBusy] = useState(false);
+  /** The last step that gave a table another size. */
+  const [tableResize, setTableResize] = useState<string | null>(null);
+  /** Guides for a line inside a table that the user drags. */
+  const [lineGuides, setLineGuides] = useState<SnapGuide[]>([]);
 
   const scaleRef = useRef(scale);
   const presetRef = useRef(preset);
   const onCommitBoundsRef = useRef(onCommitBounds);
+  const onEditRef = useRef(onEdit);
   useEffect(() => {
     scaleRef.current = scale;
     presetRef.current = preset;
     onCommitBoundsRef.current = onCommitBounds;
-  }, [scale, preset, onCommitBounds]);
+    onEditRef.current = onEdit;
+  }, [scale, preset, onCommitBounds, onEdit]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -166,10 +177,13 @@ export function SlideRenderer({
               }
             );
 
-      const snapped =
-        session.mode === 'drag' && !e.altKey
+      // Shift keeps the shape of a picture; snapping one edge would change it
+      const isFree = e.altKey || (session.mode === 'resize' && session.isImage && e.shiftKey);
+      const snapped = isFree
+        ? { bounds: rawBounds, guides: [] as SnapGuide[] }
+        : session.mode === 'drag'
           ? computeSnapGuides(rawBounds, session.snapCandidates, p.widthIn, p.heightIn)
-          : { bounds: rawBounds, guides: [] as SnapGuide[] };
+          : snapResize(rawBounds, session.handle || 'se', session.snapCandidates, p.widthIn, p.heightIn);
 
       session.currentBounds = snapped.bounds;
       setLivePreview({
@@ -185,11 +199,20 @@ export function SlideRenderer({
       if (!session) return;
       dragSessionRef.current = null;
       setLivePreview(null);
-      if (session.hasMoved && !boundsEqual(session.startBounds, session.currentBounds)) {
-        suppressClickRef.current = true;
-        window.setTimeout(() => {
-          suppressClickRef.current = false;
-        }, 50);
+      if (!session.hasMoved) return;
+      // The end of a drag is no click, also when an edge snapped and the pointer is next to it
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 50);
+      const { elementId, currentBounds } = session;
+      if (boundsEqual(session.startBounds, currentBounds)) return;
+      if (session.isTable && session.mode === 'resize' && onEditRef.current) {
+        // The text can need more height than the new size has. The table then adds it in the same step
+        const step = newStep();
+        setTableResize(step);
+        onEditRef.current(elementId, step, (el) => ({ ...el, ...currentBounds }));
+      } else {
         onCommitBoundsRef.current?.(session.elementId, session.currentBounds);
       }
     };
@@ -204,6 +227,28 @@ export function SlideRenderer({
     };
   }, [interactive]);
 
+  /** The other objects, as the user sees them. A text without a box around it is only its letters. */
+  const neighborsOf = (id: string): ElementBoundsEntry[] => {
+    const slideBox = containerRef.current?.getBoundingClientRect();
+    const [perX, perY] = slideBox ? [preset.widthIn / slideBox.width, preset.heightIn / slideBox.height] : [0, 0];
+    return slide.elements
+      .filter((item) => !item.hidden && item.id !== id)
+      .map((item) => {
+        const box = { id: item.id, x: item.x, y: item.y, w: item.w, h: item.h };
+        if (!slideBox || item.kind !== 'text' || item.fill || item.border) return box;
+        const drawn = containerRef.current?.querySelector(`[data-text="${CSS.escape(item.id)}"]`);
+        const letters = drawn && visibleText(drawn);
+        if (!letters) return box;
+        return {
+          id: item.id,
+          x: (letters.left - slideBox.left) * perX,
+          y: (letters.top - slideBox.top) * perY,
+          w: (letters.right - letters.left) * perX,
+          h: (letters.bottom - letters.top) * perY,
+        };
+      });
+  };
+
   const startDrag = (e: React.PointerEvent, el: SlideElement) => {
     if (!interactive || !onCommitBounds || e.button !== 0) return;
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
@@ -215,9 +260,6 @@ export function SlideRenderer({
     if (!alreadyMultiSelected) {
       onSelectElement?.(el.id, { additive: false });
     }
-    const snapCandidates: ElementBoundsEntry[] = slide.elements
-      .filter((item) => !item.hidden && item.id !== el.id)
-      .map((item) => ({ id: item.id, x: item.x, y: item.y, w: item.w, h: item.h }));
     dragSessionRef.current = {
       mode: 'drag',
       elementId: el.id,
@@ -228,7 +270,8 @@ export function SlideRenderer({
       hasMoved: false,
       isLine: el.kind === 'line',
       isImage: el.kind === 'image',
-      snapCandidates,
+      isTable: el.kind === 'table',
+      snapCandidates: neighborsOf(el.id),
     };
   };
 
@@ -247,7 +290,8 @@ export function SlideRenderer({
       hasMoved: false,
       isLine: el.kind === 'line',
       isImage: el.kind === 'image',
-      snapCandidates: [],
+      isTable: el.kind === 'table',
+      snapCandidates: neighborsOf(el.id),
     };
   };
 
@@ -260,6 +304,8 @@ export function SlideRenderer({
     livePreview && livePreview.elementId === el.id
       ? livePreview.bounds
       : { x: el.x, y: el.y, w: el.w, h: el.h };
+
+  const guides = livePreview?.guides ?? lineGuides;
 
   const inToPxX = (inches: number) => (inches / preset.widthIn) * preset.viewportW;
   const inToPxY = (inches: number) => (inches / preset.heightIn) * preset.viewportH;
@@ -311,7 +357,7 @@ export function SlideRenderer({
         backgroundColor: `#${slide.background.color || 'FFFFFF'}`,
       }}
       onClick={(e) => {
-        if (interactive && e.target === e.currentTarget && onSelectElement) {
+        if (interactive && e.target === e.currentTarget && onSelectElement && !suppressClickRef.current) {
           onSelectElement(null);
         }
       }}
@@ -325,7 +371,7 @@ export function SlideRenderer({
           backgroundColor: `#${slide.background.color || 'FFFFFF'}`,
         }}
         onClick={(e) => {
-          if (interactive && e.target === e.currentTarget && onSelectElement) {
+          if (interactive && e.target === e.currentTarget && onSelectElement && !suppressClickRef.current) {
             onSelectElement(null);
           }
         }}
@@ -611,6 +657,7 @@ export function SlideRenderer({
                 scale={scale}
                 hasTools={interactive && Boolean(onEdit)}
                 isSelected={selectedEl?.id === el.id}
+                isMoving={livePreview?.elementId === el.id}
                 outline={selectionOutline}
                 frameProps={interactiveProps}
                 className={interactive ? 'cursor-pointer focus:outline-none' : 'pointer-events-none'}
@@ -621,6 +668,12 @@ export function SlideRenderer({
                 onUndo={onUndo}
                 onStartTyping={onStartTyping}
                 onBusy={setIsTableBusy}
+                resizeStep={tableResize}
+                getSnap={() => {
+                  const neighbors = neighborsOf(el.id);
+                  return (axis, position, cross) => snapEdge(axis, position, cross, neighbors, preset.widthIn, preset.heightIn, { onlyObjects: true });
+                }}
+                onGuides={setLineGuides}
               />
             );
           }
@@ -659,6 +712,7 @@ export function SlideRenderer({
           return (
             <div
               key={el.id}
+              data-text={el.id}
               {...interactiveProps}
               className={
                 interactive
@@ -801,7 +855,7 @@ export function SlideRenderer({
           );
         })()}
         {/* Smart Alignment Snap Guides Overlay */}
-        {interactive && livePreview && livePreview.guides.length > 0 && (() => {
+        {interactive && guides.length > 0 && (() => {
           const strokePx = 1.5 / Math.max(0.25, scale);
           const dashUnit = 5 / Math.max(0.25, scale);
           const tickPx = 4 / Math.max(0.25, scale);
@@ -814,7 +868,7 @@ export function SlideRenderer({
               style={{ zIndex: 9997, overflow: 'visible' }}
               aria-hidden="true"
             >
-              {livePreview.guides.map((g) => {
+              {guides.map((g) => {
                 const isSlide = g.kind === 'slide';
                 const color = isSlide ? '#60a5fa' : '#38bdf8';
                 const dash = isSlide ? `${dashUnit} ${dashUnit * 0.75}` : undefined;
