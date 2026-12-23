@@ -31,7 +31,9 @@ export async function openLab(): Promise<{ page: Page; close: () => Promise<void
   if (!address || typeof address === "string") throw new Error("The test page did not start.");
 
   const browser = await launch();
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  // A context of its own, so that a test can open a second tab
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/`);
   await page.waitForFunction(() => "shelfware" in window);
   return {

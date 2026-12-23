@@ -11,8 +11,11 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
+  ArrowDown,
+  ArrowUp,
   BarChart3,
   Bold,
+  BringToFront,
   CircleDashed,
   Eye,
   EyeOff,
@@ -21,17 +24,21 @@ import {
   Layers,
   Minus,
   PanelRightClose,
+  SendToBack,
   Square,
   Table as TableIcon,
   Trash2,
   Type,
   Wand2,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import { round2 } from '@/lib/converter/convertUtils';
 import type { AlignAction, AlignTarget, DistributeAction } from '@/lib/converter/editorUtils';
 import { FONT_CHOICES, FONT_GROUPS } from '@/lib/converter/fonts';
 import { isPie, pieWarnings } from '@/lib/converter/pieChart';
+import { COMMANDS, keysOf } from '@/lib/converter/shortcuts';
+import type { OrderChange } from '@/lib/converter/slideObjects';
 import type { ChartElement, ChartKind, SlideData, SlideElement } from '@/lib/converter/types';
 import { NumberField } from './NumberField';
 
@@ -47,8 +54,18 @@ interface ElementInspectorProps {
   onAlignSelected: (action: AlignAction, target: AlignTarget) => void;
   onDistributeSelected: (axis: DistributeAction) => void;
   onAutoAlignAndDistribute: () => void;
+  onChangeOrder: (change: OrderChange) => void;
   onCollapse?: () => void;
 }
+
+/** From the front to the back. The right-click menu has the same commands with the same icons. */
+export const ORDER_ICONS: Record<OrderChange, LucideIcon> = {
+  toFront: BringToFront,
+  forward: ArrowUp,
+  backward: ArrowDown,
+  toBack: SendToBack,
+};
+const ORDER_CHANGES = Object.keys(ORDER_ICONS) as OrderChange[];
 
 const CHART_TYPE_OPTIONS: Array<{ value: ChartKind; label: string }> = [
   { value: 'col', label: 'Column' },
@@ -234,6 +251,7 @@ export function ElementInspector({
   onAlignSelected,
   onDistributeSelected,
   onAutoAlignAndDistribute,
+  onChangeOrder,
   onCollapse,
 }: ElementInspectorProps) {
   const [layersChecklistMode, setLayersChecklistMode] = useState(false);
@@ -1025,6 +1043,31 @@ export function ElementInspector({
                 </div>
               ))
             )}
+          </div>
+        </div>
+      )}
+
+      {selectedElements.length > 0 && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 px-4 py-2.5">
+          <span className="text-xs font-semibold text-slate-800">Layer order</span>
+          <div role="group" aria-label="Layer order" className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+            {ORDER_CHANGES.map((change) => {
+              const Icon = ORDER_ICONS[change];
+              const { label } = COMMANDS[change];
+              const keys = keysOf(change);
+              return (
+                <button
+                  key={change}
+                  type="button"
+                  aria-label={label}
+                  title={keys ? `${label} (${keys})` : label}
+                  onClick={() => onChangeOrder(change)}
+                  className="flex items-center justify-center rounded-md px-2 py-1.5 text-slate-600 transition-colors hover:bg-white hover:text-blue-700 hover:shadow-xs"
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

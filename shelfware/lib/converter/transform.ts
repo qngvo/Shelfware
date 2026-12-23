@@ -7,7 +7,9 @@ export const MIN_ELEMENT_SIZE_IN = 0.08;
 /** How much of an object must stay on the slide. Nothing outside the slide can be seen, so nothing may get lost there. */
 const VISIBLE_STRIP_IN = 0.25;
 const NUDGE_IN = 0.05;
-const BIG_NUDGE_IN = 0.2;
+const FINE_NUDGE_IN = 0.01;
+const KEY_RESIZE_IN = 0.1;
+const FINE_KEY_RESIZE_IN = 0.02;
 
 interface SlideSize {
   w: number;
@@ -38,8 +40,8 @@ export function moveTogether(
 }
 
 /** The step of an arrow key. */
-export function nudgeBy(key: string, isBig: boolean): { dx: number; dy: number } {
-  const step = isBig ? BIG_NUDGE_IN : NUDGE_IN;
+export function nudgeBy(key: string, isFine: boolean): { dx: number; dy: number } {
+  const step = isFine ? FINE_NUDGE_IN : NUDGE_IN;
   return {
     dx: key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0,
     dy: key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0,
@@ -81,6 +83,27 @@ export function resizeBox(
     w: round3(w),
     h: round3(h),
   };
+}
+
+/** The frame after Shift and an arrow key, as in PowerPoint: right is wider, up is taller, and the middle stays. */
+export function resizeByKey(
+  start: ElementBounds,
+  key: string,
+  isFine: boolean,
+  { minScale, keepRatio }: Pick<ResizeRules, 'minScale' | 'keepRatio'>
+): ElementBounds {
+  const isWide = key === 'ArrowLeft' || key === 'ArrowRight';
+  const size = isWide ? start.w : start.h;
+  // A flat line has no height to change
+  if (size <= 0) return start;
+  const by = (isFine ? FINE_KEY_RESIZE_IN : KEY_RESIZE_IN) * (key === 'ArrowRight' || key === 'ArrowUp' ? 1 : -1);
+  const part = by / size;
+  const change = (length: number, isChanged: boolean) => (isChanged ? (length * part) / 2 : 0);
+  return resizeBox(start, 'se', change(start.w, isWide || Boolean(keepRatio)), change(start.h, !isWide || Boolean(keepRatio)), {
+    minScale,
+    keepRatio,
+    fromCenter: true,
+  });
 }
 
 /** How small a frame can get before one of the objects in it is too small to use. */

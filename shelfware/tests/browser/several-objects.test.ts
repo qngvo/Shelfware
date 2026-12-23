@@ -209,7 +209,7 @@ test("several objects snap by what the user sees", async () => {
 
 test("arrow keys keep the space between objects, also at the edge of the slide", async () => {
   await pick("Card", "Edge");
-  for (let i = 0; i < 20; i++) await page.keyboard.press("Shift+ArrowRight");
+  for (let i = 0; i < 60; i++) await page.keyboard.press("ArrowRight");
   const [card, edge] = await boxes(["Card", "Edge"]);
   assert.equal(Math.round((edge[0] - card[0]) * 100) / 100, 9);
   assert.ok(edge[0] > 12 && edge[0] < 13.1);

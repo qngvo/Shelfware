@@ -341,7 +341,7 @@ test("Ctrl+S while typing on the slide saves the new text", async () => {
 });
 
 test("Ctrl+S while a new file is being read does not save the old slides under the new name", async () => {
-  await page.locator("input[type=file]").evaluate(async (input: HTMLInputElement) => {
+  await page.locator("input[type=file][accept*=html]").evaluate(async (input: HTMLInputElement) => {
     const files = new DataTransfer();
     files.items.add(new File(["<section><h1>Other company</h1></section>"], "other.html", { type: "text/html" }));
     input.files = files.files;

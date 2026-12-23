@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -8,6 +9,7 @@ import {
   EyeOff,
   PanelLeftClose,
 } from 'lucide-react';
+import { RightClickMenu, type MenuItem } from './RightClickMenu';
 import { SlideRenderer } from './SlideRenderer';
 import type { AspectRatioKey, SlideData } from '@/lib/converter/types';
 
@@ -32,7 +34,34 @@ export function SlideFilmstrip({
   onToggleExclude,
   onCollapse,
 }: SlideFilmstripProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ index: number; at: { x: number; y: number } } | null>(null);
+
+  // The list follows the slide on the screen. Only the list: the page itself must not jump
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const item = list?.children[activeSlideIndex];
+    if (!list || !item) return;
+    const [seen, box] = [list.getBoundingClientRect(), item.getBoundingClientRect()];
+    const margin = 12;
+    const by = (start: number, end: number, from: number, to: number) =>
+      start < from ? start - from - margin : end > to ? Math.min(end - to + margin, start - from - margin) : 0;
+    list.scrollBy(by(box.left, box.right, seen.left, seen.right), by(box.top, box.bottom, seen.top, seen.bottom));
+  }, [activeSlideIndex]);
+
   if (slides.length === 0) return null;
+
+  const menuFor = (index: number): MenuItem[][] => {
+    const isExcluded = slides[index]?.excluded;
+    return [
+      [{ label: 'Duplicate slide', Icon: Copy, run: () => onDuplicateSlide(index) }],
+      [
+        { label: 'Move up', Icon: ChevronUp, isDisabled: index === 0, run: () => onMoveSlide(index, -1) },
+        { label: 'Move down', Icon: ChevronDown, isDisabled: index === slides.length - 1, run: () => onMoveSlide(index, 1) },
+      ],
+      [{ label: isExcluded ? 'Include in export' : 'Exclude from export', Icon: isExcluded ? Eye : EyeOff, run: () => onToggleExclude(index) }],
+    ];
+  };
 
   return (
     <div className="flex h-full flex-col bg-white">
@@ -54,13 +83,21 @@ export function SlideFilmstrip({
         )}
       </div>
 
-      <div className="studio-scroll flex flex-row items-stretch gap-2.5 overflow-x-auto p-3 lg:flex-1 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
+      <div
+        ref={listRef}
+        className="studio-scroll flex flex-row items-stretch gap-2.5 overflow-x-auto p-3 lg:flex-1 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto"
+      >
         {slides.map((slide, idx) => {
           const isActive = idx === activeSlideIndex;
           const activeEls = slide.elements.filter((e) => !e.hidden).length;
           return (
             <div
               key={slide.id}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (!isActive) onSelectSlide(idx);
+                setMenu({ index: idx, at: { x: e.clientX, y: e.clientY } });
+              }}
               className={`group flex w-[164px] shrink-0 flex-col rounded-lg border p-1.5 transition-colors lg:w-full ${
                 isActive
                   ? 'border-blue-600 bg-blue-50/40'
@@ -137,6 +174,7 @@ export function SlideFilmstrip({
           );
         })}
       </div>
+      {menu && <RightClickMenu at={menu.at} groups={menuFor(menu.index)} onClose={() => setMenu(null)} />}
     </div>
   );
 }

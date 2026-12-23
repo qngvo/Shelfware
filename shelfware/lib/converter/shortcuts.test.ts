@@ -1,16 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { commandFor, focusOf, type Focus } from './shortcuts.ts';
+import { COMMANDS, commandFor, focusOf, keysOf, type Focus } from './shortcuts.ts';
 
-const press = (keys: string, focus: Focus) => {
+const press = (keys: string, focus: Focus, code = '') => {
   const parts = keys.split('+');
   return commandFor(
     {
       key: parts[parts.length - 1],
+      code,
       ctrlKey: parts.includes('Ctrl'),
       metaKey: parts.includes('Cmd'),
       shiftKey: parts.includes('Shift'),
+      altKey: parts.includes('Alt'),
     },
     focus
   );
@@ -19,26 +21,67 @@ const press = (keys: string, focus: Focus) => {
 test('on the slide every key has its command', () => {
   const expected = {
     'Ctrl+z': 'undo', 'Cmd+z': 'undo', 'Ctrl+Shift+Z': 'redo', 'Ctrl+y': 'redo', 'Ctrl+s': 'save', 'Ctrl+S': 'save', 'Ctrl+a': 'selectAll', 'Cmd+a': 'selectAll',
-    Delete: 'delete', Backspace: 'delete', Escape: 'clear', ArrowLeft: 'nudge', 'Shift+ArrowDown': 'nudge',
+    'Ctrl+d': 'duplicate', Delete: 'delete', Backspace: 'delete', Escape: 'clear', ArrowLeft: 'move', 'Ctrl+ArrowLeft': 'moveFine',
+    'Shift+ArrowDown': 'resize', 'Ctrl+Shift+ArrowDown': 'resizeFine', Tab: 'nextObject', 'Shift+Tab': 'previousObject', F2: 'editText', Enter: 'editText',
+    PageUp: 'previousSlide', PageDown: 'nextSlide',
   };
   for (const [keys, command] of Object.entries(expected)) assert.equal(press(keys, 'slide'), command, keys);
-  for (const keys of ['z', 's', 'y', 'a', 'Enter', 'Tab', 'Ctrl+Shift+s']) assert.equal(press(keys, 'slide'), null, keys);
+  for (const keys of ['z', 's', 'y', 'a', 'd', 'Ctrl+Shift+s']) assert.equal(press(keys, 'slide'), null, keys);
+});
+
+test('Alt and an arrow never reach the browser, which would leave the page', () => {
+  assert.equal(press('Alt+ArrowLeft', 'slide'), 'move');
+});
+
+test('Shift+Delete is Cut in Windows, so it must not delete', () => {
+  assert.equal(press('Shift+Delete', 'slide'), null);
+});
+
+test('the order keys work by their place on the keyboard: with Shift the letter is another one', () => {
+  assert.equal(press('Ctrl+Shift+}', 'slide', 'BracketRight'), 'forward');
+  assert.equal(press('Ctrl+Shift+{', 'slide', 'BracketLeft'), 'backward');
+  assert.equal(press('Ctrl+]', 'slide', 'BracketRight'), null);
+});
+
+test('copy, cut and paste are left to the browser, which then tells what is in the clipboard', () => {
+  for (const keys of ['Ctrl+c', 'Ctrl+x', 'Ctrl+v']) assert.equal(press(keys, 'slide'), null, keys);
 });
 
 test('while the user types, only saving is ours', () => {
   assert.equal(press('Ctrl+s', 'text'), 'save');
-  for (const keys of ['Ctrl+z', 'Ctrl+y', 'Ctrl+a', 'Delete', 'Backspace', 'ArrowLeft', 'Escape']) assert.equal(press(keys, 'text'), null, keys);
+  for (const keys of ['Ctrl+z', 'Ctrl+y', 'Ctrl+a', 'Ctrl+d', 'Delete', 'Backspace', 'ArrowLeft', 'Escape', 'Tab', 'Enter', 'F2', 'PageDown']) {
+    assert.equal(press(keys, 'text'), null, keys);
+  }
 });
 
 test('in a list or a finished number field, Undo is ours and the other keys are not', () => {
   assert.equal(press('Ctrl+z', 'choice'), 'undo');
   assert.equal(press('Ctrl+Shift+z', 'choice'), 'redo');
-  for (const keys of ['ArrowDown', 'Delete', 'Backspace', 'Escape']) assert.equal(press(keys, 'choice'), null, keys);
+  for (const keys of ['ArrowDown', 'Delete', 'Backspace', 'Escape', 'Tab', 'PageDown', 'Ctrl+d']) assert.equal(press(keys, 'choice'), null, keys);
+});
+
+test('on a button, Tab and Enter are for the button, and the other keys still work on the slide', () => {
+  for (const keys of ['Tab', 'Shift+Tab', 'Enter']) assert.equal(press(keys, 'control'), null, keys);
+  assert.equal(press('Delete', 'control'), 'delete');
+  assert.equal(press('Ctrl+d', 'control'), 'duplicate');
+});
+
+test('the menu shows the same keys that work', () => {
+  const codes: Record<string, string> = { ']': 'BracketRight', '[': 'BracketLeft' };
+  for (const [command, { label, keys = [] }] of Object.entries(COMMANDS)) {
+    if (!label || !keys[0] || ['copy', 'cut', 'paste'].includes(command)) continue;
+    const key = keys[0].split('+').at(-1)!;
+    assert.equal(press(keys[0], 'slide', codes[key]), command, keys[0]);
+  }
+  assert.equal(keysOf('duplicate', false), 'Ctrl+D');
+  assert.equal(keysOf('duplicate', true), 'Cmd+D');
+  assert.equal(keysOf('toFront', false), undefined);
 });
 
 test('focusOf knows where the user types', () => {
   const { document } = new JSDOM(`
-    <button id="slide-button"></button><input id="slide-color" type="color"><input id="slide-check" type="checkbox">
+    <button id="control-button"></button><input id="control-color" type="color"><input id="control-check" type="checkbox"><div id="control-edge" role="separator" tabindex="0"></div>
+    <div id="slide-object" role="button" tabindex="0"></div><button id="slide-square" data-handle="se"></button>
     <select id="choice-font"></select><input id="choice-number" type="number">
     <input id="text-number" type="number" data-typing="true"><input id="text-title" type="text"><input id="text-plain">
     <textarea id="text-chat"></textarea><span contenteditable="plaintext-only"><b id="text-bold">x</b></span>`).window;

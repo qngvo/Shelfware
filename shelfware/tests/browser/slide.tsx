@@ -74,6 +74,7 @@ export function openSlide(slide: SlideData, inspect?: string) {
         onAlignSelected={() => {}}
         onDistributeSelected={() => {}}
         onAutoAlignAndDistribute={() => {}}
+        onChangeOrder={() => {}}
       />,
     );
   };

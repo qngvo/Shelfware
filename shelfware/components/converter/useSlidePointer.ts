@@ -10,7 +10,7 @@ import {
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
-import { itemsTouched, minScaleOf, moveTogether, resizeBox, scaleTogether, staysOnSlide, type VisibleBox } from '@/lib/converter/transform';
+import { itemsTouched, minScaleOf, moveTogether, resizeBox, resizeByKey, scaleTogether, staysOnSlide, type VisibleBox } from '@/lib/converter/transform';
 import type { AspectPreset, SlideData, SlideElement } from '@/lib/converter/types';
 import { visibleText } from './measureText';
 import { trackPointer, type PointerEnd, type PointerNow } from './trackPointer';
@@ -26,6 +26,8 @@ interface SlidePointerOptions {
   onSelect: (ids: string[]) => void;
   /** All changes with the same `step` are one step for Undo. */
   onCommit: (updates: Map<string, ElementBounds>, step: string) => void;
+  /** Copies objects to these places. Without it, Ctrl does nothing while dragging. */
+  onCopy?: (places: Map<string, ElementBounds>, step: string) => void;
 }
 
 /** What the user sees while the pointer is down. The slide itself changes when it goes up. */
@@ -33,17 +35,30 @@ export interface LiveChange {
   mode: 'move' | 'resize';
   bounds: Map<string, ElementBounds>;
   guides: SnapGuide[];
+  /** The objects stay, and copies of them go to `bounds`. */
+  isCopy?: boolean;
 }
+
+/** The last change of size. */
+export interface Resized {
+  ids: string[];
+  /** The Undo step in which it happened. */
+  step: string;
+  /** The middle stayed where it was, not the top left corner. */
+  fromMiddle?: boolean;
+}
+
+/** Ctrl also adds and removes with a click. A shaky click must not leave a copy that nobody sees. */
+const COPY_START_PX = 8;
 
 const boxOf = ({ id, x, y, w, h }: SlideElement): ElementBoundsEntry => ({ id, x, y, w, h });
 
 /** The one place that turns the mouse, a pen or a finger into selecting, moving and resizing objects. */
-export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, onSelect, onCommit }: SlidePointerOptions) {
+export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, onSelect, onCommit, onCopy }: SlidePointerOptions) {
   const [live, setLive] = useState<LiveChange | null>(null);
   /** The box that the user draws to select objects, in pixels of the screen, and what it touches. */
   const [selecting, setSelecting] = useState<{ left: number; top: number; width: number; height: number; ids: string[] } | null>(null);
-  /** The objects that got another size last, and the Undo step in which that happened. */
-  const [resized, setResized] = useState<{ ids: string[]; step: string } | null>(null);
+  const [resized, setResized] = useState<Resized | null>(null);
   const stopRef = useRef<() => void>(undefined);
   useEffect(() => () => stopRef.current?.(), []);
 
@@ -85,12 +100,18 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
       };
     });
   };
+  /** Where a point on the screen is on the slide, in inches. null: beside the slide. */
+  const placeAt = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const { left, top, perX, perY } = measureSlide();
+    const place = { x: (clientX - left) * perX, y: (clientY - top) * perY };
+    return place.x >= 0 && place.y >= 0 && place.x <= size.w && place.y <= size.h ? place : null;
+  };
   const neighborsOf = (ids: string[]) => visibleBoxes().filter((box) => !ids.includes(box.id));
 
-  const follow = (e: PointerEvent, onMove: (now: PointerNow) => void, onEnd: (how: PointerEnd) => void) => {
+  const follow = (e: PointerEvent, onMove: (now: PointerNow) => void, onEnd: (how: PointerEnd) => void, startPx?: number) => {
     stopRef.current?.();
     window.getSelection()?.removeAllRanges();
-    stopRef.current = trackPointer(e, onMove, onEnd);
+    stopRef.current = trackPointer(e, onMove, onEnd, startPx);
   };
 
   /** Shows a change while the pointer is down. Keeps it when the pointer goes up, and forgets it on Esc. */
@@ -99,7 +120,8 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     mode: LiveChange['mode'],
     ids: string[],
     /** Runs at the first move. Gives back what the pointer changes from then on. */
-    begin: () => (now: PointerNow) => Omit<LiveChange, 'mode'> | null
+    begin: () => (now: PointerNow) => Omit<LiveChange, 'mode'> | null,
+    startPx?: number
   ) => {
     let change: ReturnType<typeof begin> | null = null;
     let latest: LiveChange | null = null;
@@ -117,18 +139,22 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
         if (how !== 'done' || !latest) return;
         const step = newStep();
         if (mode === 'resize') setResized({ ids, step });
-        onCommit(latest.bounds, step);
-      }
+        if (latest.isCopy) onCopy?.(latest.bounds, step);
+        else onCommit(latest.bounds, step);
+      },
+      startPx
     );
   };
 
   const startMove = (e: PointerEvent, el: SlideElement) => {
     if (!isOn || e.button !== 0) return;
     e.stopPropagation();
-    if (e.ctrlKey || e.metaKey) return; // Adds or removes on click
+    // With Ctrl, a click adds or removes, and a drag copies
+    const isCtrl = e.ctrlKey || e.metaKey;
+    if (isCtrl && !onCopy) return;
     const isSelected = selectedIds.includes(el.id);
-    if (!isSelected && !e.shiftKey) onSelect([el.id]);
-    const isAdded = !isSelected && e.shiftKey;
+    const isAdded = !isSelected && (e.shiftKey || isCtrl);
+    if (!isSelected && !isAdded) onSelect([el.id]);
     const ids = isSelected ? selectedIds : isAdded ? [...selectedIds, el.id] : [el.id];
 
     followChange(e, 'move', ids, () => {
@@ -141,6 +167,8 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
 
       return (now) => {
         if (!frame) return null;
+        // As in PowerPoint, Ctrl counts until the pointer goes up
+        const isCopy = now.modKey && Boolean(onCopy);
         // Shift: a straight line, along the longer way
         const line = !now.shiftKey ? undefined : Math.abs(now.dx) >= Math.abs(now.dy) ? 'x' : 'y';
         const place = {
@@ -150,12 +178,13 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
         };
         const { bounds, guides } = now.altKey
           ? { bounds: place, guides: [] }
-          : computeSnapGuides(place, neighbors, size.w, size.h, undefined, line);
+          : // A copy also lines up with its original
+            computeSnapGuides(place, isCopy ? boxes : neighbors, size.w, size.h, undefined, line);
         const byX = line === 'y' ? 0 : bounds.x - frame.x;
         const byY = line === 'x' ? 0 : bounds.y - frame.y;
-        return { bounds: moveTogether(items, byX, byY, size), guides };
+        return { bounds: moveTogether(items, byX, byY, size), guides, isCopy };
       };
-    });
+    }, isCtrl ? COPY_START_PX : undefined);
   };
 
   const startResize = (e: PointerEvent, handle: ResizeHandle) => {
@@ -186,6 +215,19 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
         return isLost ? null : { bounds, guides };
       };
     });
+  };
+
+  /** Shift and an arrow key. A held key is one step. */
+  const resizeWithKey = (key: string, isFine: boolean, step: string) => {
+    const chosen = visibleElements().filter((el) => selectedIds.includes(el.id));
+    const items = chosen.map(boxOf);
+    const frame = computeSelectionBounds(items);
+    if (!isOn || !frame) return;
+    const keepRatio = chosen.some((el) => el.kind === 'image');
+    const bounds = scaleTogether(items, frame, resizeByKey(frame, key, isFine, { minScale: minScaleOf(items), keepRatio }));
+    if (items.some((item) => staysOnSlide(item, size) && !staysOnSlide(bounds.get(item.id) ?? item, size))) return;
+    setResized({ ids: selectedIds, step, fromMiddle: true });
+    onCommit(bounds, step);
   };
 
   /** Draws a box to select what it touches. A click only clears the selection. */
@@ -220,5 +262,5 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     );
   };
 
-  return { live, selecting, resized, startMove, startResize, startSelecting, neighborsOf };
+  return { live, selecting, resized, startMove, startResize, startSelecting, resizeWithKey, placeAt, neighborsOf };
 }

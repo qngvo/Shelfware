@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { readClipboard } from '@/lib/converter/clipboard';
 import { rgbToCss } from '@/lib/converter/convertUtils';
 import { fitTableToBox, newStep, type EdgeSnap, type SnapGuide } from '@/lib/converter/editorUtils';
 import {
@@ -33,10 +35,12 @@ import { formatRuns, readTypedRuns, runsToTypeIn, selectedPart } from '@/lib/con
 import { previewFontStack } from '@/lib/converter/fonts';
 import type { AspectPreset, BorderStyle, TableCellData, TableElement, TextRun } from '@/lib/converter/types';
 import { drawnRowHeights, neededColumnWidths, neededRowHeights } from './measureTable';
+import { KEEP_IN_MENU } from './RightClickMenu';
 import { SlideTextEditor } from './SlideTextEditor';
 import { TableFrame } from './TableFrame';
-import { TableToolbar, type OpenMenu, type TableCommands } from './TableToolbar';
+import { RowsMenu, TableToolbar, type MenuName, type TableCommands } from './TableToolbar';
 import { trackPointer } from './trackPointer';
+import type { Resized } from './useSlidePointer';
 
 interface SlideTableProps {
   table: TableElement;
@@ -47,6 +51,8 @@ interface SlideTableProps {
   hasTools: boolean;
   /** The only thing that is selected on the slide. */
   isSelected: boolean;
+  /** Selected together with other objects. */
+  isOneOfSeveral: boolean;
   /** The user resizes or moves it now. */
   isMoving: boolean;
   outline?: string;
@@ -61,8 +67,13 @@ interface SlideTableProps {
   onStartTyping?: () => void;
   /** While the user types or drags a line, the handles around the table are in the way. */
   onBusy: (isBusy: boolean) => void;
-  /** The step in which this table got another size, alone or with other objects. */
-  resizeStep: string | null;
+  /** The last time this table got another size, alone or with other objects. */
+  resized: Resized | null;
+  /** The place for rows and columns in the right-click menu, while that is open on a cell. */
+  menuSlot: HTMLElement | null;
+  onCloseMenu: () => void;
+  /** Nothing happened. Tells the user why. */
+  onRefuse?: (message: string) => void;
   /** Measures what is around the table. The answer snaps a line of the table to it. All in inches on the slide. */
   getSnap: () => (axis: 'x' | 'y', position: number, cross: { from: number; to: number }) => EdgeSnap;
   onGuides: (guides: SnapGuide[]) => void;
@@ -123,6 +134,7 @@ export function SlideTable({
   scale,
   hasTools,
   isSelected,
+  isOneOfSeveral,
   isMoving,
   outline,
   frameProps,
@@ -133,7 +145,10 @@ export function SlideTable({
   onUndo,
   onStartTyping,
   onBusy,
-  resizeStep,
+  resized,
+  menuSlot,
+  onCloseMenu,
+  onRefuse,
   getSnap,
   onGuides,
 }: SlideTableProps) {
@@ -143,11 +158,11 @@ export function SlideTable({
   /** The words selected in the cell that the user types in. */
   const [words, setWords] = useState<{ from: number; to: number } | null>(null);
   const [draft, setDraft] = useState<TableElement | null>(null);
-  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [menu, setMenu] = useState<MenuName | null>(null);
   const [rowHeights, setRowHeights] = useState<number[]>([]);
   /** The last change by the user, if its rows are not measured yet. */
   const stepToMeasure = useRef<string | null>(null);
-  const lastResize = useRef(resizeStep);
+  const lastResize = useRef(resized);
 
   const isActive = hasTools && isSelected;
   const [wasActive, setWasActive] = useState(isActive);
@@ -178,15 +193,19 @@ export function SlideTable({
   // Only the browser knows how tall the rows are with their text. After a change, the table gets those heights
   // eslint-disable-next-line react-hooks/exhaustive-deps -- any drawing can change the heights; it sets them only when they differ
   useLayoutEffect(() => {
-    const isResized = resizeStep !== lastResize.current;
+    const isResized = resized !== null && resized !== lastResize.current;
     if (!hasTools || !(isActive || isResized) || !tableRef.current) return;
     const drawn = drawnRowHeights(tableRef.current, screenPxPerIn);
     setRowHeights((now) => (now.length === drawn.length && now.every((h, i) => Math.abs(h - drawn[i]) < 0.002) ? now : drawn));
-    const step = isResized ? resizeStep : stepToMeasure.current;
-    lastResize.current = resizeStep;
+    const step = isResized ? resized.step : stepToMeasure.current;
+    lastResize.current = resized;
     if (!step || draft) return;
     stepToMeasure.current = null;
-    if (growRows(table, drawn) !== table) onEdit(step, (now) => growRows(now, drawn));
+    if (growRows(table, drawn) === table) return;
+    onEdit(step, (now) => {
+      const grown = growRows(now, drawn);
+      return isResized && resized.fromMiddle ? { ...grown, y: now.y - (grown.h - now.h) / 2 } : grown;
+    });
   });
 
   const isBusy = Boolean(typing || draft);
@@ -416,13 +435,14 @@ export function SlideTable({
     });
   };
 
-  const openRowsMenu = (e: MouseEvent, place: PlacedCell) => {
-    e.preventDefault();
+  /** The slide opens the menu. The table only makes sure that the menu is about the cell under the mouse. */
+  const aimMenu = (place: PlacedCell) => {
+    if (isOneOfSeveral) return;
     if (!isActive) onSelect();
     setTyping(null);
+    setMenu(null);
     const isInRange = place.top >= range.top && place.bottom <= range.bottom && place.left >= range.left && place.right <= range.right;
     if (!selection || !isInRange) selectCell(place);
-    setMenu({ name: 'rows', at: { x: e.clientX, y: e.clientY } });
   };
 
   /** Returns true if the key was for the table. */
@@ -454,7 +474,8 @@ export function SlideTable({
     if (e.key === 'Tab' && !isOnButton) {
       const next = nextTo(focus.row, focus.index, e.shiftKey ? -1 : 1);
       if (next) selectCell(next);
-      return Boolean(next);
+      // At the last cell too, or the key would go on to the next object
+      return true;
     }
     if (isEnter || e.key === 'F2') startTyping(focus);
     else if (e.key === 'Delete' || e.key === 'Backspace') edit((now) => clearText(now, range));
@@ -468,6 +489,7 @@ export function SlideTable({
     if (!isActive) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest('[data-right-click-menu]')) return;
       const isMenuKey = e.key === 'Escape' && menu !== null;
       if (isMenuKey) setMenu(null);
       else if (target?.closest('input, textarea, select, [contenteditable]') || !onKey(e, Boolean(target?.closest('button, a')))) return;
@@ -476,6 +498,28 @@ export function SlideTable({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
+  });
+
+  // With cells selected, "copy" could mean the cells or the whole table. A guess could lose or copy a number
+  useEffect(() => {
+    if (!isActive || !selection) return;
+    const onClipboard = (e: ClipboardEvent) => {
+      if (document.activeElement?.closest('input, textarea, select, [contenteditable], [data-right-click-menu]')) return;
+      const isPaste = e.type === 'paste';
+      if (isPaste ? !e.clipboardData || readClipboard(e.clipboardData)?.kind !== 'text' : String(window.getSelection())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onRefuse?.(
+        isPaste
+          ? 'Nothing was pasted. Double-click the cell first to paste text into it.'
+          : 'Cells cannot be copied yet. Press Esc to select the whole table, then copy it.'
+      );
+    };
+    const events = ['copy', 'cut', 'paste'] as const;
+    for (const name of events) window.addEventListener(name, onClipboard, true);
+    return () => {
+      for (const name of events) window.removeEventListener(name, onClipboard, true);
+    };
   });
 
   useEffect(() => {
@@ -526,7 +570,7 @@ export function SlideTable({
               e.stopPropagation();
               startTyping(place, { point: { x: e.clientX, y: e.clientY } });
             },
-            onContextMenu: (e) => openRowsMenu(e, place),
+            onContextMenu: () => aimMenu(place),
           };
     return (
       <td
@@ -644,6 +688,12 @@ export function SlideTable({
           commands={commands}
           isPastSlide={table.y + table.h > preset.heightIn + 0.01}
         />
+      )}
+      {isActive && menuSlot && createPortal(
+        <div {...KEEP_IN_MENU}>
+          <RowsMenu commands={commands} onDone={onCloseMenu} />
+        </div>,
+        menuSlot
       )}
     </div>
   );

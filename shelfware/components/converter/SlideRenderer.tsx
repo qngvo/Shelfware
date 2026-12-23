@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { ASPECT_PRESETS, rgbToCss, round2 } from '@/lib/converter/convertUtils';
 import {
@@ -10,7 +10,10 @@ import {
 } from '@/lib/converter/editorUtils';
 import { growOneLineBox, plainText, readTypedRuns } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
+import { focusOf } from '@/lib/converter/shortcuts';
+import { drawOrder } from '@/lib/converter/slideObjects';
 import { ChartPreview } from './ChartPreview';
+import { RightClickMenu, type MenuItem } from './RightClickMenu';
 import { SlideTable } from './SlideTable';
 import { SlideTextEditor } from './SlideTextEditor';
 import { useSlidePointer } from './useSlidePointer';
@@ -24,7 +27,20 @@ import type {
 export interface SlideView {
   /** Draws a box to select objects. The area around the slide calls this, so that a box can start there. */
   startSelecting: (e: PointerEvent) => void;
+  /** The area around the slide has the same menu. */
+  openMenu: (e: MouseEvent) => void;
+  /** Opens a text box for typing. All that is typed belongs to `step`, if there is one. */
+  startTyping: (id: string, step?: string) => void;
+  /** The place and size that a text box needs for its text. It wraps at `maxWidthIn`. */
+  measureText: (id: string, maxWidthIn: number) => Partial<TextElement> | null;
+  resizeWithKey: (key: string, isFine: boolean, step: string) => void;
+  focusObject: (id: string) => void;
+  /** null: beside the slide. */
+  placeAt: (clientX: number, clientY: number) => { x: number; y: number } | null;
 }
+
+/** What the right-click menu is about. In a table with a selected cell, the commands say "table" by name. */
+export type MenuSubject = 'objects' | 'cells' | 'slide';
 
 interface SlideRendererProps {
   ref?: Ref<SlideView>;
@@ -37,7 +53,15 @@ interface SlideRendererProps {
   onSelectElements?: (ids: string[]) => void;
   /** New places and sizes, for one object or many. All changes with the same `step` are one step for Undo. */
   onCommitBounds?: (updates: Map<string, ElementBounds>, step: string) => void;
+  /** Copies the selected objects to these places. */
+  onCopyObjects?: (places: Map<string, ElementBounds>, step: string) => void;
+  /** The commands for the right-click menu. `place`: where the user clicked, in inches on the slide. */
+  getMenu?: (subject: MenuSubject, place: { x: number; y: number } | null) => MenuItem[][];
+  /** Nothing happened. Tells the user why. */
+  onRefuse?: (message: string) => void;
   onStartTyping?: () => void;
+  /** The user is done with this text box. */
+  onTyped?: (id: string, step: string) => void;
   /** Runs on every key and every change of a table. All changes with the same `step` are one step for Undo. */
   onEdit?: (id: string, step: string, updater: (el: SlideElement) => SlideElement) => void;
   onUndo?: () => void;
@@ -88,7 +112,11 @@ export function SlideRenderer({
   onSelectElement,
   onSelectElements,
   onCommitBounds,
+  onCopyObjects,
+  getMenu,
+  onRefuse,
   onStartTyping,
+  onTyped,
   onEdit,
   onUndo,
   deckColors = [],
@@ -99,6 +127,9 @@ export function SlideRenderer({
   const [scale, setScale] = useState(0.5);
   const [typing, setTyping] = useState<TypingSession | null>(null);
   const [isTableBusy, setIsTableBusy] = useState(false);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; subject: MenuSubject; place: { x: number; y: number } | null } | null>(null);
+  /** Where a table puts its rows and columns in the menu. */
+  const [rowsSlot, setRowsSlot] = useState<HTMLElement | null>(null);
   /** Guides for a line inside a table that the user drags. */
   const [lineGuides, setLineGuides] = useState<SnapGuide[]>([]);
 
@@ -115,7 +146,7 @@ export function SlideRenderer({
     return () => ro.disconnect();
   }, [preset.viewportW]);
 
-  const { live, selecting, resized, startMove, startResize, startSelecting, neighborsOf } = useSlidePointer({
+  const { live, selecting, resized, startMove, startResize, startSelecting, resizeWithKey, placeAt, neighborsOf } = useSlidePointer({
     slide,
     preset,
     slideRef: containerRef,
@@ -126,16 +157,19 @@ export function SlideRenderer({
       else onSelectElements?.(ids);
     },
     onCommit: (updates, step) => onCommitBounds?.(updates, step),
+    onCopy: onCopyObjects,
   });
-  useImperativeHandle(ref, () => ({ startSelecting }));
 
-  const sorted = [...slide.elements].filter((e) => !e.hidden).sort((a, b) => a.zIndex - b.zIndex);
-  const selectedIdSet = new Set(!interactive ? [] : (selecting?.ids ?? selectedElementIds));
+  const visible = drawOrder(slide.elements).filter((e) => !e.hidden);
+  /** Copies on their way with the mouse. Only pictures of the objects, until the user lets go. */
+  const copies = live?.isCopy ? visible.filter((el) => live.bounds.has(el.id)).map((el) => ({ ...el, ...live.bounds.get(el.id), id: `${el.id} copy` })) : [];
+  const sorted: SlideElement[] = [...visible, ...copies];
+  const selectedIdSet = new Set(!interactive ? [] : copies.length > 0 ? copies.map((el) => el.id) : (selecting?.ids ?? selectedElementIds));
   const selectedElements = interactive ? sorted.filter((e) => selectedIdSet.has(e.id)) : [];
   const selectedEl = selectedElements.length === 1 && !selecting ? selectedElements[0] : null;
 
   const getEffectiveBounds = (el: SlideElement): ElementBounds =>
-    live?.bounds.get(el.id) ?? { x: el.x, y: el.y, w: el.w, h: el.h };
+    (!live?.isCopy && live?.bounds.get(el.id)) || { x: el.x, y: el.y, w: el.w, h: el.h };
 
   const guides = live?.guides ?? lineGuides;
   /** The frame around all that is selected. */
@@ -145,6 +179,11 @@ export function SlideRenderer({
   const inToPxY = (inches: number) => (inches / preset.heightIn) * preset.viewportH;
   const ptToPx = (pt: number) => (pt * (preset.viewportW / preset.widthIn)) / 72;
 
+  const beginTyping = (start: TextElement, at: Pick<TypingSession, 'id' | 'point'>) => {
+    if (!interactive || !onEdit) return;
+    onStartTyping?.();
+    setTyping({ start, ...at });
+  };
   const startTyping = (
     e: React.MouseEvent | React.KeyboardEvent,
     start: TextElement
@@ -152,18 +191,16 @@ export function SlideRenderer({
     if (!interactive || !onEdit) return;
     e.preventDefault();
     e.stopPropagation();
-    const point = 'clientX' in e ? { x: e.clientX, y: e.clientY } : undefined;
-    onStartTyping?.();
-    setTyping({ id: `${start.id}@${e.timeStamp}`, start, point });
+    beginTyping(start, { id: `${start.id}@${e.timeStamp}`, point: 'clientX' in e ? { x: e.clientX, y: e.clientY } : undefined });
   };
 
   /** The place and size a text box needs for the text in it, so that PowerPoint shows the same lines. */
-  const fitBoxToText = (start: TextElement, content: HTMLElement) => {
+  const fitBoxToText = (start: TextElement, content: HTMLElement, rightEdgeIn = preset.widthIn) => {
     const { whiteSpace, width } = content.style;
     content.style.whiteSpace = 'pre';
     content.style.width = 'max-content';
     const textWidthIn = ((content.offsetWidth + 1) / preset.viewportW) * preset.widthIn;
-    const box = growOneLineBox(start, textWidthIn, preset.widthIn);
+    const box = growOneLineBox(start, textWidthIn, rightEdgeIn);
     content.style.whiteSpace = box.noWrap ? 'pre' : 'pre-wrap';
     content.style.width = `${inToPxX(box.w)}px`;
     const textHeightIn = (content.offsetHeight / preset.viewportH) * preset.heightIn;
@@ -182,6 +219,43 @@ export function SlideRenderer({
     onEdit?.(start.id, session.id, (el) => (el.kind === 'text' ? { ...el, ...box, runs, label } : el));
   };
 
+  /** A right-click also selects: the object under the mouse, or nothing on the empty slide. */
+  const openMenu = (e: MouseEvent) => {
+    const target = e.target instanceof Element ? e.target : null;
+    // While the user types, the menu of the browser has the spelling and its own paste
+    if (!interactive || !onCommitBounds || focusOf(target) === 'text') return;
+    e.preventDefault();
+    const id = target?.closest<HTMLElement>('[data-id]')?.dataset.id;
+    if (!id) onSelectElement?.(null);
+    else if (!selectedElementIds.includes(id)) onSelectElement?.(id);
+    const isOneOfSeveral = Boolean(id) && selectedElementIds.length > 1 && selectedElementIds.includes(id!);
+    const isOnCell = Boolean(onEdit && target?.closest('td[data-cell]')) && !isOneOfSeveral;
+    setMenu({
+      at: { x: e.clientX, y: e.clientY },
+      subject: !id ? 'slide' : isOnCell ? 'cells' : 'objects',
+      place: placeAt(e.clientX, e.clientY),
+    });
+  };
+  const closeMenu = () => setMenu(null);
+
+  const findText = (id: string) => slide.elements.find((el): el is TextElement => el.id === id && el.kind === 'text');
+  useImperativeHandle(ref, () => ({
+    startSelecting,
+    openMenu,
+    startTyping: (id, step) => {
+      const start = findText(id);
+      if (start) beginTyping(start, { id: step ?? `${id}@${performance.now()}` });
+    },
+    measureText: (id, maxWidthIn) => {
+      const start = findText(id);
+      const content = containerRef.current?.querySelector(`[data-text="${CSS.escape(id)}"]`)?.firstElementChild;
+      return start && content instanceof HTMLElement ? fitBoxToText(start, content, start.x + maxWidthIn) : null;
+    },
+    resizeWithKey,
+    focusObject: (id) => containerRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus(),
+    placeAt,
+  }));
+
   return (
     <div
       ref={containerRef}
@@ -191,6 +265,12 @@ export function SlideRenderer({
         backgroundColor: `#${slide.background.color || 'FFFFFF'}`,
       }}
       onPointerDown={startSelecting}
+      onContextMenu={(e) => {
+        // The small slides in the list are only pictures. There, the list has the menu
+        if (!interactive) return;
+        e.stopPropagation();
+        openMenu(e);
+      }}
     >
       <div
         className="absolute top-0 left-0 origin-top-left"
@@ -217,6 +297,7 @@ export function SlideRenderer({
           const width = Math.max(el.kind === 'line' ? 1 : 2, inToPxX(eff.w));
           const height = Math.max(el.kind === 'line' ? 1 : 2, inToPxY(eff.h));
           const isSelected = interactive && selectedIdSet.has(el.id);
+          const isCopy = copies.includes(el);
           const session = interactive && typing?.start.id === el.id ? typing : null;
           const outlineColor = BOX_COLORS[el.kind];
 
@@ -225,10 +306,13 @@ export function SlideRenderer({
             ? { onPointerDown: (e: PointerEvent) => e.stopPropagation() }
             : !interactive
               ? {}
+              : isCopy
+              ? { 'data-copy': el.kind }
               : {
                   role: 'button' as const,
                   tabIndex: 0,
                   'data-object': el.kind,
+                  'data-id': el.id,
                   'aria-pressed': isSelected,
                   'aria-label': `Select ${el.kind}: ${el.label || el.id}`,
                   onPointerDown: (e: PointerEvent) => startMove(e, el),
@@ -493,8 +577,9 @@ export function SlideRenderer({
                 table={{ ...el, ...eff }}
                 preset={preset}
                 scale={scale}
-                hasTools={interactive && Boolean(onEdit)}
+                hasTools={interactive && Boolean(onEdit) && !isCopy}
                 isSelected={selectedEl?.id === el.id}
+                isOneOfSeveral={selectedElements.length > 1 && isSelected}
                 isMoving={Boolean(live?.bounds.has(el.id))}
                 outline={selectionOutline}
                 frameProps={interactiveProps}
@@ -505,7 +590,10 @@ export function SlideRenderer({
                 onUndo={onUndo}
                 onStartTyping={onStartTyping}
                 onBusy={setIsTableBusy}
-                resizeStep={resized?.ids.includes(el.id) ? resized.step : null}
+                resized={resized?.ids.includes(el.id) ? resized : null}
+                menuSlot={menu?.subject === 'cells' && selectedEl?.id === el.id ? rowsSlot : null}
+                onCloseMenu={closeMenu}
+                onRefuse={onRefuse}
                 getSnap={() => {
                   const neighbors = neighborsOf([el.id]);
                   return (axis, position, cross) => snapEdge(axis, position, cross, neighbors, preset.widthIn, preset.heightIn, { onlyObjects: true });
@@ -593,7 +681,10 @@ export function SlideRenderer({
                     inline={Boolean(el.bullet)}
                     point={session.point}
                     onType={(editor) => typeInTextBox(session, editor)}
-                    onDone={() => setTyping(null)}
+                    onDone={() => {
+                      setTyping((now) => (now?.id === session.id ? null : now));
+                      onTyped?.(session.start.id, session.id);
+                    }}
                   >
                     {text}
                   </SlideTextEditor>
@@ -759,6 +850,11 @@ export function SlideRenderer({
           );
         })()}
       </div>
+      {menu && (menu.subject === 'cells' || getMenu) && (
+        <RightClickMenu at={menu.at} groups={getMenu?.(menu.subject, menu.place) ?? []} onClose={closeMenu}>
+          {menu.subject === 'cells' && <div ref={setRowsSlot} />}
+        </RightClickMenu>
+      )}
       {/* On top of the page, because it can start beside the slide */}
       {selecting &&
         createPortal(

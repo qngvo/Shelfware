@@ -1,5 +1,6 @@
 import { ASPECT_PRESETS, rgbToCss, stripScriptsFromHtml } from './convertUtils.ts';
 import { fitTableToBox } from './editorUtils.ts';
+import { drawOrder } from './slideObjects.ts';
 import { computeColumnStarts } from './tableExtractor.ts';
 import type { AspectRatioKey, BorderStyle, QaSlideResult, SlideData, TextElement } from './types.ts';
 
@@ -120,7 +121,7 @@ export async function renderSlideDataToPngBase64(
     if (bgImg) ctx.drawImage(bgImg, 0, 0, canvasW, canvasH);
   }
 
-  const sorted = [...slide.elements].filter((e) => !e.hidden).sort((a, b) => a.zIndex - b.zIndex);
+  const sorted = drawOrder(slide.elements).filter((e) => !e.hidden);
 
   for (const el of sorted) {
     const x = inToPxX(el.x);

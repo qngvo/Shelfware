@@ -34,14 +34,9 @@ import { newStep } from '@/lib/converter/editorUtils';
 import { limitFontSize, type BorderChoice, type SharedLook, type TextLook } from '@/lib/converter/editTable';
 import { FONT_GROUPS, previewFontStack } from '@/lib/converter/fonts';
 import type { BorderStyle, TableCellData } from '@/lib/converter/types';
+import { ICON, ITEM, MENU } from './RightClickMenu';
 
 export type MenuName = 'font' | 'color' | 'fill' | 'borders' | 'valign' | 'rows';
-
-export interface OpenMenu {
-  name: MenuName;
-  /** Where the user right-clicked. Without it, the menu is under its button. */
-  at?: { x: number; y: number };
-}
 
 /** Changes with the same `step` are one step for Undo. */
 export interface TableCommands {
@@ -63,17 +58,14 @@ interface TableToolbarProps {
   tableRef: RefObject<HTMLTableElement | null>;
   look: SharedLook;
   deckColors: string[];
-  menu: OpenMenu | null;
-  onMenu: (menu: OpenMenu | null) => void;
+  menu: MenuName | null;
+  onMenu: (menu: MenuName | null) => void;
   commands: TableCommands;
   isPastSlide: boolean;
 }
 
 const BUTTON =
   'inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-md px-1.5 text-slate-700 transition-colors hover:bg-slate-100 aria-pressed:bg-blue-100 aria-pressed:text-blue-700 aria-expanded:bg-slate-100';
-const MENU = 'rounded-lg border border-slate-200 bg-white p-1.5 text-xs text-slate-700 shadow-lg';
-const ITEM = 'flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2 py-1.5 text-left hover:bg-slate-100';
-const ICON = 'h-3.5 w-3.5 shrink-0';
 
 const VERTICAL: Array<{ value: TableCellData['valign']; label: string; Icon: LucideIcon }> = [
   { value: 'top', label: 'Top', Icon: AlignVerticalJustifyStart },
@@ -143,7 +135,7 @@ export function TableToolbar({ tableRef, look, deckColors, menu, onMenu, command
     </button>
   );
   const menuButton = (name: MenuName, label: string, face: ReactNode, content: ReactNode, side: 'left' | 'right' = 'left') => {
-    const isOpen = menu?.name === name && !menu.at;
+    const isOpen = menu === name;
     return (
       <div style={{ position: 'relative' }}>
         <button
@@ -153,7 +145,7 @@ export function TableToolbar({ tableRef, look, deckColors, menu, onMenu, command
           title={label}
           aria-haspopup="menu"
           aria-expanded={isOpen}
-          onClick={() => onMenu(isOpen ? null : { name })}
+          onClick={() => onMenu(isOpen ? null : name)}
         >
           {face}
         </button>
@@ -170,7 +162,6 @@ export function TableToolbar({ tableRef, look, deckColors, menu, onMenu, command
     <span className="h-3 w-3 shrink-0 rounded-xs border border-slate-300" style={{ backgroundColor: hex ? `#${hex}` : '#ffffff' }} />
   );
   const VerticalIcon = VERTICAL.find(({ value }) => value === look.valign)?.Icon ?? AlignVerticalJustifyCenter;
-  const rowsMenu = <RowsMenu commands={commands} onDone={() => onMenu(null)} />;
 
   return createPortal(
     <div
@@ -289,7 +280,7 @@ export function TableToolbar({ tableRef, look, deckColors, menu, onMenu, command
             <Table2 className={ICON} />
             <ChevronDown className="h-3 w-3" />
           </>,
-          rowsMenu,
+          <RowsMenu commands={commands} onDone={() => onMenu(null)} />,
           'right'
         )}
       </div>
@@ -298,22 +289,13 @@ export function TableToolbar({ tableRef, look, deckColors, menu, onMenu, command
           The table runs past the slide. Make rows lower or the text smaller.
         </p>
       )}
-      {menu?.at && (
-        <div
-          role="menu"
-          aria-label="Rows and columns"
-          className={MENU}
-          style={{ position: 'fixed', left: `min(${menu.at.x}px, 100vw - 200px)`, top: `min(${menu.at.y}px, 100vh - 220px)` }}
-        >
-          {rowsMenu}
-        </div>
-      )}
     </div>,
     document.body
   );
 }
 
-function RowsMenu({ commands, onDone }: { commands: TableCommands; onDone: () => void }) {
+/** Also a part of the right-click menu. */
+export function RowsMenu({ commands, onDone }: { commands: TableCommands; onDone: () => void }) {
   const item = (label: string, Icon: LucideIcon, run: () => void) => (
     <button
       type="button"

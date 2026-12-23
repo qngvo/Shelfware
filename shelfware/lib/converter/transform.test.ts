@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { itemsTouched, minScaleOf, moveTogether, nudgeBy, resizeBox, scaleTogether, staysOnSlide } from './transform.ts';
+import { itemsTouched, minScaleOf, moveTogether, nudgeBy, resizeBox, resizeByKey, scaleTogether, staysOnSlide } from './transform.ts';
 
 const slide = { w: 13.333, h: 7.5 };
 const at = (id: string, x: number, y: number, w: number, h: number) => ({ id, x, y, w, h });
@@ -34,9 +34,9 @@ test('an object that is off the slide already can come back, and does not jump',
   assert.deepEqual(place(moveTogether(gone, 4, 0, slide), 'gone'), [-1, 1]);
 });
 
-test('an arrow key moves a small step, or a big one', () => {
+test('an arrow key moves a small step, or a fine one', () => {
   assert.deepEqual(nudgeBy('ArrowRight', false), { dx: 0.05, dy: 0 });
-  assert.deepEqual(nudgeBy('ArrowUp', true), { dx: 0, dy: -0.2 });
+  assert.deepEqual(nudgeBy('ArrowUp', true), { dx: 0, dy: -0.01 });
 });
 
 const start = { x: 2, y: 2, w: 4, h: 2 };
@@ -66,6 +66,24 @@ test('a corner can keep the proportions, and the opposite corner stays', () => {
 test('the middle can stay where it is', () => {
   assert.deepEqual(resizeBox(start, 'e', 1, 0, { ...free, fromCenter: true }), { x: 1, y: 2, w: 6, h: 2 });
   assert.deepEqual(resizeBox(start, 'nw', 1, 0.5, { ...free, fromCenter: true }), { x: 3, y: 2.5, w: 2, h: 1 });
+});
+
+test('an arrow key resizes from the middle: right is wider, up is taller', () => {
+  assert.deepEqual(resizeByKey(start, 'ArrowRight', false, free), { x: 1.95, y: 2, w: 4.1, h: 2 });
+  assert.deepEqual(resizeByKey(start, 'ArrowLeft', false, free), { x: 2.05, y: 2, w: 3.9, h: 2 });
+  assert.deepEqual(resizeByKey(start, 'ArrowUp', false, free), { x: 2, y: 1.95, w: 4, h: 2.1 });
+  assert.deepEqual(resizeByKey(start, 'ArrowDown', true, free), { x: 2, y: 2.01, w: 4, h: 1.98 });
+});
+
+test('an arrow key keeps the proportions of a picture, larger and smaller', () => {
+  const rules = { ...free, keepRatio: true };
+  assert.deepEqual(resizeByKey(start, 'ArrowRight', false, rules), { x: 1.95, y: 1.975, w: 4.1, h: 2.05 });
+  assert.deepEqual(resizeByKey(start, 'ArrowDown', false, rules), { x: 2.1, y: 2.05, w: 3.8, h: 1.9 });
+});
+
+test('an arrow key gives a flat line no height, and stops at the smallest size', () => {
+  assert.deepEqual(resizeByKey({ x: 2, y: 2, w: 4, h: 0 }, 'ArrowUp', false, free), { x: 2, y: 2, w: 4, h: 0 });
+  assert.equal(resizeByKey({ x: 2, y: 2, w: 0.1, h: 1 }, 'ArrowLeft', false, { minScale: { x: 0.8, y: 0.08 } }).w, 0.08);
 });
 
 test('several objects scale as one, places and sizes', () => {

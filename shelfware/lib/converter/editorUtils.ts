@@ -79,6 +79,12 @@ export function pushHistory<T>(history: HistoryState<T>, next: T, group?: string
   };
 }
 
+/** Forgets the last step, as if it never happened. For a new text box that stayed empty. */
+export function dropLastStep<T>(history: HistoryState<T>): HistoryState<T> {
+  if (history.past.length === 0) return history;
+  return { past: history.past.slice(0, -1), present: history.past[history.past.length - 1], future: [], limit: history.limit };
+}
+
 export function undoHistory<T>(history: HistoryState<T>): HistoryState<T> {
   if (history.past.length === 0) return history;
   const previous = history.past[history.past.length - 1];

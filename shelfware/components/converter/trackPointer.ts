@@ -39,7 +39,9 @@ function ignoreNextClick() {
 export function trackPointer(
   start: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerId'>,
   onMove: (now: PointerNow) => void,
-  onEnd: (how: PointerEnd) => void = () => {}
+  onEnd: (how: PointerEnd) => void = () => {},
+  /** How far the pointer goes before it is a drag and not a click. */
+  startPx = START_PX
 ): () => void {
   let last = { clientX: start.clientX, clientY: start.clientY };
   let hasMoved = false;
@@ -63,7 +65,7 @@ export function trackPointer(
   const handleMove = (e: PointerEvent) => {
     if (isOver || e.pointerId !== start.pointerId) return;
     last = { clientX: e.clientX, clientY: e.clientY };
-    if (!hasMoved && Math.hypot(last.clientX - start.clientX, last.clientY - start.clientY) < START_PX) return;
+    if (!hasMoved && Math.hypot(last.clientX - start.clientX, last.clientY - start.clientY) < startPx) return;
     hasMoved = true;
     tell(e);
   };

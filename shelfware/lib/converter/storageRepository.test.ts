@@ -141,3 +141,13 @@ test('a deck saved with old tables opens with the same text, look and lines', as
   await repo.saveDeck(deck);
   assert.deepEqual((await repo.listDecks())[0].work, deck.work);
 });
+
+test('copied objects are found with their ticket, and only the last ones', async () => {
+  const repo = createRepository(createMemoryStore());
+  const line = { id: 'l', kind: 'line', x: 0, y: 0, w: 1, h: 0, zIndex: 1, color: '000000', alpha: 1, widthPt: 1, orientation: 'horizontal', dash: 'solid' } as const;
+  assert.equal(await repo.loadCopied('first'), null);
+  await repo.saveCopied({ ticket: 'first', objects: [line] });
+  assert.deepEqual(await repo.loadCopied('first'), [line]);
+  await repo.saveCopied({ ticket: 'second', objects: [] });
+  assert.equal(await repo.loadCopied('first'), null);
+});

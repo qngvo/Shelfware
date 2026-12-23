@@ -7,6 +7,7 @@ import type {
   ExportSettings,
   ExtractionWarning,
   SlideData,
+  SlideElement,
   TableCellData,
 } from './types.ts';
 
@@ -46,6 +47,12 @@ export interface BrandKitRecord {
   createdAt: number;
 }
 
+/** What the user copied last. The clipboard of the computer gets only the ticket, never the objects. */
+export interface CopiedObjects {
+  ticket: string;
+  objects: SlideElement[];
+}
+
 /** A place that keeps values by name. `update` reads and writes as one step, so two tabs cannot lose each other's work. */
 export interface ValueStore {
   read(key: string): Promise<unknown>;
@@ -65,11 +72,15 @@ export interface ConverterRepository {
   deleteBrandKit(id: string): Promise<void>;
   loadDraft(): Promise<StoredDraft | null>;
   saveDraft(draft: StoredDraft): Promise<void>;
+  saveCopied(copied: CopiedObjects): Promise<void>;
+  /** null: this ticket is not from the last copy. */
+  loadCopied(ticket: string): Promise<SlideElement[] | null>;
 }
 
 const DECKS_KEY = 'decks';
 const BRAND_KITS_KEY = 'brand-kits';
 const DRAFT_KEY = 'draft';
+const COPIED_KEY = 'copied';
 
 export const DEFAULT_OPTIONS: ConversionOptions = {
   aspectRatio: '16:9',
@@ -135,13 +146,10 @@ function upgradeCell(cell: TableCellData | OldTableCell, table: OldTableLook): T
 }
 
 /** Decks are upgraded each time they are read, so an old deck opens and nothing saved is rewritten behind the user's back. */
-function upgradeTables(slide: SlideData): SlideData {
-  return {
-    ...slide,
-    elements: slide.elements.map((el) =>
-      el.kind === 'table' ? { ...el, rows: el.rows.map((row) => row.map((cell) => upgradeCell(cell, el as OldTableLook))) } : el
-    ),
-  };
+function upgradeTables(elements: SlideElement[]): SlideElement[] {
+  return elements.map((el) =>
+    el.kind === 'table' ? { ...el, rows: el.rows.map((row) => row.map((cell) => upgradeCell(cell, el as OldTableLook))) } : el
+  );
 }
 
 function sanitizeWork(raw: unknown): DeckWork | undefined {
@@ -149,7 +157,7 @@ function sanitizeWork(raw: unknown): DeckWork | undefined {
   const work = raw as Partial<DeckWork>;
   if (!Array.isArray(work.slides) || work.slides.length === 0) return undefined;
   return {
-    slides: work.slides.map(upgradeTables),
+    slides: work.slides.map((slide) => ({ ...slide, elements: upgradeTables(slide.elements) })),
     warnings: Array.isArray(work.warnings) ? work.warnings : [],
     detectedSlideSize: work.detectedSlideSize ?? null,
   };
@@ -243,6 +251,13 @@ export function createRepository(store: ValueStore): ConverterRepository {
     },
     async saveDraft(draft) {
       await store.update(DRAFT_KEY, () => draft);
+    },
+    async saveCopied(copied) {
+      await store.update(COPIED_KEY, () => copied);
+    },
+    async loadCopied(ticket) {
+      const copied = (await store.read(COPIED_KEY)) as Partial<CopiedObjects> | undefined;
+      return copied?.ticket === ticket && Array.isArray(copied.objects) ? upgradeTables(copied.objects) : null;
     },
   };
 }

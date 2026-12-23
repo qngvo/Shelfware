@@ -1,32 +1,97 @@
-/** The keys of the editor, in one list. A right-click menu can show the same commands later. Table cells have their own keys, in SlideTable.tsx. */
+/**
+ * All commands of the editor, in one list. The keyboard, the right-click menu and the buttons read it, so they
+ * cannot disagree. Table cells have their own keys, in SlideTable.tsx.
+ */
 
-export type Command = 'save' | 'undo' | 'redo' | 'selectAll' | 'delete' | 'nudge' | 'clear';
+export type Command =
+  | 'save' | 'undo' | 'redo'
+  | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete'
+  | 'editText' | 'toFront' | 'forward' | 'backward' | 'toBack'
+  | 'addText' | 'addPicture' | 'selectAll'
+  | 'move' | 'moveFine' | 'resize' | 'resizeFine' | 'clear'
+  | 'nextObject' | 'previousObject' | 'nextSlide' | 'previousSlide';
 
 /**
  * Who gets the keys.
  * - `text`: the user types. The keys belong to the text.
  * - `choice`: a list, or a number field with a finished number. It needs its arrow keys, but has nothing to undo itself.
- * - `slide`: everything else, also after a click on a button or a color.
+ * - `control`: a button or a color. It needs only Tab, Enter and Space.
+ * - `slide`: everything else.
  */
-export type Focus = 'slide' | 'choice' | 'text';
+export type Focus = 'slide' | 'control' | 'choice' | 'text';
 
-type Keys = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey'>;
+const EVERYWHERE: Focus[] = ['slide', 'control', 'choice', 'text'];
+const NOT_IN_TEXT: Focus[] = ['slide', 'control', 'choice'];
+const SLIDE: Focus[] = ['slide', 'control'];
 
-const isMod = (e: Keys) => e.ctrlKey || e.metaKey;
-const isLetter = (e: Keys, letter: string) => isMod(e) && e.key.toLowerCase() === letter;
+interface CommandInfo {
+  /** The name in the menu and on buttons. */
+  label?: string;
+  /** Every way to press it. The menu shows the first. `Arrow` is any arrow key. */
+  keys?: string[];
+  worksIn?: Focus[];
+  /** The browser hears these keys and tells us with an event, because only it can open the clipboard. */
+  isClipboard?: boolean;
+}
 
-const SHORTCUTS: Array<{ command: Command; matches: (e: Keys) => boolean; worksIn: Focus[] }> = [
-  { command: 'save', matches: (e) => isLetter(e, 's') && !e.shiftKey, worksIn: ['slide', 'choice', 'text'] },
-  { command: 'undo', matches: (e) => isLetter(e, 'z') && !e.shiftKey, worksIn: ['slide', 'choice'] },
-  { command: 'redo', matches: (e) => isLetter(e, 'y') || (isLetter(e, 'z') && e.shiftKey), worksIn: ['slide', 'choice'] },
-  { command: 'selectAll', matches: (e) => isLetter(e, 'a') && !e.shiftKey, worksIn: ['slide'] },
-  { command: 'delete', matches: (e) => e.key === 'Delete' || e.key === 'Backspace', worksIn: ['slide'] },
-  { command: 'nudge', matches: (e) => /^Arrow(Left|Right|Up|Down)$/.test(e.key), worksIn: ['slide'] },
-  { command: 'clear', matches: (e) => e.key === 'Escape', worksIn: ['slide'] },
-];
+export const COMMANDS: Record<Command, CommandInfo> = {
+  save: { keys: ['Ctrl+S'], worksIn: EVERYWHERE },
+  undo: { keys: ['Ctrl+Z'], worksIn: NOT_IN_TEXT },
+  redo: { keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], worksIn: NOT_IN_TEXT },
+  cut: { label: 'Cut', keys: ['Ctrl+X'], isClipboard: true },
+  copy: { label: 'Copy', keys: ['Ctrl+C'], isClipboard: true },
+  paste: { label: 'Paste', keys: ['Ctrl+V'], isClipboard: true },
+  duplicate: { label: 'Duplicate', keys: ['Ctrl+D'] },
+  delete: { label: 'Delete', keys: ['Delete', 'Backspace'] },
+  editText: { label: 'Edit text', keys: ['F2', 'Enter'], worksIn: ['slide'] },
+  toFront: { label: 'Bring to front' },
+  forward: { label: 'Bring forward', keys: ['Ctrl+Shift+]'] },
+  backward: { label: 'Send backward', keys: ['Ctrl+Shift+['] },
+  toBack: { label: 'Send to back' },
+  addText: { label: 'Add text box' },
+  addPicture: { label: 'Add picture' },
+  selectAll: { label: 'Select all', keys: ['Ctrl+A'] },
+  // With Alt, the arrows left and right would leave the page
+  move: { keys: ['Arrow', 'Alt+Arrow'] },
+  moveFine: { keys: ['Ctrl+Arrow'] },
+  resize: { keys: ['Shift+Arrow'] },
+  resizeFine: { keys: ['Ctrl+Shift+Arrow'] },
+  clear: { keys: ['Escape'] },
+  nextObject: { keys: ['Tab'], worksIn: ['slide'] },
+  previousObject: { keys: ['Shift+Tab'], worksIn: ['slide'] },
+  nextSlide: { keys: ['PageDown'] },
+  previousSlide: { keys: ['PageUp'] },
+};
+
+type Keys = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
+
+/** With Shift, these keys write another letter. */
+const PLACES: Record<string, string> = { ']': 'BracketRight', '[': 'BracketLeft' };
+
+function isPressed(keys: string, e: Keys): boolean {
+  const parts = keys.split('+');
+  const key = parts[parts.length - 1];
+  if ((e.ctrlKey || e.metaKey) !== parts.includes('Ctrl') || e.shiftKey !== parts.includes('Shift') || e.altKey !== parts.includes('Alt')) return false;
+  if (key === 'Arrow') return /^Arrow(Left|Right|Up|Down)$/.test(e.key);
+  return PLACES[key] ? e.code === PLACES[key] : e.key.toLowerCase() === key.toLowerCase();
+}
 
 export function commandFor(e: Keys, focus: Focus): Command | null {
-  return SHORTCUTS.find(({ matches, worksIn }) => worksIn.includes(focus) && matches(e))?.command ?? null;
+  const names = Object.keys(COMMANDS) as Command[];
+  return (
+    names.find((name) => {
+      const { keys = [], worksIn = SLIDE, isClipboard } = COMMANDS[name];
+      return !isClipboard && worksIn.includes(focus) && keys.some((each) => isPressed(each, e));
+    }) ?? null
+  );
+}
+
+const isThisMac = () => /Mac/.test(globalThis.navigator?.userAgent ?? '');
+
+/** The keys of a command, to show in a menu. */
+export function keysOf(command: Command, isMac = isThisMac()): string | undefined {
+  const keys = COMMANDS[command].keys?.[0];
+  return isMac ? keys?.replace('Ctrl', 'Cmd') : keys;
 }
 
 /** Inputs that hold no text. */
@@ -37,6 +102,7 @@ export function focusOf(target: Element | null): Focus {
   if (target.closest('textarea, [contenteditable]:not([contenteditable="false"])')) return 'text';
   if (target.closest('select')) return 'choice';
   const input = target.closest('input');
-  if (!input || NO_TEXT.includes(input.type)) return 'slide';
-  return input.type === 'number' && !input.dataset.typing ? 'choice' : 'text';
+  if (input && !NO_TEXT.includes(input.type)) return input.type === 'number' && !input.dataset.typing ? 'choice' : 'text';
+  // The resize squares are buttons too, but they belong to the object
+  return input || target.closest('button:not([data-handle]), a, [role=separator]') ? 'control' : 'slide';
 }

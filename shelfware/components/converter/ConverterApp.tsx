@@ -3,9 +3,13 @@ import { flushSync } from 'react-dom';
 import {
   AlertCircle,
   Check,
+  ClipboardPaste,
   Code2,
   Columns2,
+  Copy,
+  CopyPlus,
   Download,
+  Image as ImageIcon,
   Layers,
   Loader2,
   PanelLeftOpen,
@@ -14,22 +18,32 @@ import {
   Redo2,
   Save,
   Scan,
+  Scissors,
   SlidersHorizontal,
   Sparkles,
+  SquareDashedMousePointer,
+  TextCursorInput,
+  Trash2,
+  Type,
   Undo2,
   Upload,
+  type LucideIcon,
 } from 'lucide-react';
 import { DecksView } from './DecksView';
-import { ElementInspector } from './ElementInspector';
+import { ElementInspector, ORDER_ICONS } from './ElementInspector';
 import { ExportModal } from './ExportModal';
 import { GuideView } from './GuideView';
 import { HtmlSourcePreview } from './HtmlSourcePreview';
 import { EditorChatPanel } from './EditorChatPanel';
+import { readPicture } from './readPicture';
+import type { MenuItem } from './RightClickMenu';
 import { SlideFilmstrip } from './SlideFilmstrip';
-import { SlideRenderer, type SlideView } from './SlideRenderer';
+import { SlideRenderer, type MenuSubject, type SlideView } from './SlideRenderer';
 import { TemplatesView } from './TemplatesView';
+import { useObjectClipboard } from './useObjectClipboard';
+import { isPicture } from '@/lib/converter/clipboard';
 import { HTML_TEMPLATES } from '@/lib/converter/templates';
-import { ASPECT_PRESETS, computeDeckSummary } from '@/lib/converter/convertUtils';
+import { ASPECT_PRESETS, computeDeckSummary, round3 } from '@/lib/converter/convertUtils';
 import { extractSlidesFromHtml } from '@/lib/converter/domExtractor';
 import { deckColors } from '@/lib/converter/deckColors';
 import {
@@ -38,9 +52,12 @@ import {
   boundsEqual,
   changeElements,
   clampSidebarWidth,
+  computeSelectionBounds,
   createHistory,
   createStepNamer,
   distributeElements,
+  dropLastStep,
+  newStep,
   placeOfChange,
   pushHistory,
   redoHistory,
@@ -66,7 +83,21 @@ import {
   type EditorChatMessage,
   type SlideEditPlan,
 } from '@/lib/converter/editorAiUtils';
-import { commandFor, focusOf } from '@/lib/converter/shortcuts';
+import { plainText } from '@/lib/converter/editText';
+import { COMMANDS, commandFor, focusOf, keysOf, type Command } from '@/lib/converter/shortcuts';
+import {
+  addOnTop,
+  ASIDE_IN,
+  changeOrder,
+  copyOf,
+  drawOrder,
+  freePlace,
+  newPicture,
+  newTextBox,
+  nextObject,
+  placeAt,
+  type OrderChange,
+} from '@/lib/converter/slideObjects';
 import { analyzeSlideWithVisionQa } from '@/lib/converter/slideSnapshot';
 import { moveTogether, nudgeBy } from '@/lib/converter/transform';
 import {
@@ -86,6 +117,7 @@ import type {
   HtmlTemplate,
   SlideData,
   SlideElement,
+  TextRun,
   UnparsedChartFallback,
 } from '@/lib/converter/types';
 
@@ -95,6 +127,20 @@ type PreviewMode = 'pptx' | 'compare' | 'html';
 const EXPORT_SETTINGS_STORAGE_KEY = 'shelfware_export_settings_v1';
 const PANEL_WIDTHS_STORAGE_KEY = 'shelfware_panel_widths_v1';
 const DRAFT_SAVE_DELAY_MS = 400;
+
+/** The icons in the right-click menu. */
+const COMMAND_ICONS: Partial<Record<Command, LucideIcon>> = {
+  cut: Scissors,
+  copy: Copy,
+  paste: ClipboardPaste,
+  duplicate: CopyPlus,
+  delete: Trash2,
+  editText: TextCursorInput,
+  ...ORDER_ICONS,
+  addText: Type,
+  addPicture: ImageIcon,
+  selectAll: SquareDashedMousePointer,
+};
 
 interface PanelWidths {
   left: number;
@@ -216,13 +262,16 @@ function Converter({ initial }: { initial: StoredDraft }) {
   const [panelWidths, setPanelWidths] = useState<PanelWidths>(() => loadPanelWidths());
   const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
   const resizeDragRef = useRef<{ side: 'left' | 'right'; startX: number; startWidth: number } | null>(null);
-  const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
+  /** A file that the user holds over the window. */
+  const [draggedFile, setDraggedFile] = useState<'picture' | 'other' | null>(null);
 
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
   const [exportSettings, setExportSettings] = useState<ExportSettings>(() => loadExportSettings());
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  /** Why a command did nothing, such as Paste with nothing to paste. Goes away on its own. */
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   const [savedDecks, setSavedDecks] = useState<SavedDeckRecord[]>([]);
   const [activeDeckId, setActiveDeckId] = useState<string | null>(initial.activeDeckId);
@@ -502,6 +551,11 @@ function Converter({ initial }: { initial: StoredDraft }) {
     const t = window.setTimeout(() => setExportNotice(null), 4500);
     return () => window.clearTimeout(t);
   }, [exportNotice]);
+  useEffect(() => {
+    if (!refusal) return;
+    const t = window.setTimeout(() => setRefusal(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [refusal]);
 
   const activeSlide = slides[activeSlideIndex] || null;
   const summary = useMemo(() => computeDeckSummary(slides), [slides]);
@@ -728,63 +782,248 @@ function Converter({ initial }: { initial: StoredDraft }) {
     handleApplyBatchBounds(updates);
   }, [activeSlide, selectedElementIds, activePreset.widthIn, activePreset.heightIn, handleApplyBatchBounds]);
 
-  // Keys for the slide. The list of all keys is in shortcuts.ts
+  // ---------------------------------------------------------------- new objects, copies and order
+
+  const slideSize = { w: activePreset.widthIn, h: activePreset.heightIn };
+  const middleOfSlide = { x: slideSize.w / 2, y: slideSize.h / 2 };
+  const selectedObjects = activeSlide?.elements.filter((el) => selectedElementIds.includes(el.id)) ?? [];
+  const isSlideVisible = Boolean(activeSlide) && previewMode !== 'html';
+  /** The user looks at the slide and nothing lies over it. */
+  const canEditSlide = route === 'converter' && !showExportModal && !showOptionsMenu && isSlideVisible;
+
+  /** The slide on the screen now. A picture can take a moment to read, and the user can be on another slide by then. */
+  const shownSlideId = useRef(activeSlide?.id);
+  useLayoutEffect(() => {
+    shownSlideId.current = activeSlide?.id;
+  });
+
+  const changeActiveObjects = (change: (elements: SlideElement[]) => SlideElement[], step?: string) => {
+    const slideId = activeSlide?.id;
+    commitSlidesChange((prev) => {
+      const slide = prev.find((each) => each.id === slideId);
+      const elements = slide && change(slide.elements);
+      if (!slide || !elements || elements === slide.elements) return prev;
+      return prev.map((each) => (each === slide ? { ...slide, elements } : each));
+    }, step);
+    return () => shownSlideId.current === slideId;
+  };
+
+  /** Puts new objects on top and selects them. */
+  const addObjects = (objects: SlideElement[], step?: string) => {
+    const isStillShown = changeActiveObjects(
+      (elements) => addOnTop(elements, freePlace(objects, elements.filter((el) => !el.hidden), slideSize)),
+      step
+    );
+    if (isStillShown()) setSelectedElementIds(objects.map((el) => el.id));
+  };
+
+  /** The last copies, and where their originals were: Ctrl+D again keeps the same distance, as in PowerPoint. */
+  const lastCopies = useRef<{ ids: string[]; from: ElementBounds } | null>(null);
+  const copySelected = (places: Map<string, ElementBounds>, step?: string) => {
+    const originals = drawOrder(selectedObjects.filter((el) => places.has(el.id)));
+    const from = computeSelectionBounds(originals);
+    // Exactly on top of its original, nobody would see that there are two
+    if (!from || originals.every((el) => boundsEqual(el, places.get(el.id)!))) return;
+    const copies = copyOf(placeAt(originals, places));
+    lastCopies.current = { ids: copies.map((el) => el.id), from };
+    changeActiveObjects((elements) => addOnTop(elements, copies), step);
+    setSelectedElementIds(copies.map((el) => el.id));
+  };
+  const duplicateSelected = () => {
+    const now = computeSelectionBounds(selectedObjects);
+    const last = lastCopies.current;
+    const isAgain = last?.ids.length === selectedObjects.length && selectedObjects.every((el) => last.ids.includes(el.id));
+    const by = now && last && isAgain ? { x: now.x - last.from.x, y: now.y - last.from.y } : { x: ASIDE_IN, y: ASIDE_IN };
+    copySelected(moveTogether(selectedObjects, by.x, by.y, slideSize));
+  };
+
+  /** Without a place, a new text box starts near the middle. The user can type in it at once. */
+  const addTextBox = (place?: { x: number; y: number } | null) => {
+    const step = newStep();
+    const box = newTextBox(slides, activeSlideIndex, place ?? { x: middleOfSlide.x - 1, y: middleOfSlide.y }, slideSize);
+    flushSync(() => addObjects([box], step));
+    slideViewRef.current?.startTyping(box.id, step);
+  };
+  /** As in PowerPoint, a new text box that stays empty goes away. */
+  const forgetEmptyTextBox = (id: string, step: string) => {
+    setSlideHistory((prev) => {
+      const find = (deck: SlideData[] | undefined) => deck?.flatMap((slide) => slide.elements).find((el) => el.id === id);
+      const box = find(prev.present);
+      const isEmpty = box?.kind === 'text' && !plainText(box.runs).trim();
+      return prev.group === step && isEmpty && !find(prev.past.at(-1)) ? dropLastStep(prev) : prev;
+    });
+  };
+
+  const pasteText = (text: string) => {
+    const step = newStep();
+    const start = newTextBox(slides, activeSlideIndex, middleOfSlide, slideSize);
+    const runs = text.split('\n').flatMap((line, i): TextRun[] => [...(i > 0 ? [{ text: '', breakLine: true }] : []), ...(line ? [{ text: line }] : [])]);
+    const box: SlideElement = { ...start, x: 1, y: 1, w: 0.3, runs, label: text.replace(/\s+/g, ' ').slice(0, 34) };
+    // Only the browser knows how much room the words need, so the box is drawn first and then fitted
+    flushSync(() => addObjects([box], step));
+    const fitted = { ...box, ...slideViewRef.current?.measureText(box.id, slideSize.w * 0.6) };
+    const placed = { ...fitted, x: round3((slideSize.w - fitted.w) / 2), y: round3(Math.max(0, (slideSize.h - fitted.h) / 2)) };
+    changeActiveObjects((elements) => {
+      const others = elements.filter((el) => el.id !== box.id);
+      return addOnTop(others, freePlace([placed], others.filter((el) => !el.hidden), slideSize));
+    }, step);
+  };
+
+  const addPictures = async (files: File[], middle?: { x: number; y: number } | null) => {
+    const read = await Promise.all(files.map((file) => readPicture(file).catch(() => null)));
+    const broken = files.filter((_, i) => !read[i]).map((file) => file.name);
+    if (broken.length > 0) setRefusal(`${broken.join(', ')} cannot be read as a picture. Use a PNG or JPG file.`);
+    const pictures = read.filter((file) => file !== null).map((file) => newPicture(file, middle ?? middleOfSlide, slideSize));
+    // Several at once lie a little aside of each other, so that each one can be seen
+    const spread = pictures.flatMap((picture, i) => placeAt([picture], moveTogether([picture], i * ASIDE_IN, i * ASIDE_IN, slideSize)));
+    if (spread.length > 0) addObjects(spread);
+  };
+
+  const clipboard = useObjectClipboard({
+    isOn: canEditSlide,
+    objects: selectedObjects,
+    onCut: handleDeleteSelected,
+    onPaste: (objects) => addObjects(copyOf(objects)),
+    onPasteText: pasteText,
+    // The browser calls every screenshot "image.png"
+    onPastePictures: (files) => void addPictures(files.map((file) => (file.name === 'image.png' ? new File([file], '', { type: file.type }) : file))),
+    onRefuse: setRefusal,
+  });
+
+  const changeSelectedOrder = (change: OrderChange) => {
+    changeActiveObjects((elements) => changeOrder(elements, selectedElementIds, change));
+  };
+
+  const goToSlide = (index: number) => {
+    if (!slides[index]) return;
+    setActiveSlideIndex(index);
+    setSelectedElementIds([]);
+  };
+
+  const pictureInputRef = useRef<HTMLInputElement>(null);
+  /** Where the picture goes that the user is choosing now. */
+  const picturePlaceRef = useRef<{ x: number; y: number } | null>(null);
+
+  /**
+   * Does one command, for the keyboard, the menu and the buttons. Gives back false if there was nothing to do it
+   * with: then the key stays with the browser. `place`: where the user right-clicked.
+   */
+  const run = (command: Command, { key = '', place }: { key?: string; place?: { x: number; y: number } | null } = {}): boolean => {
+    const selectedText = selectedObjects.length === 1 && selectedObjects[0].kind === 'text' ? selectedObjects[0] : null;
+    switch (command) {
+      case 'undo':
+        handleUndo();
+        return true;
+      case 'redo':
+        handleRedo();
+        return true;
+      case 'nextSlide':
+      case 'previousSlide':
+        goToSlide(activeSlideIndex + (command === 'nextSlide' ? 1 : -1));
+        return Boolean(activeSlide);
+    }
+    // Behind the original HTML the slide cannot be seen, so nothing may change it there
+    if (!activeSlide || !isSlideVisible) return false;
+    switch (command) {
+      case 'selectAll':
+        setSelectedElementIds(activeSlide.elements.filter((el) => !el.hidden).map((el) => el.id));
+        return true;
+      case 'paste':
+        clipboard.paste();
+        return true;
+      case 'addText':
+        addTextBox(place);
+        return true;
+      case 'addPicture':
+        picturePlaceRef.current = place ?? null;
+        pictureInputRef.current?.click();
+        return true;
+    }
+    if (selectedObjects.length === 0) return false;
+    // A held key, or some quick presses, are one step for Undo
+    const held = (kind: string) => stepFor(`${kind} ${selectedElementIds.join(' ')}`, performance.now());
+    switch (command) {
+      case 'copy':
+        clipboard.copy();
+        return true;
+      case 'cut':
+        clipboard.cut();
+        return true;
+      case 'duplicate':
+        duplicateSelected();
+        return true;
+      case 'delete':
+        handleDeleteSelected();
+        return true;
+      case 'toFront':
+      case 'forward':
+      case 'backward':
+      case 'toBack':
+        changeSelectedOrder(command);
+        return true;
+      case 'move':
+      case 'moveFine': {
+        const { dx, dy } = nudgeBy(key, command === 'moveFine');
+        handleApplyBatchBounds(moveTogether(selectedObjects, dx, dy, slideSize), held('move'));
+        return true;
+      }
+      case 'resize':
+      case 'resizeFine':
+        slideViewRef.current?.resizeWithKey(key, command === 'resizeFine', held('resize'));
+        return true;
+      case 'nextObject':
+      case 'previousObject': {
+        const next = nextObject(activeSlide.elements, selectedElementIds, command === 'nextObject' ? 1 : -1);
+        if (!next) return false;
+        setSelectedElementIds([next]);
+        slideViewRef.current?.focusObject(next);
+        return true;
+      }
+      case 'editText':
+        // Text is typed only where the slide has its tools, not next to the original
+        if (!selectedText || previewMode !== 'pptx') return false;
+        slideViewRef.current?.startTyping(selectedText.id);
+        return true;
+      case 'clear':
+        setSelectedElementIds([]);
+        return true;
+    }
+    return false;
+  };
+
+  const menuFor = (subject: MenuSubject, place: { x: number; y: number } | null): MenuItem[][] => {
+    const isTable = subject === 'cells';
+    /** With cells selected, some keys are about the cells. So the menu says "table" and shows no keys. */
+    const item = (command: Command, ofTable = false): MenuItem => ({
+      label: `${COMMANDS[command].label}${isTable && ofTable ? ' table' : ''}`,
+      Icon: COMMAND_ICONS[command] ?? Type,
+      keys: isTable && ofTable ? undefined : keysOf(command),
+      run: () => void run(command, { place }),
+    });
+    if (subject === 'slide') {
+      return [[item('paste')], [...(previewMode === 'pptx' ? [item('addText')] : []), item('addPicture')], [item('selectAll')]];
+    }
+    const isText = selectedObjects.length === 1 && selectedObjects[0].kind === 'text';
+    return [
+      [item('cut', true), item('copy', true), item('paste')],
+      [item('duplicate', true), item('delete', true)],
+      ...(isText && previewMode === 'pptx' ? [[item('editText')]] : []),
+      [item('toFront'), item('forward'), item('backward'), item('toBack')],
+    ];
+  };
+
+  // The keys. The list of them is in shortcuts.ts. Every drawing can change what they work on
   useEffect(() => {
     if (route !== 'converter' || showExportModal || showOptionsMenu) return;
-
     const handleKeyDown = (e: KeyboardEvent) => {
       // The part with the focus already used this key, such as the edge of a panel
       if (e.defaultPrevented) return;
       const command = commandFor(e, focusOf(e.target instanceof Element ? e.target : null));
-      if (command === 'undo' || command === 'redo') {
-        e.preventDefault();
-        if (command === 'undo') handleUndo();
-        else handleRedo();
-        return;
-      }
-
-      // Behind the original HTML the slide cannot be seen, so no key may change it there
-      if (!activeSlide || previewMode === 'html') return;
-      if (command === 'selectAll') {
-        e.preventDefault();
-        setSelectedElementIds(activeSlide.elements.filter((el) => !el.hidden).map((el) => el.id));
-        return;
-      }
-      if (selectedElementIds.length === 0) return;
-      if (command === 'nudge') {
-        e.preventDefault();
-        const { dx, dy } = nudgeBy(e.key, e.shiftKey);
-        const items = activeSlide.elements.filter((el) => selectedElementIds.includes(el.id));
-        // A held key, or some quick presses, are one step for Undo
-        handleApplyBatchBounds(
-          moveTogether(items, dx, dy, { w: activePreset.widthIn, h: activePreset.heightIn }),
-          stepFor(`move ${selectedElementIds.join(' ')}`, e.timeStamp)
-        );
-      } else if (command === 'delete') {
-        e.preventDefault();
-        handleDeleteSelected();
-      } else if (command === 'clear') {
-        setSelectedElementIds([]);
-      }
+      if (command && run(command, { key: e.key })) e.preventDefault();
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    route,
-    showExportModal,
-    showOptionsMenu,
-    previewMode,
-    selectedElementIds,
-    activeSlide,
-    activePreset.widthIn,
-    activePreset.heightIn,
-    handleUndo,
-    handleRedo,
-    handleApplyBatchBounds,
-    handleDeleteSelected,
-    stepFor,
-  ]);
+  });
 
   const handleFileRead = useCallback((file: File | undefined) => {
     if (!file) return;
@@ -1008,17 +1247,21 @@ function Converter({ initial }: { initial: StoredDraft }) {
       onDragOver={(e) => {
         if (route !== 'converter') return;
         e.preventDefault();
-        setIsDraggingFile(true);
+        const hasPicture = [...e.dataTransfer.items].some((item) => item.kind === 'file' && isPicture(item));
+        setDraggedFile(hasPicture && activeSlide ? 'picture' : 'other');
       }}
       onDragLeave={(e) => {
         if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-        setIsDraggingFile(false);
+        setDraggedFile(null);
       }}
       onDrop={(e) => {
         if (route !== 'converter') return;
         e.preventDefault();
-        setIsDraggingFile(false);
-        handleFileRead(e.dataTransfer.files?.[0]);
+        setDraggedFile(null);
+        const pictures = [...e.dataTransfer.files].filter(isPicture);
+        if (pictures.length === 0 || !activeSlide) handleFileRead(e.dataTransfer.files?.[0]);
+        else if (canEditSlide) void addPictures(pictures, slideViewRef.current?.placeAt(e.clientX, e.clientY));
+        else setRefusal('Open the PPTX Preview to add a picture to the slide.');
       }}
     >
       {/* Hidden file input shared by Upload buttons */}
@@ -1030,6 +1273,20 @@ function Converter({ initial }: { initial: StoredDraft }) {
         onChange={(e) => {
           handleFileRead(e.target.files?.[0]);
           e.target.value = '';
+        }}
+      />
+
+      <input
+        ref={pictureInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        aria-label="Picture file"
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = '';
+          if (files.length > 0) void addPictures(files, picturePlaceRef.current);
         }}
       />
 
@@ -1096,28 +1353,29 @@ function Converter({ initial }: { initial: StoredDraft }) {
       </header>
 
       {/* Inline feedback banner for export or errors */}
-      {(exportNotice || exportError || parseError) && (
+      {(exportNotice || exportError || parseError || refusal) && (
         <div
-          role={exportError || parseError ? 'alert' : 'status'}
+          role={exportError || parseError || refusal ? 'alert' : 'status'}
           className={`flex items-center justify-between gap-4 border-b px-5 py-2 text-xs font-medium ${
-            exportError || parseError
+            exportError || parseError || refusal
               ? 'border-red-200 bg-red-50 text-red-800'
               : 'border-emerald-200 bg-emerald-50 text-emerald-900'
           }`}
         >
           <div className="flex items-center gap-2">
-            {exportError || parseError ? (
+            {exportError || parseError || refusal ? (
               <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />
             ) : (
               <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
             )}
-            <span>{exportError || parseError || exportNotice}</span>
+            <span>{exportError || parseError || refusal || exportNotice}</span>
           </div>
           <button
             type="button"
             onClick={() => {
               setExportError(null);
               setParseError(null);
+              setRefusal(null);
               setExportNotice(null);
             }}
             className="text-current underline whitespace-nowrap"
@@ -1146,10 +1404,11 @@ function Converter({ initial }: { initial: StoredDraft }) {
       {route === 'converter' && (
         <div
           className={`relative flex flex-1 flex-col lg:overflow-hidden ${
-            isDraggingFile ? 'ring-2 ring-inset ring-blue-600' : ''
+            draggedFile ? 'ring-2 ring-inset ring-blue-600' : ''
           }`}
         >
-          {isDraggingFile && (
+          {/* Not for a picture: the user must see where on the slide it will land */}
+          {draggedFile === 'other' && (
             <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-blue-50/85 backdrop-blur-[1px]">
               <div className="rounded-xl border-2 border-dashed border-blue-600 bg-white px-8 py-6 text-center shadow-sm">
                 <Upload className="mx-auto h-6 w-6 text-blue-700" />
@@ -1513,10 +1772,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
                       slides={slides}
                       activeSlideIndex={activeSlideIndex}
                       aspectRatio={options.aspectRatio}
-                      onSelectSlide={(idx) => {
-                        setActiveSlideIndex(idx);
-                        setSelectedElementIds([]);
-                      }}
+                      onSelectSlide={goToSlide}
                       onMoveSlide={handleMoveSlide}
                       onDuplicateSlide={handleDuplicateSlide}
                       onToggleExclude={handleToggleExclude}
@@ -1594,6 +1850,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
               <div
                 className="stage-backdrop studio-scroll flex flex-1 overflow-auto p-4 md:p-6 min-h-[360px] lg:min-h-0"
                 onPointerDown={(e) => slideViewRef.current?.startSelecting(e)}
+                onContextMenu={(e) => slideViewRef.current?.openMenu(e)}
               >
               {!activeSlide ? (
                 <div className="m-auto max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center shadow-xs">
@@ -1661,6 +1918,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         }}
                         onSelectElements={setSelectedElementIds}
                         onCommitBounds={handleApplyBatchBounds}
+                        onCopyObjects={copySelected}
+                        getMenu={menuFor}
                       />
                     </div>
                   </div>
@@ -1691,6 +1950,23 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         · Double-click text to edit · Drag, resize, or use arrow keys to adjust
                       </span>
                     </span>
+                    {/* Taller than the line of text, so they reach over it and nothing below moves */}
+                    <span className="-my-1.5 flex shrink-0 items-center gap-1.5">
+                      {(['addText', 'addPicture'] as const).map((command) => {
+                        const Icon = COMMAND_ICONS[command] ?? Type;
+                        return (
+                          <button
+                            key={command}
+                            type="button"
+                            onClick={() => run(command)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            <Icon className="h-3.5 w-3.5 text-slate-600" />
+                            <span>{COMMANDS[command].label}</span>
+                          </button>
+                        );
+                      })}
+                    </span>
                     <span className="tabular-nums whitespace-nowrap shrink-0">
                       {activePreset.key} · {activePreset.widthIn}&quot; × {activePreset.heightIn}&quot;
                     </span>
@@ -1712,7 +1988,11 @@ function Converter({ initial }: { initial: StoredDraft }) {
                       }}
                       onSelectElements={setSelectedElementIds}
                       onCommitBounds={handleApplyBatchBounds}
+                      onCopyObjects={copySelected}
+                      getMenu={menuFor}
+                      onRefuse={setRefusal}
                       onStartTyping={() => window.clearTimeout(inspectorTimerRef.current)}
+                      onTyped={forgetEmptyTextBox}
                       onEdit={(id, step, updater) => handleUpdateElement(id, updater, step)}
                       onUndo={handleUndo}
                       deckColors={colors}
@@ -1841,6 +2121,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         onAlignSelected={handleAlignSelected}
                         onDistributeSelected={handleDistributeSelected}
                         onAutoAlignAndDistribute={handleAutoAlignAndDistribute}
+                        onChangeOrder={changeSelectedOrder}
                       />
                     ) : (
                       <EditorChatPanel

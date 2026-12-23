@@ -10,6 +10,7 @@ import {
 } from './exportSettings.ts';
 import { fitTableToBox } from './editorUtils.ts';
 import { isPie, sliceColors, textColorOn } from './pieChart.ts';
+import { drawOrder } from './slideObjects.ts';
 import type {
   AspectRatioKey,
   BorderStyle,
@@ -21,7 +22,6 @@ import type {
   MasterFooterSettings,
   ShapeElement,
   SlideData,
-  SlideElement,
   TableElement,
   TextElement,
   TextRun,
@@ -655,9 +655,7 @@ export async function generatePptxFromSlides(
       });
     }
 
-    const sorted: SlideElement[] = [...slideData.elements]
-      .filter((el) => !el.hidden && el.kind !== 'blank')
-      .sort((a, b) => a.zIndex - b.zIndex);
+    const sorted = drawOrder(slideData.elements).filter((el) => !el.hidden && el.kind !== 'blank');
 
     for (const el of sorted) {
       elementCount += 1;
