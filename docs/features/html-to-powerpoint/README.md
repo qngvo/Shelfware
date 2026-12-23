@@ -1,6 +1,6 @@
 # HTML to PowerPoint, with an editor
 
-**Status:** Done · **Updated:** 2026-12-23 · **Branch:** merged; chart fixes wait for merge on `fix/chart-numbers`
+**Status:** Done · **Updated:** 2026-12-23 · **Branch:** merged
 
 ## What and why
 A banker opens an HTML deck (for example one made by an AI tool), corrects it in the browser, and downloads a PowerPoint file with real text, tables and charts. It is the user's SlidePress demo, carried over with the same screens. It is the output end that the AI deck builder will need: the builder creates slides, and gets this editor and export.

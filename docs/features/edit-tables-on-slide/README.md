@@ -1,6 +1,6 @@
 # Edit tables on the slide
 
-**Status:** Waiting for merge · **Updated:** 2026-12-23 · **Branch:** `feature/table-editing`
+**Status:** Done · **Updated:** 2026-12-23 · **Branch:** merged
 
 ## What and why
 A banker changes a table where they see it: column width, row height, shading, borders, text look, rows and columns. No return to the HTML file, and no repair in PowerPoint after export. Before this, only the words in a cell and the size of the whole table could change.
@@ -32,7 +32,7 @@ A banker changes a table where they see it: column width, row height, shading, b
 - Unproven: real client decks, very large tables, Safari and Firefox, touch screens.
 
 ## Next step
-The user tests it, then says yes to the merge. After that, the user decides on merge and split cells, and paste from Excel.
+The user decides if merge and split cells, and paste from Excel, come next.
 
 ## Where it lives
 - Design: `2026-12-23-design.md` · Plan: `2026-12-23-plan.md` · Clickable mockup of the look (throwaway code, not for the app): `2026-12-23-mockup.html`
