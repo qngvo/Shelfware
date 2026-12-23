@@ -18,7 +18,7 @@
 
 | Feature | Status | What a banker gets | Record |
 |---|---|---|---|
-| HTML to PowerPoint, with an editor | Done; better tables, one deck font, more fonts and editing on the slide are waiting for merge | Open an HTML deck, correct it in the browser, and download a PowerPoint file with real text, tables and charts. Every number that could not be carried over is listed. | [html-to-powerpoint](html-to-powerpoint/README.md) |
+| HTML to PowerPoint, with an editor | Done | Open an HTML deck, correct it in the browser, and download a PowerPoint file with real text, tables and charts. Every number that could not be carried over is listed. | [html-to-powerpoint](html-to-powerpoint/README.md) |
 | AI deck builder | Idea | Give Shelfware the company materials. Get a deck that tells one story: each slide makes one point, slides flow, and charts, logos, icons and tables carry the message instead of paragraphs. Opens and edits in PowerPoint. | — |
 | Logins, teams and deal access | Idea | Each user logs in and sees only the deals their team gives them. | — |
 
