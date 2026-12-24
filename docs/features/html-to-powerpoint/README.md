@@ -1,6 +1,6 @@
 # HTML to PowerPoint, with an editor
 
-**Status:** Done · **Updated:** 2026-12-23 · **Branch:** merged
+**Status:** Waiting for merge (charts as in PowerPoint; the rest is merged) · **Updated:** 2026-12-23 · **Branch:** `fix/chart-size`
 
 ## What and why
 A banker opens an HTML deck (for example one made by an AI tool), corrects it in the browser, and downloads a PowerPoint file with real text, tables and charts. It is the user's SlidePress demo, carried over with the same screens. It is the output end that the AI deck builder will need: the builder creates slides, and gets this editor and export.
@@ -42,6 +42,10 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-23 — A pie shows one series. The side panel names the series it leaves out, and their numbers are not in the PowerPoint file: before, a reader could find them in the sheet behind the chart. Engineering.
 - 2026-12-23 — A loss in a pie gets a slice, as PowerPoint does, and the side panel warns about it. Engineering.
 - 2026-12-23 — Choosing a pie turns the legend on, because slices without names say nothing. The user can turn it off. Engineering.
+- 2026-12-23 — The slide draws a chart where PowerPoint draws it: same size, scale, axis numbers, letters, names and legend. The file does not say where the parts go; PowerPoint decides when it opens the file. So its rules were measured and are in `lib/converter/chartLayout.ts`, with the measured places as tests. User asked for the match; Engineering chose the way. It replaces the look of the charts from SlidePress.
+- 2026-12-23 — The file was not bent to the slide: PowerPoint's own layout stays, so a chart still behaves as usual when a banker edits it there. Engineering.
+- 2026-12-23 — An area has 30% of its color, on the slide and in PowerPoint. PowerPoint puts the numbers on the area, and on a solid one they could not be read. No line around it: it would run through the first and the last number. Engineering.
+- 2026-12-23 — A number without a stored format is printed as it is, on the slide and in PowerPoint. Before, a 5 read "5." in the file, and 12.25 read 12.3 on the slide. Engineering.
 
 ## Progress
 - 2026-12-22 — First build with redesigned screens. Rejected by the user. It is in the branch history (commits `570e6f4` to `0ec4ff2`).
@@ -54,7 +58,8 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-22 — A resized table has the same size in the PowerPoint file, with columns and rows in proportion — proof: a test that drags the corner and reads the file; tables that were not resized export exactly as before. Not looked at in desktop PowerPoint yet: it was in use.
 - 2026-12-23 — Horizontal bar charts show every series, the legend, and losses to the left of zero, as in the PowerPoint file. In the file, a loss no longer covers the year next to it — proof: 5 tests in `tests/browser/chart-numbers.test.ts`; four charts drawn in the app and in desktop PowerPoint, side by side; a one-series bar chart looks exactly as before.
 - 2026-12-23 — Pie and doughnut charts have the same slices, colors, numbers and names on the slide and in PowerPoint — proof: 6 tests in the same file; seven pies and doughnuts, and a line, area and column chart with a margin, drawn in the app and in desktop PowerPoint.
-- Known and open: an area chart has light areas on the slide and solid ones in PowerPoint, where its numbers are hard to read. The numbers are right.
+- 2026-12-23 — Charts on the slide match PowerPoint — proof: 495 charts exported and measured in desktop PowerPoint, in many sizes, with titles, legends, losses, margin lines and long names. All axis scales are the same; on average the plot area is 0.5 point off, and 471 of 495 are within 1.5 points. 14 new tests, `npm run check` in parts, all 386 pass. Slide and PowerPoint looked at side by side, also on the first template.
+- Known and open: a chart under 1.8" high with a legend of three rows, or under 2.5" wide with long turned names, is up to 11 points off.
 - Unproven: v3 tables on real client decks.
 - Unproven: the five fonts that Office downloads (Lato, Montserrat, Open Sans, Poppins, Roboto) on another PC or on Mac.
 - Unproven: "Edit AI" with a real key; PowerPoint on Mac, Keynote and Google Slides; Safari and Firefox; long decks; real client decks.
@@ -73,6 +78,6 @@ Logins, teams and deal access, so decks can be saved and shared on the server (`
 
 ## Where it lives
 - Design of the first build: `2026-12-22-design.md` (mostly replaced, see its Outcome line)
-- Code: `shelfware/components/converter/` (screens), `shelfware/lib/converter/` (logic), `shelfware/app/api/` (AI routes)
+- Code: `shelfware/components/converter/` (screens), `shelfware/lib/converter/` (logic; `chartLayout.ts` holds the chart rules of PowerPoint), `shelfware/app/api/` (AI routes)
 - Tests: `shelfware/lib/converter/*.test.ts` (`npm run test`), `shelfware/tests/browser/` (`npm run test:browser`; needs Chrome or Edge)
 - Patterns set here: `.claude/rules/deck.md`

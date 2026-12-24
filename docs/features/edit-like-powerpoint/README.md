@@ -52,7 +52,6 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 ## Known and open
 - A font list that is opened with the mouse and closed without a choice keeps the arrow keys until the next click.
 
-- A chart on the slide keeps its own proportions, so in a wide box it is narrower than in PowerPoint. The place of its columns is then different from the file. Older than this feature.
 
 ## Open questions
 - Cards arrive from the HTML as groups (spec, section 9, C)? After step 4. — user.
