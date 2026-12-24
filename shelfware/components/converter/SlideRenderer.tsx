@@ -492,7 +492,7 @@ export function SlideRenderer({
                   outlineOffset: isSelected ? '2px' : '0px',
                 }}
               >
-                <ChartPreview chart={el} />
+                <ChartPreview chart={{ ...el, ...eff }} />
                 {isSelected && interactive && (
                   <span className="pointer-events-none absolute top-1 left-1 whitespace-nowrap rounded bg-sky-700 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-xs">
                     Native chart · editable

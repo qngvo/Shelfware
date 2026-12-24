@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import PptxGenJS from 'pptxgenjs';
+import { AREA_OPACITY, columnTopUnderLines, FONT_PT, isOverlay, overlayScale } from './chartLayout.ts';
 import { ASPECT_PRESETS, clamp, sanitizeExportFilename } from './convertUtils.ts';
 import { numberFormatCode } from './printedNumbers.ts';
 import {
@@ -165,19 +166,17 @@ function addChartToSlide(
     scatter: pptx.ChartType.scatter,
   };
 
-  const isOverlay = (s: ChartSeries) => el.chartType === 'col' && Boolean(s.asLine);
-  const overlays = el.series.filter(isOverlay);
+  const overlays = el.series.filter((s) => isOverlay(el, s));
   // A pie shows one series. The numbers of the others stay out of the sheet behind the chart, where a reader would find them
-  const main = isPie(el.chartType) ? el.series.slice(0, 1) : el.series.filter((s) => !isOverlay(s));
+  const main = isPie(el.chartType) ? el.series.slice(0, 1) : el.series.filter((s) => !isOverlay(el, s));
 
   const dataOf = (series: ChartSeries[]) =>
     series.map((s) => ({ name: s.name || 'Series', labels: el.categories, values: s.values }));
   const formatOf = (series: ChartSeries | undefined) =>
     series?.format
       ? numberFormatCode(series.format)
-      : el.valuePrefix || el.valueSuffix
-        ? `"${el.valuePrefix || ''}"#,##0.##"${el.valueSuffix || ''}"`
-        : '#,##0.##';
+      : // "General" prints a number as it is. With #,##0.## a 5 would read "5."
+        [el.valuePrefix && `"${el.valuePrefix}"`, 'General', el.valueSuffix && `"${el.valueSuffix}"`].filter(Boolean).join('');
   const hasLoss = main.some((s) => s.values.some((v) => v < 0));
 
   const chartFonts = deckFont
@@ -201,17 +200,18 @@ function addChartToSlide(
     ...(isPie(el.chartType) ? { dataBorder: { pt: 1.5, color: 'FFFFFF' } } : {}),
     showTitle: Boolean(el.title),
     title: el.title || undefined,
+    titleFontSize: FONT_PT.title,
     showLegend: el.showLegend,
     legendPos: 'b',
     showValue: el.showDataLabels,
     dataLabelPosition: el.chartType === 'line' || el.chartType === 'area' || el.chartType === 'scatter' ? 't' : 'outEnd',
     dataLabelFormatCode: formatOf(main[0]),
     dataLabelColor: '1E293B',
-    dataLabelFontSize: 10,
+    dataLabelFontSize: FONT_PT.labels,
     catAxisLabelColor: '475569',
-    catAxisLabelFontSize: 10,
+    catAxisLabelFontSize: FONT_PT.names,
     valAxisLabelColor: '64748B',
-    valAxisLabelFontSize: 9,
+    valAxisLabelFontSize: FONT_PT.numbers,
     valGridLine: { color: 'E2E8F0', size: 0.75 },
     catGridLine: { style: 'none' },
     // Bars start at zero. Left alone, PowerPoint may cut the axis and make small differences look large
@@ -223,6 +223,8 @@ function addChartToSlide(
     slide.addChart(typeMap[el.chartType] || pptx.ChartType.bar, dataOf(main), {
       ...chartOpts,
       ...(el.chartType === 'line' ? lineOpts : {}),
+      // PowerPoint puts the numbers on the area. On a solid one they could not be read
+      ...(el.chartType === 'area' ? { chartColorsOpacity: AREA_OPACITY * 100 } : {}),
       // PowerPoint draws the first horizontal bar at the bottom. Turn the order so it reads top to bottom.
       // Category names stay at the edge: next to the zero line, the bar of a loss would cover them
       ...(el.chartType === 'bar'
@@ -242,11 +244,7 @@ function addChartToSlide(
     valAxisLabelPos: 'none',
     valGridLine: { style: 'none' },
   } as PptxGenJS.IChartPropsAxisVal;
-  const columnTop = Math.max(1, ...main.flatMap((s) => s.values));
-  const points = overlays.flatMap((s) => s.values);
-  const low = Math.min(...points);
-  const high = Math.max(...points);
-  const span = high - low || Math.abs(high) || 1;
+  const lineScale = overlayScale(overlays);
   // The library takes a list of charts plus one set of options. Its types do not describe that form.
   const addCombined = slide.addChart.bind(slide) as unknown as (
     charts: PptxGenJS.IChartMulti[],
@@ -266,7 +264,7 @@ function addChartToSlide(
           dataLabelPosition: 't',
           dataLabelFormatCode: formatOf(overlays[0]),
           dataLabelColor: '1E293B',
-          dataLabelFontSize: 10,
+          dataLabelFontSize: FONT_PT.labels,
           secondaryValAxis: true,
           secondaryCatAxis: true,
         },
@@ -275,10 +273,10 @@ function addChartToSlide(
     {
       ...chartOpts,
       valAxes: [
-        { ...bareAxis, valAxisMaxVal: columnTop * 1.6 },
-        { ...bareAxis, valAxisMinVal: low - span * 4, valAxisMaxVal: high + span * 0.8 },
+        { ...bareAxis, valAxisMaxVal: columnTopUnderLines(main) },
+        { ...bareAxis, valAxisMinVal: lineScale.min, valAxisMaxVal: lineScale.max },
       ],
-      catAxes: [{ ...chartFonts, catAxisLabelColor: '475569', catAxisLabelFontSize: 10 }, { catAxisHidden: true }],
+      catAxes: [{ ...chartFonts, catAxisLabelColor: '475569', catAxisLabelFontSize: FONT_PT.names }, { catAxisHidden: true }],
     }
   );
   return correctFormats([...main, ...overlays].map(formatOf));

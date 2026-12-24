@@ -1,3 +1,19 @@
+import type { ReactNode } from 'react';
+import {
+  AREA_OPACITY,
+  axisNumbers,
+  chartLayout,
+  FONT_PT,
+  isOverlay,
+  LEGEND_LINE,
+  LEGEND_SQUARE,
+  legendTextAt,
+  overlayScale,
+  textWidth,
+  type Box,
+  type ChartLayout,
+} from '@/lib/converter/chartLayout';
+import { previewFontStack } from '@/lib/converter/fonts';
 import { isPie, sliceColors, textColorOn } from '@/lib/converter/pieChart';
 import { formatNumber } from '@/lib/converter/printedNumbers';
 import type { ChartElement, ChartSeries } from '@/lib/converter/types';
@@ -6,32 +22,58 @@ interface ChartPreviewProps {
   chart: ChartElement;
 }
 
-function formatValue(value: number, prefix = '', suffix = '', format?: ChartSeries['format']): string {
-  const safe = Number.isFinite(value) ? value : 0;
-  if (format) return formatNumber(safe, format);
-  const formatted = Number.isInteger(safe) ? String(safe) : safe.toFixed(1).replace(/\.0$/, '');
-  return `${prefix}${formatted}${suffix}`;
+/** The colors in the file, set in `pptxExporter.ts`. */
+const INK = { axis: '#888888', grid: '#E2E8F0', numbers: '#64748B', names: '#475569', labels: '#1E293B' };
+/** Space between columns: 1.5 times the width of one, as in the file. */
+const GAP = 1.5;
+const TICK = 4;
+
+const valueOf = (series: ChartSeries, i: number) => (Number.isFinite(series.values[i]) ? series.values[i] : 0);
+
+/** Without a stored format, a number is printed as it is. It is never rounded. */
+function formatValue(value: number, { valuePrefix = '', valueSuffix = '' }: ChartElement, format?: ChartSeries['format']): string {
+  if (format) return formatNumber(value, format);
+  return `${value < 0 ? '-' : ''}${valuePrefix}${Math.abs(value)}${valueSuffix}`;
 }
 
-function ChartLegend({ series, x, y }: { series: ChartSeries[]; x: number; y: number }) {
+interface LabelProps {
+  x: number;
+  /** The middle of the letters. */
+  y: number;
+  size: number;
+  fill: string;
+  anchor?: 'start' | 'middle' | 'end';
+  /** Degrees to the left, around the end of the text. */
+  turn?: number;
+  font?: string;
+  isAxis?: boolean;
+  children: ReactNode;
+}
+
+function Label({ x, y, size, fill, anchor = 'middle', turn, font = 'Arial', isAxis, children }: LabelProps) {
   return (
-    <g>
-      {series.map((s, idx) => (
-        <g key={idx} transform={`translate(${x + idx * 120}, ${y})`}>
-          <rect x="0" y="-9" width="10" height="10" rx="2" fill={`#${s.color || '1D4ED8'}`} />
-          <text x="14" y="0" fontSize="11" fill="#475569">
-            {s.name}
-          </text>
-        </g>
-      ))}
-    </g>
+    <text
+      x={x}
+      y={y}
+      dy={size * 0.36}
+      textAnchor={anchor}
+      fontSize={size}
+      fill={fill}
+      transform={turn ? `rotate(${-turn} ${x} ${y})` : undefined}
+      data-axis={isAxis || undefined}
+      style={{ fontFamily: previewFontStack(font), fontWeight: 400 }}
+    >
+      {children}
+    </text>
   );
 }
 
-/** Has no color behind it: the chart in the PowerPoint file has none either, so what lies under it shines through. */
+/**
+ * A chart as PowerPoint draws it: `chartLayout` says where everything is, in points.
+ * Has no color behind it: the chart in the file has none either, so what lies under it shines through.
+ */
 export function ChartPreview({ chart }: ChartPreviewProps) {
-  const primary = chart.series[0];
-  if (!primary || chart.categories.length === 0) {
+  if (chart.series.length === 0 || chart.categories.length === 0) {
     return (
       <div className="flex h-full w-full items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">
         Empty chart data
@@ -39,307 +81,243 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
     );
   }
 
-  const isOverlay = (s: ChartSeries) => chart.chartType === 'col' && Boolean(s.asLine);
-  const overlays = chart.series.filter(isOverlay);
-  const allValues = chart.series
-    .filter((s) => !isOverlay(s))
-    .flatMap((s) => s.values)
-    .map((v) => (Number.isFinite(v) ? v : 0));
-  const rawMax = Math.max(...allValues, 1);
-  // A line over the columns needs free space above them
-  const niceMax = rawMax <= 0 ? 1 : rawMax * (overlays.length > 0 ? 1.6 : 1.16);
-  // Losses: room below the zero line for the bars and their labels
-  const niceMin = Math.min(...allValues, 0) * 1.35;
-
-  // Pie / Doughnut chart preview
-  if (isPie(chart.chartType)) {
-    // PowerPoint draws a loss as a slice too. The side panel warns about it
-    const sizeOf = (val: number) => (Number.isFinite(val) ? Math.abs(val) : 0);
-    const total = Math.max(
-      0.0001,
-      primary.values.reduce((sum, v) => sum + sizeOf(v), 0)
-    );
-    const colors = sliceColors(chart);
-    const cx = 200;
-    const cy = 110;
-    const r = 74;
-    const isRing = chart.chartType === 'doughnut';
-    const hole = isRing ? 38 : 0;
-    const sliceOf = (val: number) => (sizeOf(val) / total) * Math.PI * 2;
-
-    return (
-      <div className="flex h-full w-full flex-col p-2">
-        {chart.title && (
-          <div className="mb-1 text-center text-[13px] font-semibold text-slate-800 truncate">
-            {chart.title}
-          </div>
-        )}
-        <svg viewBox="0 0 400 220" className="h-full w-full">
-          {primary.values.map((val, idx) => {
-            const angle = primary.values.slice(0, idx).reduce((sum, v) => sum + sliceOf(v), -Math.PI / 2);
-            const sliceAngle = sliceOf(val);
-            if (sliceAngle === 0) return null;
-            const endAngle = angle + sliceAngle;
-            const at = (radius: number, a: number) => `${cx + radius * Math.cos(a)} ${cy + radius * Math.sin(a)}`;
-            const largeArc = sliceAngle > Math.PI ? 1 : 0;
-            // Along the outside, and back along the hole
-            const d = `M ${at(hole, angle)} L ${at(r, angle)} A ${r} ${r} 0 ${largeArc} 1 ${at(r, endAngle)} L ${at(hole, endAngle)}${hole ? ` A ${hole} ${hole} 0 ${largeArc} 0 ${at(hole, angle)}` : ''} Z`;
-            // An arc that ends where it starts draws nothing
-            const circle = (radius: number) => `M ${at(radius, 0)} A ${radius} ${radius} 0 1 1 ${at(radius, Math.PI)} A ${radius} ${radius} 0 1 1 ${at(radius, 0)} Z`;
-            return sliceAngle > Math.PI * 2 - 0.001 ? (
-              <path key={idx} d={`${circle(r)}${hole ? circle(hole) : ''}`} fill={`#${colors[idx]}`} fillRule="evenodd" />
-            ) : (
-              <path key={idx} d={d} fill={`#${colors[idx]}`} stroke="#ffffff" strokeWidth="2" />
-            );
-          })}
-          {chart.showDataLabels &&
-            primary.values.map((val, idx) => {
-              const before = primary.values.slice(0, idx).reduce((sum, v) => sum + sliceOf(v), 0);
-              const angle = before + sliceOf(val) / 2 - Math.PI / 2;
-              // As in PowerPoint: on the slices of a doughnut, outside a pie
-              const distance = isRing ? (r + hole) / 2 : r + 8;
-              const side = Math.cos(angle);
-              return (
-                <text
-                  key={idx}
-                  x={cx + distance * side}
-                  y={cy + distance * Math.sin(angle) + 4}
-                  textAnchor={isRing || Math.abs(side) < 0.2 ? 'middle' : side > 0 ? 'start' : 'end'}
-                  fontSize="11"
-                  fontWeight="600"
-                  fill={`#${isRing ? textColorOn(colors[idx]) : '1E293B'}`}
-                >
-                  {formatValue(val, chart.valuePrefix, chart.valueSuffix, primary.format)}
-                </text>
-              );
-            })}
-        </svg>
-        {chart.showLegend && (
-          <div className="mt-1 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-600">
-            {chart.categories.map((cat, idx) => (
-              <span key={idx} className="inline-flex items-center gap-1">
-                <span
-                  className="inline-block h-2 w-2 rounded-xs"
-                  style={{ backgroundColor: `#${colors[idx]}` }}
-                />
-                <span>{cat}</span>
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // Horizontal Bar chart preview
-  if (chart.chartType === 'bar') {
-    const plotL = 96;
-    const plotR = 540;
-    const plotT = chart.title ? 34 : 16;
-    const plotB = chart.showLegend ? 186 : 200;
-    const plotW = plotR - plotL;
-    const count = chart.categories.length;
-    const slotH = (plotB - plotT) / Math.max(1, count);
-    const isGrouped = chart.series.length > 1;
-    const barH = isGrouped ? (slotH * 0.72) / chart.series.length : Math.max(10, slotH * 0.56);
-    const labelSize = isGrouped ? Math.min(12, barH) : 12;
-    // Losses: room for their labels between the bars and the category names
-    const lowest = Math.min(...allValues, 0);
-    const from = lowest - (lowest < 0 ? (niceMax - lowest) * 0.2 : 0);
-    const xForVal = (val: number) => plotL + ((val - from) / (niceMax - from)) * plotW;
-    const zeroX = xForVal(0);
-
-    return (
-      <div className="h-full w-full">
-        <svg viewBox="0 0 600 220" className="h-full w-full">
-          {chart.title && (
-            <text x="300" y="20" textAnchor="middle" fontSize="14" fontWeight="600" fill="#0f172a">
-              {chart.title}
-            </text>
-          )}
-          <line x1={zeroX} y1={plotT} x2={zeroX} y2={plotB} stroke="#cbd5e1" strokeWidth="1" />
-          {chart.categories.map((cat, idx) => {
-            const middle = plotT + (idx + 0.5) * slotH;
-            const top = middle - (barH * chart.series.length) / 2;
-            return (
-              <g key={idx}>
-                <text x={plotL - 8} y={middle + 4} textAnchor="end" fontSize="12" fill="#475569">
-                  {cat}
-                </text>
-                {chart.series.map((series, sIdx) => {
-                  const val = Number.isFinite(series.values[idx]) ? series.values[idx] : 0;
-                  const w = Math.max(2, Math.abs(xForVal(val) - zeroX));
-                  const y = top + sIdx * barH;
-                  return (
-                    <g key={sIdx}>
-                      <rect
-                        x={val < 0 ? zeroX - w : zeroX}
-                        y={y}
-                        width={w}
-                        height={barH}
-                        rx="3"
-                        fill={`#${series.color || '1D4ED8'}`}
-                      />
-                      {chart.showDataLabels && (
-                        <text
-                          x={val < 0 ? zeroX - w - 6 : zeroX + w + 6}
-                          y={y + barH / 2 + labelSize / 3}
-                          textAnchor={val < 0 ? 'end' : 'start'}
-                          fontSize={labelSize}
-                          fontWeight="600"
-                          fill="#0f172a"
-                        >
-                          {formatValue(val, chart.valuePrefix, chart.valueSuffix, series.format)}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </g>
-            );
-          })}
-          {chart.showLegend && <ChartLegend series={chart.series} x={plotL} y={212} />}
-        </svg>
-      </div>
-    );
-  }
-
-  // Column / Line / Area chart preview
-  const svgW = 640;
-  const svgH = 220;
-  const padL = 48;
-  const padR = 24;
-  const padT = chart.title ? 40 : 24;
-  const padB = chart.showLegend ? 46 : 32;
-  const plotW = svgW - padL - padR;
-  const plotH = svgH - padT - padB;
-  const count = chart.categories.length;
-  const xForIdx = (idx: number) =>
-    chart.chartType === 'col'
-      ? padL + (idx + 0.5) * (plotW / Math.max(1, count))
-      : padL + (count === 1 ? plotW / 2 : (idx / (count - 1)) * plotW);
-  const yForVal = (val: number) => padT + plotH - ((val - niceMin) / (niceMax - niceMin)) * plotH;
-  const zeroY = yForVal(0);
-  const overlayValues = overlays.flatMap((s) => s.values);
-  const overlayMin = Math.min(...overlayValues);
-  const overlayMax = Math.max(...overlayValues);
-  const overlaySpan = overlayMax - overlayMin || Math.abs(overlayMax) || 1;
-  const overlayFrom = overlayMin - overlaySpan * 4;
-  const overlayTo = overlayMax + overlaySpan * 0.8;
-  const yForOverlay = (val: number) => padT + plotH - ((val - overlayFrom) / (overlayTo - overlayFrom)) * plotH;
-  const columns = chart.series.filter((s) => !isOverlay(s));
-
+  const layout = chartLayout(chart);
+  const { w, h, title, legend } = layout;
+  const drawing = isPie(chart.chartType) ? <Pie chart={chart} plot={layout.plot} /> : chart.chartType === 'bar' ? <Bars chart={chart} layout={layout} /> : <Columns chart={chart} layout={layout} />;
   return (
-    <div className="h-full w-full">
-      <svg viewBox={`0 0 ${svgW} ${svgH}`} className="h-full w-full">
-        {chart.title && (
-          <text x={svgW / 2} y="20" textAnchor="middle" fontSize="14" fontWeight="600" fill="#0f172a">
-            {chart.title}
-          </text>
-        )}
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', width: '100%', height: '100%' }}>
+      {title.map((line, i) => (
+        <Label key={i} x={w / 2} y={18 + i * 20.7} size={FONT_PT.title} fill="#000000">
+          {line}
+        </Label>
+      ))}
+      {drawing}
+      {legend?.entries.map((entry, i) => {
+        const mark = legendTextAt(legend.entries) > LEGEND_LINE ? LEGEND_LINE : LEGEND_SQUARE;
+        return (
+          <g key={i} transform={`translate(${entry.x} ${entry.y})`}>
+            {entry.isLine ? (
+              <>
+                <line x1={0} y1={0} x2={mark} y2={0} stroke={`#${entry.color}`} strokeWidth={2.5} />
+                <circle cx={mark / 2} cy={0} r={3} fill={`#${entry.color}`} />
+              </>
+            ) : (
+              <rect x={0} y={-LEGEND_SQUARE / 2} width={mark} height={LEGEND_SQUARE} fill={`#${entry.color}`} fillOpacity={chart.chartType === 'area' ? AREA_OPACITY : undefined} />
+            )}
+            <Label x={legendTextAt(legend.entries)} y={0} size={FONT_PT.legend} fill="#000000" anchor="start" font="Calibri">
+              {entry.name}
+            </Label>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
-        {[0, 0.33, 0.66, 1].map((t) => {
-          const y = padT + plotH * (1 - t);
+function Pie({ chart, plot }: { chart: ChartElement; plot: Box }) {
+  const [series] = chart.series;
+  // PowerPoint draws a loss as a slice too. The side panel warns about it
+  const sizes = chart.categories.map((_, i) => Math.abs(valueOf(series, i)));
+  const total = Math.max(0.0001, sizes.reduce((sum, size) => sum + size, 0));
+  const colors = sliceColors(chart);
+  const r = plot.w / 2;
+  const [cx, cy] = [plot.x + r, plot.y + r];
+  const isRing = chart.chartType === 'doughnut';
+  const hole = isRing ? r / 2 : 0;
+  const at = (radius: number, angle: number) => `${cx + radius * Math.cos(angle)} ${cy + radius * Math.sin(angle)}`;
+  const circle = (radius: number) => `M ${at(radius, 0)} A ${radius} ${radius} 0 1 1 ${at(radius, Math.PI)} A ${radius} ${radius} 0 1 1 ${at(radius, 0)} Z`;
+
+  const slices = sizes.map((size, i) => {
+    const from = (sizes.slice(0, i).reduce((sum, each) => sum + each, 0) / total) * Math.PI * 2 - Math.PI / 2;
+    return { from, turn: (size / total) * Math.PI * 2 };
+  });
+  return (
+    <g>
+      {slices.map(({ from, turn }, i) => {
+        if (turn === 0) return null;
+        // An arc that ends where it starts draws nothing
+        if (turn > Math.PI * 2 - 0.001) return <path key={i} data-mark="slice" d={`${circle(r)}${hole ? circle(hole) : ''}`} fill={`#${colors[i]}`} fillRule="evenodd" />;
+        const isLarge = turn > Math.PI ? 1 : 0;
+        // Along the outside, and back along the hole
+        const back = hole ? ` A ${hole} ${hole} 0 ${isLarge} 0 ${at(hole, from)}` : '';
+        const d = `M ${at(hole, from)} L ${at(r, from)} A ${r} ${r} 0 ${isLarge} 1 ${at(r, from + turn)} L ${at(hole, from + turn)}${back} Z`;
+        return <path key={i} data-mark="slice" d={d} fill={`#${colors[i]}`} stroke="#ffffff" strokeWidth={1.5} />;
+      })}
+      {chart.showDataLabels &&
+        slices.map(({ from, turn }, i) => {
+          const text = formatValue(valueOf(series, i), chart, series.format);
+          const [x, y] = [Math.cos(from + turn / 2), Math.sin(from + turn / 2)];
+          // As in PowerPoint: on the slices of a doughnut, just outside a pie
+          const middle = (r + hole) / 2;
+          const aside = (part: number) => Math.sign(part) * Math.abs(part) ** 0.3;
+          const place = isRing
+            ? { x: cx + middle * x, y: cy + middle * y }
+            : { x: cx + r * x + aside(x) * (textWidth(text, FONT_PT.labels) / 2 + 8.6), y: cy + r * y + aside(y) * 8 };
           return (
-            <line
-              key={t}
-              x1={padL}
-              y1={y}
-              x2={svgW - padR}
-              y2={y}
-              stroke={t === 0 ? '#cbd5e1' : '#e2e8f0'}
-              strokeWidth="1"
-            />
+            <Label key={i} {...place} size={FONT_PT.labels} fill={isRing ? `#${textColorOn(colors[i])}` : INK.labels}>
+              {text}
+            </Label>
           );
         })}
+    </g>
+  );
+}
 
-        {chart.chartType === 'col' &&
-          columns.map((series, sIdx) => {
-            const slotW = plotW / Math.max(1, count);
-            const groupW = slotW * 0.62;
-            const barW = Math.max(8, groupW / Math.max(1, columns.length));
+interface PlotProps {
+  chart: ChartElement;
+  layout: ChartLayout;
+}
+
+/** Bars from left to right. The first name is at the top. */
+function Bars({ chart, layout: { w, plot, scale, names } }: PlotProps) {
+  if (!scale) return null;
+  const xOf = (value: number) => plot.x + ((value - scale.min) / (scale.max - scale.min)) * plot.w;
+  const zero = xOf(Math.max(scale.min, Math.min(0, scale.max)));
+  const slot = plot.h / chart.categories.length;
+  const thick = slot / (chart.series.length + GAP);
+  const bottom = plot.y + plot.h;
+  return (
+    <g>
+      {axisNumbers(scale).map((n) => (
+        <g key={n}>
+          <line x1={xOf(n)} y1={plot.y} x2={xOf(n)} y2={bottom} stroke={INK.grid} strokeWidth={0.75} />
+          <line x1={xOf(n)} y1={plot.y - TICK} x2={xOf(n)} y2={plot.y} stroke={INK.axis} />
+          <Label x={xOf(n)} y={plot.y - 10.5} size={FONT_PT.numbers} fill={INK.numbers} isAxis>
+            {n}
+          </Label>
+        </g>
+      ))}
+      {chart.series.map((series, s) =>
+        chart.categories.map((_, i) => {
+          const value = valueOf(series, i);
+          const end = xOf(value);
+          const y = plot.y + i * slot + thick * (GAP / 2 + s);
+          return <rect key={`${s}-${i}`} data-mark="bar" x={Math.min(zero, end)} y={y} width={Math.abs(end - zero)} height={thick} fill={`#${series.color || '1D4ED8'}`} />;
+        })
+      )}
+      <line x1={plot.x} y1={plot.y} x2={plot.x + plot.w} y2={plot.y} stroke={INK.axis} />
+      <line x1={zero} y1={plot.y} x2={zero} y2={bottom} stroke={INK.axis} />
+      {chart.categories.map((_, i) => (
+        <line key={i} x1={zero - TICK} y1={plot.y + (i + 1) * slot} x2={zero} y2={plot.y + (i + 1) * slot} stroke={INK.axis} />
+      ))}
+      {names.lines.map((lines, i) =>
+        i % names.every > 0
+          ? null
+          : lines.map((line, l) => (
+              <Label key={`${i}-${l}`} x={plot.x - 8.25} y={plot.y + (i + 0.5) * slot + (l - (lines.length - 1) / 2) * 11.5} size={FONT_PT.names} fill={INK.names} anchor="end">
+                {line}
+              </Label>
+            ))
+      )}
+      {chart.showDataLabels &&
+        chart.series.map((series, s) =>
+          chart.categories.map((_, i) => {
+            const value = valueOf(series, i);
+            const text = formatValue(value, chart, series.format);
+            const width = textWidth(text, FONT_PT.labels);
+            // PowerPoint keeps the number inside the chart, also when it then lies on its bar
+            const x = value < 0 ? Math.max(6 + width, xOf(value) - 6.75) : Math.min(w - 6 - width, xOf(value) + 6);
             return (
-              <g key={sIdx}>
-                {chart.categories.map((_, idx) => {
-                  const val = Number.isFinite(series.values[idx]) ? series.values[idx] : 0;
-                  const bx = padL + idx * slotW + (slotW - groupW) / 2 + sIdx * barW;
-                  const by = Math.min(zeroY, yForVal(val));
-                  const bh = Math.max(1, Math.abs(yForVal(val) - zeroY));
-                  return (
-                    <g key={idx}>
-                      <rect
-                        x={bx}
-                        y={by}
-                        width={Math.max(4, barW - 2)}
-                        height={bh}
-                        rx="2"
-                        fill={`#${series.color || '1D4ED8'}`}
-                      />
-                      {chart.showDataLabels && (
-                        <text
-                          x={bx + (barW - 2) / 2}
-                          y={val < 0 ? by + bh + 14 : Math.max(14, by - 6)}
-                          textAnchor="middle"
-                          fontSize="12"
-                          fontWeight="600"
-                          fill="#1e293b"
-                        >
-                          {formatValue(val, chart.valuePrefix, chart.valueSuffix, series.format)}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </g>
+              <Label key={`${s}-${i}`} x={x} y={plot.y + i * slot + thick * (GAP / 2 + s + 0.5)} size={FONT_PT.labels} fill={INK.labels} anchor={value < 0 ? 'end' : 'start'}>
+                {text}
+              </Label>
             );
-          })}
+          })
+        )}
+    </g>
+  );
+}
 
-        {(chart.chartType === 'col' ? overlays : chart.series).map((series, sIdx) => {
-            const yOf = chart.chartType === 'col' ? yForOverlay : yForVal;
-            const pts = chart.categories.map((_, idx) => ({
-              x: xForIdx(idx),
-              y: yOf(Number.isFinite(series.values[idx]) ? series.values[idx] : 0),
-              val: Number.isFinite(series.values[idx]) ? series.values[idx] : 0,
-            }));
-            const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-            const areaD = `${lineD} L ${pts[pts.length - 1].x} ${padT + plotH} L ${pts[0].x} ${padT + plotH} Z`;
-            const color = `#${series.color || '1D4ED8'}`;
+/** Columns, lines and areas: the names are below, the numbers at the left. */
+function Columns({ chart, layout: { plot, scale, hasNumbers, names } }: PlotProps) {
+  if (!scale) return null;
+  const heightOf = (value: number, { min, max }: { min: number; max: number }) => plot.y + plot.h - ((value - min) / (max - min)) * plot.h;
+  const yOf = (value: number) => heightOf(value, scale);
+  const zero = yOf(Math.max(scale.min, Math.min(0, scale.max)));
+  const [right, bottom] = [plot.x + plot.w, plot.y + plot.h];
+  const slot = plot.w / chart.categories.length;
+  const middle = (i: number) => plot.x + (i + 0.5) * slot;
 
-            return (
-              <g key={sIdx}>
-                {chart.chartType === 'area' && <path d={areaD} fill={color} fillOpacity="0.16" />}
-                {chart.chartType !== 'scatter' && (
-                  <path d={lineD} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
-                )}
-                {pts.map((p, idx) => (
-                  <g key={idx}>
-                    <circle cx={p.x} cy={p.y} r="4" fill="#ffffff" stroke={color} strokeWidth="2" />
-                    {chart.showDataLabels && (
-                      <text x={p.x} y={Math.max(14, p.y - 9)} textAnchor="middle" fontSize="11" fontWeight="600" fill="#1e293b">
-                        {formatValue(p.val, chart.valuePrefix, chart.valueSuffix, series.format)}
-                      </text>
-                    )}
-                  </g>
-                ))}
-              </g>
-            );
-          })}
+  const overlays = chart.series.filter((series) => isOverlay(chart, series));
+  const columns = chart.chartType === 'col' ? chart.series.filter((series) => !isOverlay(chart, series)) : [];
+  const areas = chart.chartType === 'area' ? chart.series : [];
+  const lines = chart.chartType === 'col' ? overlays : chart.chartType === 'area' ? [] : chart.series;
+  const linesScale = overlays.length > 0 ? overlayScale(overlays) : scale;
+  const thick = slot / (columns.length + GAP);
 
-        {chart.categories.map((cat, idx) => (
-          <text
-            key={idx}
-            x={xForIdx(idx)}
-            y={padT + plotH + 18}
-            textAnchor="middle"
-            fontSize="12"
-            fill="#475569"
-          >
-            {cat}
-          </text>
+  const label = (key: string, text: string, x: number, y: number) => (
+    <Label key={key} x={x} y={Math.max(6, y)} size={FONT_PT.labels} fill={INK.labels}>
+      {text}
+    </Label>
+  );
+  const text = (series: ChartSeries, i: number) => formatValue(valueOf(series, i), chart, series.format);
+  const pathOf = (series: ChartSeries) => chart.categories.map((_, i) => `${i === 0 ? 'M' : 'L'} ${middle(i)} ${heightOf(valueOf(series, i), linesScale)}`).join(' ');
+  const last = chart.categories.length - 1;
+
+  return (
+    <g>
+      {hasNumbers &&
+        axisNumbers(scale).map((n) => (
+          <g key={n}>
+            <line x1={plot.x} y1={yOf(n)} x2={right} y2={yOf(n)} stroke={INK.grid} strokeWidth={0.75} />
+            <line x1={plot.x - TICK} y1={yOf(n)} x2={plot.x} y2={yOf(n)} stroke={INK.axis} />
+            <Label x={plot.x - 7.5} y={yOf(n)} size={FONT_PT.numbers} fill={INK.numbers} anchor="end" isAxis>
+              {n}
+            </Label>
+          </g>
         ))}
-
-        {chart.showLegend && <ChartLegend series={chart.series} x={padL} y={svgH - 12} />}
-      </svg>
-    </div>
+      {columns.map((series, s) =>
+        chart.categories.map((_, i) => {
+          const end = yOf(valueOf(series, i));
+          const x = plot.x + i * slot + thick * (GAP / 2 + s);
+          return <rect key={`${s}-${i}`} data-mark="column" x={x} y={Math.min(zero, end)} width={thick} height={Math.abs(end - zero)} fill={`#${series.color || '1D4ED8'}`} />;
+        })
+      )}
+      {areas.map((series, s) => (
+        <path key={s} data-mark="area" d={`${pathOf(series)} L ${middle(last)} ${zero} L ${middle(0)} ${zero} Z`} fill={`#${series.color || '1D4ED8'}`} fillOpacity={AREA_OPACITY} />
+      ))}
+      {hasNumbers && <line x1={plot.x} y1={plot.y} x2={plot.x} y2={bottom} stroke={INK.axis} />}
+      <line x1={plot.x} y1={zero} x2={right} y2={zero} stroke={INK.axis} />
+      {[...chart.categories, ''].map((_, i) => (
+        <line key={i} x1={plot.x + i * slot} y1={zero} x2={plot.x + i * slot} y2={zero + TICK} stroke={INK.axis} />
+      ))}
+      {lines.map((series, s) => (
+        <g key={s}>
+          {chart.chartType !== 'scatter' && <path d={pathOf(series)} fill="none" stroke={`#${series.color || '1D4ED8'}`} strokeWidth={2.5} strokeLinejoin="round" />}
+          {chart.categories.map((_, i) => (
+            <circle key={i} data-mark="point" cx={middle(i)} cy={heightOf(valueOf(series, i), linesScale)} r={3} fill={`#${series.color || '1D4ED8'}`} />
+          ))}
+        </g>
+      ))}
+      {names.lines.map((each, i) => {
+        if (i % names.every > 0) return null;
+        if (names.turn > 0) {
+          const [dx, dy] = names.turn === 45 ? [4, 9] : [0, 7.5];
+          return (
+            <Label key={i} x={middle(i) + dx} y={bottom + dy} size={FONT_PT.names} fill={INK.names} anchor="end" turn={names.turn}>
+              {each[0]}
+            </Label>
+          );
+        }
+        return each.map((line, l) => (
+          <Label key={`${i}-${l}`} x={middle(i)} y={bottom + 12 + l * 11.5} size={FONT_PT.names} fill={INK.names}>
+            {line}
+          </Label>
+        ));
+      })}
+      {chart.showDataLabels && (
+        <g>
+          {columns.map((series, s) =>
+            chart.categories.map((_, i) => {
+              const value = valueOf(series, i);
+              return label(`c${s}-${i}`, text(series, i), plot.x + i * slot + thick * (GAP / 2 + s + 0.5), yOf(value) + (value < 0 ? 9.75 : -9.75));
+            })
+          )}
+          {/* PowerPoint puts the number of an area in the middle of its height */}
+          {areas.map((series, s) => chart.categories.map((_, i) => label(`a${s}-${i}`, text(series, i), middle(i), (yOf(valueOf(series, i)) + zero) / 2)))}
+          {lines.map((series, s) => chart.categories.map((_, i) => label(`l${s}-${i}`, text(series, i), middle(i), heightOf(valueOf(series, i), linesScale) - 12)))}
+        </g>
+      )}
+    </g>
   );
 }
