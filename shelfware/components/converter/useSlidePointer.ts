@@ -67,8 +67,11 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
    * that was half typed there then changes the object. A drag must not put the old number back.
    */
   const slideNow = useRef(slide);
+  /** The newest too: the object that a drag starts on can join the selection at the first move. */
+  const copyNow = useRef(onCopy);
   useLayoutEffect(() => {
     slideNow.current = slide;
+    copyNow.current = onCopy;
   });
   const visibleElements = () => slideNow.current.elements.filter((el) => !el.hidden);
 
@@ -139,7 +142,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
         if (how !== 'done' || !latest) return;
         const step = newStep();
         if (mode === 'resize') setResized({ ids, step });
-        if (latest.isCopy) onCopy?.(latest.bounds, step);
+        if (latest.isCopy) copyNow.current?.(latest.bounds, step);
         else onCommit(latest.bounds, step);
       },
       startPx

@@ -15,6 +15,8 @@ interface TableFrameProps {
   strip?: 'row' | 'column';
   isTyping: boolean;
   onPickStrip: (e: PointerEvent<HTMLElement>, strip: 'row' | 'column', at: number) => void;
+  /** A right-click on a strip: the menu is about this row or column. */
+  onAimStrip: (strip: 'row' | 'column', at: number) => void;
   /** The line before the column `col`. */
   onDragColumn: (e: PointerEvent, col: number) => void;
   onFitColumn: (col: number) => void;
@@ -36,6 +38,7 @@ export function TableFrame({
   strip,
   isTyping,
   onPickStrip,
+  onAimStrip,
   onDragColumn,
   onFitColumn,
   onDragRow,
@@ -59,6 +62,7 @@ export function TableFrame({
       className="transition-opacity hover:opacity-70 focus:outline-none"
       style={{ ...part, ...place, cursor: 'pointer', borderRadius: 4 * unit, backgroundColor: strip === kind && isOn ? BLUE : '#cbd5e1' }}
       onPointerDown={(e) => onPickStrip(e, kind, at)}
+      onContextMenu={() => onAimStrip(kind, at)}
       onClick={(e) => e.stopPropagation()}
     />
   );

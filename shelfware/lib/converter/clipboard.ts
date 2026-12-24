@@ -1,4 +1,4 @@
-import { plainText } from './editText.ts';
+import { cleanText, plainText } from './editText.ts';
 import { drawOrder } from './slideObjects.ts';
 import type { SlideElement } from './types.ts';
 
@@ -18,19 +18,11 @@ export type ClipboardContent =
 
 export const isPicture = (file: { type: string }) => file.type.startsWith('image/');
 
-/** Text as a slide can hold it: one kind of line break, and no signs that would break the PowerPoint file. */
-function cleanText(text: string): string {
-  return text
-    .replace(/\r\n?|\u000b/g, '\n')
-    .replace(/[\u0000-\u0008\u000c\u000e-\u001f]/g, '')
-    .trimEnd();
-}
-
 export function readClipboard(data: Pick<DataTransfer, 'getData' | 'files'>): ClipboardContent | null {
   const ticket = data.getData(TICKET_TYPE);
   if (ticket) return { kind: 'objects', ticket };
   // Text before pictures: PowerPoint and Excel give both for the same thing
-  const text = cleanText(data.getData('text/plain'));
+  const text = cleanText(data.getData('text/plain')).trimEnd();
   if (text.trim()) {
     return text.includes('\t') && /<table/i.test(data.getData('text/html')) ? { kind: 'table' } : { kind: 'text', text };
   }

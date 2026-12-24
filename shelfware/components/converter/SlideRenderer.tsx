@@ -39,7 +39,7 @@ export interface SlideView {
   placeAt: (clientX: number, clientY: number) => { x: number; y: number } | null;
 }
 
-/** What the right-click menu is about. In a table with a selected cell, the commands say "table" by name. */
+/** What the right-click menu is about. On a table, the commands say "table" by name: a cell can be selected too. */
 export type MenuSubject = 'objects' | 'cells' | 'slide';
 
 interface SlideRendererProps {
@@ -225,20 +225,21 @@ export function SlideRenderer({
     // While the user types, the menu of the browser has the spelling and its own paste
     if (!interactive || !onCommitBounds || focusOf(target) === 'text') return;
     e.preventDefault();
+    // A resize square lies on top of the object it belongs to
+    const isOnSquare = Boolean(target?.closest('[data-handle]'));
     const id = target?.closest<HTMLElement>('[data-id]')?.dataset.id;
-    if (!id) onSelectElement?.(null);
-    else if (!selectedElementIds.includes(id)) onSelectElement?.(id);
-    const isOneOfSeveral = Boolean(id) && selectedElementIds.length > 1 && selectedElementIds.includes(id!);
-    const isOnCell = Boolean(onEdit && target?.closest('td[data-cell]')) && !isOneOfSeveral;
+    const isSelected = isOnSquare || (id !== undefined && selectedElementIds.includes(id));
+    if (!isSelected) onSelectElement?.(id ?? null);
+    const isOnTable = Boolean(onEdit && target?.closest('[data-object=table]')) && !(isSelected && selectedElementIds.length > 1);
     setMenu({
       at: { x: e.clientX, y: e.clientY },
-      subject: !id ? 'slide' : isOnCell ? 'cells' : 'objects',
+      subject: isOnTable ? 'cells' : isSelected || id ? 'objects' : 'slide',
       place: placeAt(e.clientX, e.clientY),
     });
   };
   const closeMenu = () => setMenu(null);
 
-  const findText = (id: string) => slide.elements.find((el): el is TextElement => el.id === id && el.kind === 'text');
+  const findText = (id: string) => slide.elements.find((el): el is TextElement => el.id === id && el.kind === 'text' && !el.hidden);
   useImperativeHandle(ref, () => ({
     startSelecting,
     openMenu,

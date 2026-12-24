@@ -91,6 +91,7 @@ import {
   changeOrder,
   copyOf,
   drawOrder,
+  emptySpot,
   freePlace,
   newPicture,
   newTextBox,
@@ -837,10 +838,10 @@ function Converter({ initial }: { initial: StoredDraft }) {
     copySelected(moveTogether(selectedObjects, by.x, by.y, slideSize));
   };
 
-  /** Without a place, a new text box starts near the middle. The user can type in it at once. */
+  /** Without a place, a new text box goes to an empty spot. The user can type in it at once. */
   const addTextBox = (place?: { x: number; y: number } | null) => {
     const step = newStep();
-    const box = newTextBox(slides, activeSlideIndex, place ?? { x: middleOfSlide.x - 1, y: middleOfSlide.y }, slideSize);
+    const box = newTextBox(slides, activeSlideIndex, place ?? emptySpot(activeSlide?.elements ?? [], slideSize), slideSize);
     flushSync(() => addObjects([box], step));
     slideViewRef.current?.startTyping(box.id, step);
   };
@@ -1261,7 +1262,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
         const pictures = [...e.dataTransfer.files].filter(isPicture);
         if (pictures.length === 0 || !activeSlide) handleFileRead(e.dataTransfer.files?.[0]);
         else if (canEditSlide) void addPictures(pictures, slideViewRef.current?.placeAt(e.clientX, e.clientY));
-        else setRefusal('Open the PPTX Preview to add a picture to the slide.');
+        else if (previewMode === 'html') setRefusal('Open the PPTX Preview to add a picture to the slide.');
       }}
     >
       {/* Hidden file input shared by Upload buttons */}
@@ -1959,10 +1960,12 @@ function Converter({ initial }: { initial: StoredDraft }) {
                             key={command}
                             type="button"
                             onClick={() => run(command)}
+                            aria-label={COMMANDS[command].label}
+                            title={COMMANDS[command].label}
                             className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
                           >
                             <Icon className="h-3.5 w-3.5 text-slate-600" />
-                            <span>{COMMANDS[command].label}</span>
+                            <span className="hidden sm:inline">{COMMANDS[command].label}</span>
                           </button>
                         );
                       })}

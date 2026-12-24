@@ -3,6 +3,14 @@ import { scriptText } from './sourceText.ts';
 import type { TableElement, TextElement, TextRun } from './types.ts';
 
 /**
+ * Text as a slide can hold it: one kind of line break, and no signs that would break the PowerPoint file.
+ * PowerPoint itself writes a line break inside a paragraph as the old sign for a vertical tab.
+ */
+export function cleanText(text: string): string {
+  return text.replace(/\r\n?|\u000b/g, '\n').replace(/[\u0000-\u0008\u000c\u000e-\u001f]/g, '');
+}
+
+/**
  * Reads the text a user typed on the slide. Every piece keeps the look (bold, color, link) of the
  * run it was typed in: the editor marks each run with `data-run`, its place in `before`.
  */
@@ -21,7 +29,7 @@ export function readTypedRuns(editor: HTMLElement, before: TextRun[]): TextRun[]
     if (node.nodeType !== Node.TEXT_NODE) return node.childNodes.forEach(visit);
     const index = node.parentElement?.closest<HTMLElement>('[data-run]')?.dataset.run;
     if (index !== undefined) look = before[Number(index)] ?? look;
-    (node.textContent ?? '').split(/\r\n|\r|\n/).forEach((line, i) => {
+    cleanText(node.textContent ?? '').split('\n').forEach((line, i) => {
       if (i > 0) addBreak();
       if (!line) return;
       if (lastLook === look) runs[runs.length - 1].text += line;

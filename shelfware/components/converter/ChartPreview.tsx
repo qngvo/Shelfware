@@ -28,6 +28,7 @@ function ChartLegend({ series, x, y }: { series: ChartSeries[]; x: number; y: nu
   );
 }
 
+/** Has no color behind it: the chart in the PowerPoint file has none either, so what lies under it shines through. */
 export function ChartPreview({ chart }: ChartPreviewProps) {
   const primary = chart.series[0];
   if (!primary || chart.categories.length === 0) {
@@ -62,11 +63,12 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
     const cx = 200;
     const cy = 110;
     const r = 74;
-    const hole = 38;
+    const isRing = chart.chartType === 'doughnut';
+    const hole = isRing ? 38 : 0;
     const sliceOf = (val: number) => (sizeOf(val) / total) * Math.PI * 2;
 
     return (
-      <div className="flex h-full w-full flex-col bg-white p-2">
+      <div className="flex h-full w-full flex-col p-2">
         {chart.title && (
           <div className="mb-1 text-center text-[13px] font-semibold text-slate-800 truncate">
             {chart.title}
@@ -78,37 +80,34 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
             const sliceAngle = sliceOf(val);
             if (sliceAngle === 0) return null;
             const endAngle = angle + sliceAngle;
-            const x1 = cx + r * Math.cos(angle);
-            const y1 = cy + r * Math.sin(angle);
-            const x2 = cx + r * Math.cos(endAngle);
-            const y2 = cy + r * Math.sin(endAngle);
+            const at = (radius: number, a: number) => `${cx + radius * Math.cos(a)} ${cy + radius * Math.sin(a)}`;
             const largeArc = sliceAngle > Math.PI ? 1 : 0;
-            const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+            // Along the outside, and back along the hole
+            const d = `M ${at(hole, angle)} L ${at(r, angle)} A ${r} ${r} 0 ${largeArc} 1 ${at(r, endAngle)} L ${at(hole, endAngle)}${hole ? ` A ${hole} ${hole} 0 ${largeArc} 0 ${at(hole, angle)}` : ''} Z`;
             // An arc that ends where it starts draws nothing
+            const circle = (radius: number) => `M ${at(radius, 0)} A ${radius} ${radius} 0 1 1 ${at(radius, Math.PI)} A ${radius} ${radius} 0 1 1 ${at(radius, 0)} Z`;
             return sliceAngle > Math.PI * 2 - 0.001 ? (
-              <circle key={idx} cx={cx} cy={cy} r={r} fill={`#${colors[idx]}`} />
+              <path key={idx} d={`${circle(r)}${hole ? circle(hole) : ''}`} fill={`#${colors[idx]}`} fillRule="evenodd" />
             ) : (
               <path key={idx} d={d} fill={`#${colors[idx]}`} stroke="#ffffff" strokeWidth="2" />
             );
           })}
-          {chart.chartType === 'doughnut' && <circle cx={cx} cy={cy} r={hole} fill="#ffffff" />}
           {chart.showDataLabels &&
             primary.values.map((val, idx) => {
               const before = primary.values.slice(0, idx).reduce((sum, v) => sum + sliceOf(v), 0);
               const angle = before + sliceOf(val) / 2 - Math.PI / 2;
               // As in PowerPoint: on the slices of a doughnut, outside a pie
-              const onSlice = chart.chartType === 'doughnut';
-              const distance = onSlice ? (r + hole) / 2 : r + 8;
+              const distance = isRing ? (r + hole) / 2 : r + 8;
               const side = Math.cos(angle);
               return (
                 <text
                   key={idx}
                   x={cx + distance * side}
                   y={cy + distance * Math.sin(angle) + 4}
-                  textAnchor={onSlice || Math.abs(side) < 0.2 ? 'middle' : side > 0 ? 'start' : 'end'}
+                  textAnchor={isRing || Math.abs(side) < 0.2 ? 'middle' : side > 0 ? 'start' : 'end'}
                   fontSize="11"
                   fontWeight="600"
-                  fill={`#${onSlice ? textColorOn(colors[idx]) : '1E293B'}`}
+                  fill={`#${isRing ? textColorOn(colors[idx]) : '1E293B'}`}
                 >
                   {formatValue(val, chart.valuePrefix, chart.valueSuffix, primary.format)}
                 </text>
@@ -151,7 +150,7 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
     const zeroX = xForVal(0);
 
     return (
-      <div className="h-full w-full bg-white">
+      <div className="h-full w-full">
         <svg viewBox="0 0 600 220" className="h-full w-full">
           {chart.title && (
             <text x="300" y="20" textAnchor="middle" fontSize="14" fontWeight="600" fill="#0f172a">
@@ -231,7 +230,7 @@ export function ChartPreview({ chart }: ChartPreviewProps) {
   const columns = chart.series.filter((s) => !isOverlay(s));
 
   return (
-    <div className="h-full w-full bg-white">
+    <div className="h-full w-full">
       <svg viewBox={`0 0 ${svgW} ${svgH}`} className="h-full w-full">
         {chart.title && (
           <text x={svgW / 2} y="20" textAnchor="middle" fontSize="14" fontWeight="600" fill="#0f172a">

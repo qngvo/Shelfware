@@ -132,9 +132,29 @@ function colorAt(slide: SlideData, { x, y }: Place): string {
   return ((under?.kind === 'shape' || under?.kind === 'text') && under.fill?.hex) || slide.background.color || 'FFFFFF';
 }
 
+const NEW_TEXT_BOX = { w: 2, h: round3((NEW_TEXT_PT * 1.25) / 72) };
+
+/** Where a new text box covers nothing, as near to the middle of the slide as possible. A panel may lie behind it. */
+export function emptySpot(elements: SlideElement[], slide: SlideSize): Place {
+  const { w, h } = NEW_TEXT_BOX;
+  const middle = { x: round3((slide.w - w) / 2), y: round3((slide.h - h) / 2) };
+  const isEmpty = ({ x, y }: Place) =>
+    !elements.some((el) => {
+      const isBehind = el.kind === 'shape' && el.x <= x && el.y <= y && el.x + el.w >= x + w && el.y + el.h >= y + h;
+      return !el.hidden && !isBehind && el.x < x + w && el.x + el.w > x && el.y < y + h && el.y + el.h > y;
+    });
+  const spots: Place[] = [];
+  const step = 0.25;
+  for (let i = -Math.floor(middle.x / step); i <= middle.x / step; i++) {
+    for (let j = -Math.floor(middle.y / step); j <= middle.y / step; j++) spots.push({ x: round3(middle.x + i * step), y: round3(middle.y + j * step) });
+  }
+  const distance = (spot: Place) => Math.hypot(spot.x - middle.x, spot.y - middle.y);
+  return spots.sort((a, b) => distance(a) - distance(b)).find(isEmpty) ?? middle;
+}
+
 /** An empty text box. `at`: its top left corner. It gets wider while the user types, as in PowerPoint. */
 export function newTextBox(slides: SlideData[], slideIndex: number, at: Place, size: SlideSize): TextElement {
-  const [w, h] = [2, round3((NEW_TEXT_PT * 1.25) / 72)];
+  const { w, h } = NEW_TEXT_BOX;
   const x = Math.max(0, Math.min(at.x, size.w - w));
   const y = Math.max(0, Math.min(at.y, size.h - h));
   const slide = slides[slideIndex];

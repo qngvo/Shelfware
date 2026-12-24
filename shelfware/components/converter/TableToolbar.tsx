@@ -174,6 +174,7 @@ export function TableToolbar({ tableRef, look, deckColors, menu, onMenu, command
       }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
     >
       <div
         role="toolbar"

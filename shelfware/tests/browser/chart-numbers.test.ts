@@ -126,9 +126,9 @@ const mix: ChartSeries = { name: "FY24", values: [60, 30, 10], color: "0F766E", 
 const pieWith = (change: Partial<ChartElement> = {}) =>
   slideWith([mix], { chartType: "pie", categories: ["Software", "Services", "Hardware"], showLegend: true, ...change });
 
-/** The slices on the slide, without the white hole of a doughnut. */
+/** The slices on the slide. */
 const slicesOnSlide = () =>
-  page.locator("body > div:first-child svg").locator("path, circle:not([fill='#ffffff'])").evaluateAll((slices) =>
+  page.locator("body > div:first-child svg").locator("path").evaluateAll((slices) =>
     slices.map((slice) => ({ color: slice.getAttribute("fill")?.slice(1), width: slice.getBoundingClientRect().width })),
   );
 const slicesInFile = (xml: string) => [...xml.matchAll(/<c:dPt>[\s\S]*?<a:srgbClr val="([^"]*)"/g)].map((m) => m[1]);

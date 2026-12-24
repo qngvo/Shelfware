@@ -445,6 +445,15 @@ export function SlideTable({
     if (!selection || !isInRange) selectCell(place);
   };
 
+  /** The same for a full row or column. */
+  const aimStrip = (strip: 'row' | 'column', at: number) => {
+    if (isOneOfSeveral) return;
+    setTyping(null);
+    setMenu(null);
+    const [from, to] = strip === 'row' ? [range.top, range.bottom] : [range.left, range.right];
+    if (selection?.strip !== strip || at < from || at > to) setSelection({ strip, anchor: { row: at, col: at }, focus: { row: at, col: at } });
+  };
+
   /** Returns true if the key was for the table. */
   const onKey = (e: globalThis.KeyboardEvent, isOnButton: boolean): boolean => {
     if (toggleLook(e)) return true;
@@ -657,6 +666,7 @@ export function SlideTable({
           strip={selection?.strip}
           isTyping={typing !== null}
           onPickStrip={pickStrip}
+          onAimStrip={aimStrip}
           onDragColumn={(e, col) => {
             const minima = measureColumns('word');
             dragLine(e, 'x', table, (byIn) => moveColumnLine(table, col, byIn, minima), (now) => now.x + startsOf(fitTableToBox(now).colWidthsIn)[col]);

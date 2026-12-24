@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addOnTop, changeOrder, copyOf, drawOrder, freePlace, newPicture, newTextBox, nextObject } from './slideObjects.ts';
+import { addOnTop, changeOrder, copyOf, drawOrder, emptySpot, freePlace, newPicture, newTextBox, nextObject } from './slideObjects.ts';
 import type { ShapeElement, SlideData, SlideElement, TextElement } from './types.ts';
 
 const shape = (id: string, zIndex: number, change: Partial<ShapeElement> = {}): ShapeElement => ({
@@ -122,6 +122,18 @@ test('a new text box has the main font of the slide and can be read on a dark on
 test('a new text box stays on the slide', () => {
   const { x, y, w, h } = newTextBox([slide([])], 0, { x: 13.2, y: 7.45 }, size);
   assert.ok(x + w <= size.w + 0.001 && y + h <= size.h + 0.001);
+});
+
+test('a new text box from the button goes to the empty spot that is nearest to the middle', () => {
+  assert.deepEqual(emptySpot([], size), { x: 5.667, y: 3.594 });
+  const wide = text('t', 'Title', { x: 1, y: 3, w: 11, h: 1.5 });
+  const spot = emptySpot([wide], size);
+  assert.ok(spot.y + 0.313 <= 3 || spot.y >= 4.5, `${spot.y}`);
+  assert.equal(spot.x, 5.667);
+  // A panel behind it is no obstacle, a hidden object neither
+  assert.deepEqual(emptySpot([shape('panel', 1, { x: 1, y: 1, w: 11, h: 6 }), { ...wide, hidden: true }], size), { x: 5.667, y: 3.594 });
+  // A full slide has no empty spot
+  assert.deepEqual(emptySpot([text('all', 'x', { x: 0, y: 0, w: 13.333, h: 7.5 })], size), { x: 5.667, y: 3.594 });
 });
 
 test('a picture gets its real size around the middle, and is never larger than the slide', () => {

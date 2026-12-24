@@ -253,6 +253,16 @@ test("while the user types on the slide, copy and paste are about words", async 
   assert.equal((await elements()).length, 5);
 });
 
+test("a line break from PowerPoint, pasted while typing, is a line break here and does not break the file", async () => {
+  await copyOutside({ plain: "Net\u000bdebt\u0002" });
+  await onSlide("ARR").dblclick();
+  await press("Control+a", "Control+v");
+  assert.equal(words(await find("ARR")), "Net\ndebt");
+  const base64 = await page.evaluate(async () => window.shelfware.exportDeck(await window.shelfware.slidesNow(), "16:9"));
+  const xml = await (await JSZip.loadAsync(base64, { base64: true })).file("ppt/slides/slide1.xml")!.async("string");
+  assert.equal(await page.evaluate((x) => new DOMParser().parseFromString(x, "text/xml").querySelector("parsererror") === null, xml), true);
+});
+
 test("the clipboard of the computer gets the words and a ticket, not the objects", async () => {
   await press("Control+a", "Control+c");
   await page.evaluate(() =>
@@ -362,6 +372,18 @@ test("Ctrl+drag copies all that is selected, a table too, and with Shift in a st
   await objectCount(8);
   const copies = (await elements()).slice(-3);
   assert.deepEqual(copies.map((el) => [el.label, ...boxOf(el).slice(0, 2)]), [["Card", 6, 2], ["ARR", 6.2, 2.2], ["Table", 5, 5]]);
+});
+
+test("Ctrl+drag of an object that is not selected copies it, together with what is selected", async () => {
+  await drag([8.5, 2.5], [10.5, 1.5], ["Control", "Alt"]);
+  await objectCount(6);
+  assert.deepEqual([(await newest()).label, ...boxOf(await newest())], ["Logo", 10, 1, 2, 1]);
+  await press("Control+z");
+  await click("Card");
+  await drag([8.5, 2.5], [10.5, 1.5], ["Control", "Alt"]);
+  await objectCount(7);
+  assert.deepEqual((await names()).slice(-2), ["Card", "Logo"]);
+  assert.deepEqual(boxOf(await find("Logo")), [8, 2, 2, 1]);
 });
 
 test("what counts is Ctrl at the moment of letting go", async () => {
@@ -600,6 +622,28 @@ test("several objects change their order together, in one step", async () => {
   assert.equal(await undoButton().isDisabled(), true, "nothing changed, so there is nothing to undo");
 });
 
+test("what lies behind a chart shines through, as in PowerPoint, also in the hole of a doughnut", async () => {
+  // The look of the real app that matters here
+  await page.addStyleTag({ content: ".bg-white { background-color: #fff }" });
+  const behind = shape("Panel", 5, 3, 6, 4);
+  for (const chartType of ["col", "bar", "doughnut"] as const) {
+    const series = [{ ...chart.series[0], values: chartType === "doughnut" ? [57.9, 0] : [48.6, 57.9] }];
+    await page.evaluate((s) => window.shelfware.openApp(s), [slide("Chart", [behind, { ...chart, chartType, series }])]);
+    await onSlide("Chart").waitFor();
+    await showSlide();
+    const svg = await onSlide("Chart").locator("svg").boundingBox();
+    assert.ok(svg);
+    const place = chartType === "doughnut" ? { x: svg.x + svg.width / 2, y: svg.y + svg.height / 2 } : { x: svg.x + 3, y: svg.y + 3 };
+    const shot = (await page.screenshot({ clip: { ...place, width: 1, height: 1 } })).toString("base64");
+    const color = await page.evaluate(async (png) => {
+      const context = new OffscreenCanvas(1, 1).getContext("2d")!;
+      context.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob()), 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    }, shot);
+    assert.deepEqual(color, [0xdb, 0xea, 0xfe], chartType);
+  }
+});
+
 // ---------------------------------------------------------------- right-click menu
 
 test("a right-click selects the object, and the menu shows the keys", async () => {
@@ -683,6 +727,29 @@ test("in a table, the rows and columns are part of the same menu, and the rest i
   await choose("Insert row below");
   const now = await find("Table");
   assert.equal(now.kind === "table" && now.rows.length, 3);
+});
+
+test("a right-click on a resize square is about the object, not about the empty slide", async () => {
+  await click("Logo");
+  await page.locator("[data-handle=nw]").click({ button: "right" });
+  assert.deepEqual(await selected(), ["Logo"]);
+  assert.equal((await menuNames())[0], "Cut");
+});
+
+test("a right-click on the edge of a row or column is about that row or column", async () => {
+  await onSlide("Table").locator('td[data-cell="0,0"]').click();
+  await page.locator("[data-strip=column][data-at='1']").click({ button: "right" });
+  assert.ok((await menuNames()).includes("Copy table"));
+  await choose("Delete column");
+  const now = await find("Table");
+  assert.deepEqual(now.kind === "table" && now.rows.flat().map((c) => c.text), ["Metric", "Revenue"]);
+});
+
+test("a right-click on the table tools leaves the selection alone", async () => {
+  await onSlide("Table").locator('td[data-cell="0,0"]').click();
+  await page.getByRole("toolbar", { name: "Table tools" }).getByRole("button", { name: "Bold" }).click({ button: "right" });
+  assert.deepEqual(await selected(), ["Table"]);
+  assert.equal(await menu().count(), 0);
 });
 
 test("a right-click in the slide list goes to that slide and offers what can be done with it", async () => {
