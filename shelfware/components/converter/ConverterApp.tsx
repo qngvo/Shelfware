@@ -587,13 +587,12 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setSlideHistory((prev) => pushHistory(prev, tidySlides(updater(prev.present)), undoGroup));
   }, []);
 
-  /** Zoomed in, an object can be out of view. After the next drawing, the slide scrolls to what is selected. */
-  const isShowNeeded = useRef(false);
+  /** Zoomed in, an object can be out of view. Together with a change, this scrolls the slide to what is then selected. */
+  const [showCount, setShowCount] = useState(0);
+  const showSelection = useCallback(() => setShowCount((count) => count + 1), []);
   useLayoutEffect(() => {
-    if (!isShowNeeded.current) return;
-    isShowNeeded.current = false;
-    slideViewRef.current?.showSelection();
-  });
+    if (showCount > 0) slideViewRef.current?.showSelection();
+  }, [showCount]);
 
   /** Undo or Redo. Shows what it changed: the user must never lose or get something on a slide they do not see. */
   const goThroughHistory = useCallback(
@@ -605,9 +604,9 @@ function Converter({ initial }: { initial: StoredDraft }) {
       const { slideIndex, elementIds } = placeOfChange(slideHistory.present, next.present, activeSlideIndex);
       setActiveSlideIndex(slideIndex);
       setSelectedElementIds(fitSelection(next.present[slideIndex]?.elements ?? [], elementIds));
-      isShowNeeded.current = true;
+      showSelection();
     },
-    [slideHistory, activeSlideIndex]
+    [slideHistory, activeSlideIndex, showSelection]
   );
   const handleUndo = useCallback(() => goThroughHistory(undoHistory), [goThroughHistory]);
   const handleRedo = useCallback(() => goThroughHistory(redoHistory), [goThroughHistory]);
@@ -646,9 +645,9 @@ function Converter({ initial }: { initial: StoredDraft }) {
       setSelectedElementIds((prev) =>
         id === null || !activeSlide ? [] : selectInList(activeSlide.elements, prev, id, Boolean(opts?.additive))
       );
-      isShowNeeded.current = true;
+      showSelection();
     },
-    [activeSlide]
+    [activeSlide, showSelection]
   );
 
   /** A box around several objects leaves a closed panel closed. */
@@ -661,7 +660,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     inspectorTimerRef.current = window.setTimeout(() => {
       setShowInspector(true);
       // The panel takes room from the slide, maybe just where the object is
-      isShowNeeded.current = true;
+      showSelection();
     }, 500);
   };
 
@@ -821,7 +820,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     );
     if (!isStillShown()) return;
     setSelectedElementIds(objects.map((el) => el.id));
-    isShowNeeded.current = true;
+    showSelection();
   };
 
   /** The last copies, and where their originals were: Ctrl+D again keeps the same distance, as in PowerPoint. */
@@ -842,7 +841,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     const isAgain = last?.ids.length === selectedObjects.length && selectedObjects.every((el) => last.ids.includes(el.id));
     const by = now && last && isAgain ? { x: now.x - last.from.x, y: now.y - last.from.y } : { x: ASIDE_IN, y: ASIDE_IN };
     copySelected(moveTogether(selectedObjects, by.x, by.y, slideSize));
-    isShowNeeded.current = true;
+    showSelection();
   };
 
   /** Without a place, a new text box goes to an empty spot. The user can type in it at once. */
@@ -999,13 +998,13 @@ function Converter({ initial }: { initial: StoredDraft }) {
       case 'moveFine': {
         const { dx, dy } = nudgeBy(key, command === 'moveFine');
         handleApplyBatchBounds(moveTogether(selectedObjects, dx, dy, slideSize), held('move'));
-        isShowNeeded.current = true;
+        showSelection();
         return true;
       }
       case 'resize':
       case 'resizeFine':
         slideViewRef.current?.resizeWithKey(key, command === 'resizeFine', held('resize'));
-        isShowNeeded.current = true;
+        showSelection();
         return true;
       case 'nextObject':
       case 'previousObject': {
@@ -1014,7 +1013,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
         if (!next || !shown) return false;
         setSelectedElementIds(next);
         slideViewRef.current?.focusObject(shown.id);
-        isShowNeeded.current = true;
+        showSelection();
         return true;
       }
       case 'editText':
@@ -1122,6 +1121,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
       setActiveSlideIndex(0);
       setSelectedElementIds([]);
       setExportError(null);
+      // The place where the user worked means nothing in another file
+      stageRef.current?.zoom('zoomFit', null);
     };
     reader.onerror = () => setParseError('Could not read the selected file.');
     reader.readAsText(file);

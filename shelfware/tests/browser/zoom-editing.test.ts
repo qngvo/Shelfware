@@ -272,6 +272,30 @@ test("an object that goes out of view with the arrow keys is followed", async ()
   assert.ok(await isInView("Card"));
 });
 
+test("a key that changes nothing does not pull the view back later", async () => {
+  await onSlide("Card").click();
+  // Until the card is as narrow as it can be
+  for (let i = 0; i < 25; i++) await press("Shift+ArrowLeft");
+  await zoomTo(300);
+  await press("Shift+ArrowLeft");
+  await scrollTo(99999, 99999);
+  const before = await slideBox();
+  await page.getByRole("button", { name: "Wireframe" }).click();
+  await settled();
+  assert.deepEqual(await slideBox(), before);
+});
+
+test("a click opens the side panel, and the object stays in view beside it", async () => {
+  await page.getByRole("button", { name: "Collapse layers panel" }).click();
+  await wheelAt(12.9, 6.5, 8);
+  await scrollTo(99999, 99999);
+  assert.ok(await isInView("Far"));
+  await onSlide("Far").click();
+  await page.getByTestId("layers-sidebar").waitFor();
+  await settled();
+  assert.ok(await isInView("Far"));
+});
+
 test("a new text box, a pasted object and a copy are shown", async () => {
   await onSlide("Far").click();
   await press("Control+c", "Escape");

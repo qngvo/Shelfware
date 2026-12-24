@@ -782,7 +782,7 @@ export function SlideRenderer({
               position: 'absolute',
               boxSizing: 'border-box',
               boxShadow: isSelected ? FRAME_LINE : undefined,
-              border: isSelected ? undefined : `1px dashed ${BOX_COLORS[el.kind]}`,
+              border: isSelected ? undefined : `0.7px dashed ${BOX_COLORS[el.kind]}`,
             }}
           />
         ))}
@@ -822,7 +822,7 @@ export function SlideRenderer({
                   aria-label={`Resize ${name} ${h.label}`}
                   onPointerDown={(e) => startResize(e, h.id)}
                   onClick={(e) => e.stopPropagation()}
-                  className="rounded-[1.5px] border border-blue-700 bg-white shadow-xs hover:bg-blue-50 focus:outline-none"
+                  className="rounded-[1.5px] border-[0.7px] border-blue-700 bg-white shadow-xs hover:bg-blue-50 focus:outline-none"
                   style={{
                     position: 'absolute',
                     pointerEvents: 'auto',

@@ -327,3 +327,12 @@ test("the middle mouse button moves the slide, and the typing goes on", async ()
   const title = await find("Title");
   assert.equal(title.kind === "text" && title.runs.map((run) => run.text).join(""), "Titles");
 });
+
+test("another file starts at Fit", async () => {
+  const fit = await level();
+  await zoomTo(300);
+  await page.locator("input[type=file][accept*=html]").setInputFiles({ name: "new.html", mimeType: "text/html", buffer: Buffer.from('<section class="slide"><h1>New deck</h1></section>') });
+  await onSlide("New deck").waitFor();
+  await settled();
+  assert.equal(await level(), fit);
+});
