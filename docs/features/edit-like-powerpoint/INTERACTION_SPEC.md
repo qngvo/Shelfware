@@ -1,6 +1,6 @@
 # Interaction spec: edit like PowerPoint
 
-**Date:** 2026-12-23 · **Status:** approved on 2026-12-23: P0 list, build order, recommendations A and B, and no canvas library. C is still open
+**Date:** 2026-12-23 · **Status:** approved on 2026-12-23: P0 list, build order, recommendations A and B, and no canvas library. C was decided on 2026-12-23: no
 
 **Goal (user):** a PowerPoint user can edit a slide here by muscle memory.
 
@@ -129,7 +129,7 @@ Three marks per cell: **mouse, keyboard, right-click**. ● works · ◐ partial
 |---|---|---|---|---|
 | G1 Group, ungroup, work inside a group, real group in the file | missing | P0 | Object data + Export | 4 |
 | G2 Layer order | missing | P0 | Commands | 3 |
-| Cards arrive from the HTML as groups (proposal, section 9) | missing | P1 | Object data | after P0 |
+| Cards arrive from the HTML as groups (section 9, C) | not wanted (user, 2026-12-23) | | | |
 
 ### Clipboard
 | Interaction | Now | Rank | System | Step |
@@ -275,7 +275,7 @@ Rule: first stop the harm, then the most frequent work, then what depends on it.
 
 **B. A letter key on a selected text box.** *Recommendation: it keeps doing nothing.* You type after a double-click, Enter or F2. This is the rule you approved for table cells: a key pressed by accident must not change a number.
 
-**C. Later, not now: cards arrive as groups.** The converter knows which texts sit inside which box. It could group them, so a KPI card moves as one from the start. *Recommendation: yes, but only after step 4, when you can feel how groups work.*
+**C. Later, not now: cards arrive as groups.** The converter knows which texts sit inside which box. It could group them, so a KPI card moves as one from the start. *Recommendation: yes, but only after step 4, when you can feel how groups work.* **Decided by the user on 2026-12-23: no. Cards stay loose, and the user groups them.**
 
 ## 10. Not in this plan
 Slide show, animations, comments, several people in one deck at the same time, slide masters, connectors that stick to shapes, video.

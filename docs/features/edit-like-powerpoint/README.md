@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Waiting for merge (step 4; steps 1, 2 and 3 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** `feature/groups`
+**Status:** Building (steps 1, 2, 3 and 4 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** steps 1, 2, 3 and 4 merged
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -45,6 +45,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — A selected group has the blue frame of a selected object, once around all of it. While the user works inside, the dashed frame that several objects have goes around the group. Engineering.
 - 2026-12-23 — Group and Ungroup are shown only where one of them does something. If a table is selected too, nothing is grouped and a message says why. Engineering.
 - 2026-12-23 — One object of a group, pasted with Ctrl+V, is on its own. Not checked in PowerPoint. Engineering.
+- 2026-12-23 — Cards from the HTML stay loose objects. The converter does not group them on its own; the user groups with Ctrl+G. User. This closes question C of the spec.
 
 ## Progress
 - 2026-12-23 — Gap analysis written — proof: each interaction tried in the running app with real mouse and keyboard events (Chrome), for every object type. 24 gaps are P0; 6 of them are faults in tools that exist.
@@ -62,12 +63,8 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - A font list that is opened with the mouse and closed without a choice keeps the arrow keys until the next click.
 
 
-## Open questions
-- Cards arrive from the HTML as groups (spec, section 9, C)? Groups work now, so this can be decided. — user.
-- May this line go into `.claude/rules/deck.md`? "**Groups live in `groups.ts`.** An object names its groups in `groups`. Code that turns an object into another kind keeps them with `placeOf`, copies go through `copyOf`, and what a click selects comes from `selectByClick`." — user.
-
 ## Next step
-The user's yes to merge step 4, and the answer to the open question above. Then step 5: zoom (spec, section 8). Start with its plan.
+Step 5: zoom (spec, section 8). Start with its plan.
 
 ## Where it lives
 - Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`
