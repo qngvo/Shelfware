@@ -10,7 +10,9 @@ import {
   normalizeHexColor,
 } from './exportSettings.ts';
 import { fitTableToBox } from './editorUtils.ts';
+import { tidyGroups } from './groups.ts';
 import { isPie, sliceColors, textColorOn } from './pieChart.ts';
+import { addGroups } from './pptxGroups.ts';
 import { drawOrder } from './slideObjects.ts';
 import type {
   AspectRatioKey,
@@ -372,6 +374,9 @@ function toTableBorder(border: BorderStyle | undefined): PptxGenJS.BorderProps {
   return { type: border.dash === 'solid' ? 'solid' : 'dash', pt: border.widthPt, color: border.color };
 }
 
+/** What the library has on a slide so far. It writes one shape for each. */
+const shapesOn = (slide: PptxGenJS.Slide) => (slide as unknown as { _slideObjects: Array<{ options: { x: number; y: number } }> })._slideObjects;
+
 function addTableToSlide(
   slide: PptxGenJS.Slide,
   el: TableElement,
@@ -446,7 +451,7 @@ function addTableToSlide(
 
   // The library converts a table place below zero from inches three times, which breaks the file. So a table that
   // hangs over the left or top edge gets its place back here, in inches. The library then converts it once.
-  const added = (slide as unknown as { _slideObjects: Array<{ options: { x: number; y: number } }> })._slideObjects.at(-1);
+  const added = shapesOn(slide).at(-1);
   if (added && el.x < 0) added.options.x = el.x;
   if (added && el.y < 0) added.options.y = el.y;
 }
@@ -635,6 +640,8 @@ export async function generatePptxFromSlides(
 
   let elementCount = 0;
   const chartCorrections: ChartCorrection[] = [];
+  /** For each slide and each shape on it, the groups that the shape is in. */
+  const groupsOfShapes: string[][][] = [];
 
   includedSlides.forEach((slideData, idx) => {
     const useBrandedMaster = hasFooterBranding && !(footer.skipFirstSlide && idx === 0);
@@ -653,7 +660,10 @@ export async function generatePptxFromSlides(
       });
     }
 
-    const sorted = drawOrder(slideData.elements).filter((el) => !el.hidden && el.kind !== 'blank');
+    // What is not in the file does not count for a group either
+    const sorted = tidyGroups(drawOrder(slideData.elements).filter((el) => !el.hidden && el.kind !== 'blank'));
+    const groupsOf: string[][] = shapesOn(slide).map(() => []);
+    groupsOfShapes.push(groupsOf);
 
     for (const el of sorted) {
       elementCount += 1;
@@ -663,6 +673,8 @@ export async function generatePptxFromSlides(
       else if (el.kind === 'table') addTableToSlide(slide, el, deckFont);
       else if (el.kind === 'image') addImageToSlide(slide, el);
       else if (el.kind === 'chart') chartCorrections.push(addChartToSlide(pptx, slide, el, deckFont));
+      // One object can become two shapes, or none
+      while (groupsOf.length < shapesOn(slide).length) groupsOf.push(el.groups ?? []);
     }
 
     if (includeNotes && slideData.notes) {
@@ -673,8 +685,10 @@ export async function generatePptxFromSlides(
   const filename = sanitizeExportFilename(deckTitle);
   const needsTransitionXml = Boolean(buildTransitionXml(settings.transition));
 
+  const hasGroups = groupsOfShapes.flat(2).length > 0;
+
   let blob: Blob;
-  if (needsTransitionXml || chartCorrections.some(Boolean)) {
+  if (needsTransitionXml || hasGroups || chartCorrections.some(Boolean)) {
     const rawBuf = await pptx.write({ outputType: 'arraybuffer' });
     const zip = await JSZip.loadAsync(rawBuf as ArrayBuffer);
     const slideFiles = Object.keys(zip.files).filter((name) =>
@@ -684,7 +698,9 @@ export async function generatePptxFromSlides(
       slideFiles.map(async (fileName) => {
         const xml = await zip.file(fileName)?.async('string');
         if (!xml) return;
-        zip.file(fileName, injectTransitionsIntoSlideXml(xml, settings.transition));
+        const groupsOf = groupsOfShapes[Number(fileName.match(/\d+/)?.[0]) - 1];
+        const withGroups = groupsOf.some((groups) => groups.length > 0) ? addGroups(xml, groupsOf) : xml;
+        zip.file(fileName, injectTransitionsIntoSlideXml(withGroups, settings.transition));
       })
     );
     // The library numbers the chart files in the order the charts were added
