@@ -244,6 +244,72 @@ test("the toolbar is above the text while the user types, and its tools for the 
   assert.equal(await chosen(), "24%");
 });
 
+const spacingButton = () => tools().getByRole("button", { name: "Line spacing" });
+const spacingField = () => page.getByRole("menu", { name: "Line spacing" }).getByRole("textbox", { name: "Line spacing" });
+
+test("the toolbar shows the line spacing that the text has, before anything is changed", async () => {
+  // 16 points for letters of 12: 1.11 times single spacing
+  await pickWord("debt");
+  assert.equal(await spacingButton().innerText(), "1.11");
+  await spacingButton().click();
+  assert.equal(await spacingField().inputValue(), "1.11");
+  assert.equal(await page.getByText("16 pt in PowerPoint").count(), 1);
+  assert.equal((await box("Lines")).lineSpacingPt, 16);
+});
+
+test("any line spacing can be typed, with a point or a comma, and the words stay selected", async () => {
+  await pickWord("debt");
+  await spacingButton().click();
+  await spacingField().fill("1.35");
+  await press("Enter");
+  assert.equal((await box("Lines")).lineSpacingPt, 19.44);
+  assert.equal(await spacingButton().innerText(), "1.35");
+  assert.equal(await chosen(), "debt");
+  await spacingButton().click();
+  await spacingField().fill("1,2");
+  await press("Enter");
+  assert.equal((await box("Lines")).lineSpacingPt, 17.28);
+  await undo();
+  assert.equal((await box("Lines")).lineSpacingPt, 19.44);
+});
+
+test("after a spacing is chosen from the list, the keys belong to the words again", async () => {
+  await pickWord("debt");
+  await spacingButton().click();
+  await page.getByRole("menuitem", { name: "2.0" }).click();
+  await page.keyboard.type("loan");
+  assert.match(await words("Lines"), /^Net loan fell/);
+  assert.equal((await box("Lines")).lineSpacingPt, 28.8);
+});
+
+test("typing no number, or the number that is there, changes nothing", async () => {
+  for (const typed of ["", "abc", "1.11"]) {
+    await pickWord("debt");
+    await spacingButton().click();
+    await spacingField().fill(typed);
+    await press("Enter", "Escape", "Escape");
+  }
+  assert.equal((await box("Lines")).lineSpacingPt, 16);
+  assert.equal(await undoButton().isDisabled(), true);
+});
+
+test("the list marks the spacing that the text has, and several objects show it only if it is the same", async () => {
+  await pickWord("debt");
+  await spacingButton().click();
+  await page.getByRole("menuitem", { name: "1.5" }).click();
+  await spacingButton().click();
+  assert.deepEqual(await page.getByRole("menu", { name: "Line spacing" }).locator("[aria-current]").allInnerTexts(), ["1.5"]);
+  await press("Escape", "Escape");
+  await onSlide(SENTENCE).click();
+  await onSlide("Lines").click({ modifiers: ["Shift"] });
+  assert.equal(await spacingButton().innerText(), "–");
+  await spacingButton().click();
+  await spacingField().fill("1.1");
+  await press("Enter");
+  assert.deepEqual([(await box()).lineSpacingPt, (await box("Lines")).lineSpacingPt], [23.76, 15.84]);
+  assert.equal(await spacingButton().innerText(), "1.1");
+});
+
 test("the toolbar does not cover the neighbors of a text box that is only selected: the side panel has its tools", async () => {
   await onSlide(SENTENCE).click();
   assert.equal(await tools().count(), 0);

@@ -63,6 +63,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-24 — After a change of the look, the box keeps enough height for its text, in the same Undo step. Engineering.
 - 2026-12-24 — Undo right after a change keeps the typing open and the words selected. Else the next key would change the full box. Engineering.
 - 2026-12-24 — Ctrl+B, I, U, sizes and alignment also work in table cells, and on a table that is selected with other objects. In a table, bold on mixed cells still makes all of them bold, as designed there. Engineering.
+- 2026-12-24 — The toolbar always shows the line spacing that the text has. Any number can be typed, or one chosen from the list. User. 1 is single spacing (1.2 times the letters), from 0.5 to 9.99, PowerPoint's limit. Next to the field stands what PowerPoint shows for it, such as "18.49 pt", because the file holds points. Engineering.
 
 ## Progress
 - 2026-12-23 — Gap analysis written — proof: each interaction tried in the running app with real mouse and keyboard events (Chrome), for every object type. 24 gaps are P0; 6 of them are faults in tools that exist.
@@ -79,6 +80,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - Unproven for zoom: a pinch on a real trackpad (tested with the signal that Chrome sends for it), and Safari, where a pinch probably still zooms the page.
 - 2026-12-24 — Step 6 built: gap X1 closed. With it: strikethrough, line spacing, vertical position, sizes and alignment by key, one look for several objects — proof: 31 tests of the full app with its real look (`tests/browser/words.test.ts`), 25 of them seen failing first, 6 guard what worked already when they were written; 13 tests for the rules; `npm run check` in parts, all 565 pass; tried in the running app at 68% and 400%, with a group too.
 - 2026-12-24 — In desktop PowerPoint, bold, italic, underline, strikethrough, color, size and font are on exactly the words that were chosen, and the slide looks the same.
+- 2026-12-24 — Line spacing can be seen and typed — proof: 5 tests of the full app, 4 of them seen failing first, and 2 for the rules; all 572 checks pass; the typed 1.4 is "exactly 21.42 pt" in desktop PowerPoint, and a new text box is single there and here.
 - Unproven: Safari, Firefox, Mac, real client decks. For groups also: a change by the AI to objects in a group (the rule behind it is tested, the chat was not).
 
 ## Known and open

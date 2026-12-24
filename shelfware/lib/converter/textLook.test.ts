@@ -74,6 +74,19 @@ test('align, vertical align and line spacing are for the full box, also with wor
   assert.equal(textBox(applyTextEdit(start, { lineSpacing: 1.5 })).lineSpacingPt, 32.4);
 });
 
+test('the line spacing is known for every text box, also in points as PowerPoint shows it', () => {
+  // 1 is single spacing: 1.2 times the letters. A box without a spacing of its own is single
+  assert.deepEqual([lookOfText(box([{ text: 'a' }], { lineSpacingPt: 27 })).lineSpacing, lookOfText(box([{ text: 'a' }], { lineSpacingPt: 27 })).lineSpacingPt], [1.25, 27]);
+  assert.deepEqual([lookOfText(box([{ text: 'a' }])).lineSpacing, lookOfText(box([{ text: 'a' }])).lineSpacingPt], [1, undefined]);
+  const both = (first: number, second: number) => lookOfObjects([box([{ text: 'a' }], { lineSpacingPt: first }), box([{ text: 'b' }], { lineSpacingPt: second })]);
+  assert.deepEqual([both(27, 27)?.lineSpacing, both(27, 30)?.lineSpacing], [1.25, undefined]);
+});
+
+test('a line spacing stays in the limits', () => {
+  const pt = (lineSpacing: number) => textBox(applyTextEdit(box([{ text: 'a' }]), { lineSpacing })).lineSpacingPt;
+  assert.deepEqual([pt(1.33), pt(0.1), pt(50)], [28.73, 10.8, 215.78]);
+});
+
 test('all cells of a table change, and other objects stay the very same', () => {
   const changed = applyTextEdit(table, { look: { fontFace: 'Georgia' } }) as TableElement;
   assert.deepEqual(changed.rows[0].map((c) => c.runs[0].fontFace), ['Georgia', 'Georgia']);
@@ -87,7 +100,7 @@ test('all cells of a table change, and other objects stay the very same', () => 
 test('the look: sizes, fonts and colors only if they are the same, bold as in the first letter', () => {
   const mixed = box([{ text: 'Net', bold: true }, { text: ' ' }, { text: 'debt', fontSizePt: 24, color: 'FF0000' }]);
   assert.deepEqual(lookOfText(mixed), {
-    bold: true, italic: false, underline: false, strike: false, fontFace: 'Arial', fontSizePt: undefined, color: undefined, align: 'left', valign: 'top', lineSpacing: undefined,
+    bold: true, italic: false, underline: false, strike: false, fontFace: 'Arial', fontSizePt: undefined, color: undefined, align: 'left', valign: 'top', lineSpacing: 1, lineSpacingPt: undefined,
   });
   const words = lookOfText(mixed, { from: 4, to: 8 });
   assert.deepEqual([words.bold, words.fontSizePt, words.color], [false, 24, 'FF0000']);

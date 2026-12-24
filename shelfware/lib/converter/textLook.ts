@@ -37,7 +37,10 @@ export interface TextState {
   color?: string;
   align?: TextElement['align'];
   valign?: TextElement['valign'];
+  /** 1 is single spacing. A text box without a spacing of its own is single. */
   lineSpacing?: number;
+  /** The same in points, as PowerPoint shows it. Missing if single is all that the text says. */
+  lineSpacingPt?: number;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -65,8 +68,12 @@ function lookOfRun(run: TextRun, el: TextElement) {
 
 const biggest = (el: TextElement) => Math.max(...el.runs.filter((run) => run.text || el.runs.length === 1).map((run) => run.fontSizePt ?? el.fontSizePt), 0) || el.fontSizePt;
 
+// The limit of PowerPoint, and below a half the lines cannot be read
+const LINE_SPACING = { min: 0.5, max: 9.99 };
+const limitLineSpacing = (lineSpacing: number) => Math.min(LINE_SPACING.max, Math.max(LINE_SPACING.min, lineSpacing));
+
 /** Single spacing is 1.2 times the size of the letters. */
-const spacingFor = (el: TextElement, lineSpacing: number) => round2(biggest(el) * 1.2 * lineSpacing);
+const spacingFor = (el: TextElement, lineSpacing: number) => round2(biggest(el) * 1.2 * limitLineSpacing(lineSpacing));
 
 /** Neighbors that look the same become one piece, so that a text does not fall apart with every change. */
 function joinRuns(runs: TextRun[], el: TextElement): TextRun[] {
@@ -138,7 +145,7 @@ function runsIn(runs: TextRun[], part?: TextPart): TextRun[] {
   return inside.length > 0 ? inside : runs.slice(0, 1);
 }
 
-function stateOf(letters: Array<ReturnType<typeof lookOfRun>>): Omit<TextState, 'align' | 'valign' | 'lineSpacing'> {
+function stateOf(letters: Array<ReturnType<typeof lookOfRun>>): Omit<TextState, 'align' | 'valign' | 'lineSpacing' | 'lineSpacingPt'> {
   const [{ bold, italic, underline, strike }] = letters;
   return {
     bold, italic, underline, strike,
@@ -159,7 +166,8 @@ export function lookOfText(el: TextElement, part?: TextPart): TextState {
     ...stateOf(lettersOf(el, part)),
     align: el.align,
     valign: el.valign,
-    lineSpacing: el.lineSpacingPt ? round2(el.lineSpacingPt / (biggest(el) * 1.2)) : undefined,
+    lineSpacing: el.lineSpacingPt ? round2(el.lineSpacingPt / (biggest(el) * 1.2)) : 1,
+    lineSpacingPt: el.lineSpacingPt,
   };
 }
 
@@ -178,6 +186,7 @@ export function lookOfObjects(elements: SlideElement[]): TextState | null {
     align: inCommon([...boxes, ...cells].map((each) => each.align)),
     valign: inCommon([...boxes, ...cells].map((each) => each.valign)),
     lineSpacing: inCommon(boxes.map((el) => lookOfText(el).lineSpacing)),
+    lineSpacingPt: inCommon(boxes.map((el) => el.lineSpacingPt)),
   };
 }
 

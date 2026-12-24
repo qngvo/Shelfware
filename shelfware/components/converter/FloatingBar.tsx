@@ -88,7 +88,12 @@ export function FloatingBar({ label, getBox, getArea, gap, children, note }: Flo
         if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        // A field that is left for a button gives the keys back to the text, also when its menu closes
+        const field = document.activeElement;
+        if (field instanceof HTMLInputElement && field !== e.target && e.currentTarget.contains(field)) field.blur();
+      }}
       onContextMenu={(e) => e.stopPropagation()}
     >
       <div
@@ -199,7 +204,14 @@ export function TextTools({ look, deckColors, menu, onMenu, setText, stepFontSiz
       </BarMenu>
       <BarLine />
       <BarButton label="Smaller text" Icon={Minus} onClick={() => stepFontSize(-1)} />
-      <SizeField size={look.fontSizePt} onChange={(fontSizePt) => setText({ fontSizePt })} />
+      <BarNumber
+        label="Font size"
+        title="Font size: type a number and press Enter"
+        className="w-9"
+        value={look.fontSizePt}
+        format={(size) => String(Math.round(size * 10) / 10)}
+        onChange={(size) => setText({ fontSizePt: limitFontSize(size) })}
+      />
       <BarButton label="Larger text" Icon={Plus} onClick={() => stepFontSize(1)} />
       <BarLine />
       <BarButton label="Bold" Icon={Bold} onClick={() => setText({ bold: !look.bold })} isOn={look.bold ?? false} />
@@ -277,27 +289,44 @@ export function AlignTools({ align, valign, setAlign, menu, onMenu }: AlignTools
   );
 }
 
-/** Enter sets the size. Leaving the field without Enter changes nothing. */
-function SizeField({ size, onChange }: { size: number | undefined; onChange: (size: number) => void }) {
+interface BarNumberProps {
+  label: string;
+  title: string;
+  /** Missing: not the same everywhere. */
+  value: number | undefined;
+  /** As it is shown. */
+  format: (value: number) => string;
+  className: string;
+  onChange: (value: number) => void;
+  /** Takes the focus when it appears, so that the user can type at once. */
+  isFirst?: boolean;
+  /** After Enter or Esc. */
+  onDone?: () => void;
+}
+
+/** A number that Enter sets. Leaving the field without Enter changes nothing. */
+export function BarNumber({ label, title, value, format, className, onChange, isFirst, onDone }: BarNumberProps) {
   const [typed, setTyped] = useState<string | null>(null);
+  const shown = value === undefined ? '' : format(value);
   return (
     <input
-      aria-label="Font size"
-      title="Font size: type a number and press Enter"
+      aria-label={label}
+      title={title}
       inputMode="decimal"
-      className="h-7 w-9 rounded-md border border-slate-200 bg-white text-center tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
-      value={typed ?? (size === undefined ? '' : String(Math.round(size * 10) / 10))}
+      autoFocus={isFirst}
+      className={`h-7 rounded-md border border-slate-200 bg-white text-center tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none ${className}`}
+      value={typed ?? shown}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setTyped(e.target.value)}
       onBlur={() => setTyped(null)}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') e.currentTarget.blur();
-        if (e.key !== 'Enter') return;
+        if (e.key !== 'Escape' && e.key !== 'Enter') return;
         // The focus goes back to the text. This key must not go there too: it would replace the selected words
         e.preventDefault();
         const wanted = Number(typed?.replace(',', '.'));
         e.currentTarget.blur();
-        if (typed?.trim() && wanted > 0) onChange(limitFontSize(wanted));
+        onDone?.();
+        if (e.key === 'Enter' && typed?.trim() && typed !== shown && wanted > 0) onChange(wanted);
       }}
     />
   );

@@ -2,10 +2,17 @@ import { useState } from 'react';
 import { MoveVertical, Strikethrough } from 'lucide-react';
 import type { TextEdit, TextState } from '@/lib/converter/textLook';
 import type { Box } from '@/lib/converter/zoom';
-import { AlignTools, BarButton, BarLine, BarMenu, FloatingBar, TextTools } from './FloatingBar';
+import { AlignTools, BarButton, BarLine, BarMenu, BarNumber, FloatingBar, TextTools } from './FloatingBar';
 import { ICON, ITEM } from './RightClickMenu';
 
 const SPACINGS = [0.9, 1, 1.15, 1.5, 2];
+const formatSpacing = (lineSpacing: number) => (Number.isInteger(lineSpacing) ? lineSpacing.toFixed(1) : String(lineSpacing));
+
+/** What PowerPoint shows for it, in its window for paragraphs. */
+function inPowerPoint({ lineSpacing, lineSpacingPt }: TextState): string {
+  if (lineSpacing === undefined) return 'Different spacings';
+  return `${lineSpacingPt ? `${lineSpacingPt} pt` : 'Single'} in PowerPoint`;
+}
 
 interface TextToolbarProps {
   look: TextState;
@@ -38,8 +45,26 @@ export function TextToolbar({ look, deckColors, getBox, getArea, onEdit }: TextT
         side="right"
         isOpen={menu === 'spacing'}
         onToggle={() => setMenu(menu === 'spacing' ? null : 'spacing')}
-        face={<MoveVertical className={ICON} />}
+        face={
+          <>
+            <MoveVertical className={ICON} />
+            <span className="min-w-6 text-left tabular-nums">{look.lineSpacing === undefined ? '–' : formatSpacing(look.lineSpacing)}</span>
+          </>
+        }
       >
+        <div className="mb-1 flex items-center gap-2 border-b border-slate-100 px-1 pb-1.5">
+          <BarNumber
+            isFirst
+            label="Line spacing"
+            title="Line spacing: type a number and press Enter. 1 is single spacing"
+            className="w-12"
+            value={look.lineSpacing}
+            format={formatSpacing}
+            onChange={(lineSpacing) => onEdit({ lineSpacing })}
+            onDone={() => setMenu(null)}
+          />
+          <span className="whitespace-nowrap text-[11px] text-slate-500">{inPowerPoint(look)}</span>
+        </div>
         {SPACINGS.map((lineSpacing) => (
           <button
             key={lineSpacing}
@@ -52,7 +77,7 @@ export function TextToolbar({ look, deckColors, getBox, getArea, onEdit }: TextT
               onEdit({ lineSpacing });
             }}
           >
-            {lineSpacing.toFixed(lineSpacing === 1.15 ? 2 : 1)}
+            {formatSpacing(lineSpacing)}
           </button>
         ))}
       </BarMenu>
