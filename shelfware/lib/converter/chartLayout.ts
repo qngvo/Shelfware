@@ -131,7 +131,7 @@ export function axisScale(values: number[], room: ScaleRoom): AxisScale {
   const from = isEmpty ? 0 : isClose ? low - (high - low) / 2 : low < 0 ? low - (high - low) * 0.05 : 0;
   const to = isEmpty ? 1 : high + (high - (isClose ? low : Math.min(low, 0))) * 0.05;
 
-  const fits = room.isAcross ? (room.length - 17.5) / 38 : (room.length - 8.2) / 10.35;
+  const fits = room.isAcross ? (room.length - 18.6) / 37.9 : (room.length - 8.2) / 10.35;
   const most = Math.max(1, Math.min(10, Math.floor(fits)));
   for (let power = Math.floor(Math.log10(to - from)) - 2; ; power++) {
     for (const lead of [1, 2, 5]) {
@@ -194,14 +194,16 @@ function legendOf(chart: ChartElement, w: number, h: number): NonNullable<ChartL
   // One line makes every mark as wide as a line
   const mark = parts.some((part) => part.isLine) ? LEGEND_LINE : LEGEND_SQUARE;
 
+  const marksAndText = widths.reduce((sum, width) => sum + width + mark + LEGEND_TEXT_GAP, 0);
+  const oneRow = marksAndText + 14.5 * parts.length - 4.6;
+  // Several rows have equal columns
   const pitch = Math.max(...widths) + mark + 5.6;
-  const perRow = Math.max(1, Math.min(parts.length, Math.floor((w * 0.89) / pitch)));
+  const perRow = oneRow <= w * 0.9 ? parts.length : Math.max(1, Math.min(parts.length, Math.floor((w * 0.89) / pitch)));
   const rows = Math.ceil(parts.length / perRow);
   const height = 18.1 + LEGEND_ROW * (rows - 1);
   const top = h - EDGE - height;
 
-  const marksAndText = widths.reduce((sum, width) => sum + width + mark + LEGEND_TEXT_GAP, 0);
-  const width = rows > 1 ? perRow * pitch : Math.min(w * 0.9, marksAndText + 14.5 * parts.length - 4.6);
+  const width = rows > 1 ? perRow * pitch : Math.min(w * 0.9, oneRow);
   const left = (w - width) / 2;
   const gap = parts.length > 1 ? (width - 15 - marksAndText) / (parts.length - 1) : 0;
   let next = left + 9.5;
@@ -234,7 +236,7 @@ export const columnTopUnderLines = (columns: ChartSeries[]) => Math.max(1, ...co
 
 export function chartLayout(chart: ChartElement): ChartLayout {
   const [w, h] = [chart.w * 72, chart.h * 72];
-  const title = chart.title ? breakLines(chart.title, w * 0.8, FONT_PT.title) : [];
+  const title = chart.title ? breakLines(chart.title, w * 0.78, FONT_PT.title) : [];
   const legend = chart.showLegend ? legendOf(chart, w, h) : null;
   const top = title.length > 0 ? EDGE + title.length * FONT_PT.title * LINE_HEIGHT + 3 + MARGIN : MARGIN;
   const bottom = (legend ? legend.box.y : h) - MARGIN;

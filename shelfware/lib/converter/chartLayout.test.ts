@@ -52,6 +52,12 @@ test('the plot area is where PowerPoint puts it, in a wide and in a tall box', (
   for (const [name, c, expected] of cases) near(plotOf(c), expected, 0.6, name);
 });
 
+test('a title breaks where PowerPoint breaks it', () => {
+  const lines = (w: number, title: string) => chartLayout(chart([w, 4], { title })).title.length;
+  assert.deepEqual([lines(3, 'Revenue and EBITDA'), lines(3.25, 'Revenue and EBITDA')], [2, 1]);
+  assert.equal(lines(5.63, 'Net sales and profit, $ million, by quarter'), 2);
+});
+
 test('long names take the room that PowerPoint gives them', () => {
   const long = ['Recurring software revenue', 'Services', 'Hardware', 'Other'];
   // Beside bars: in one line, or broken where half of the chart is used
@@ -83,7 +89,7 @@ test('the numbers on the axis are those of PowerPoint', () => {
   const cases: Array<[number[], number, boolean, boolean, [number, number, number]]> = [
     [[18.4], 109.3, false, true, [0, 20, 5]], [[18.4], 118.3, false, true, [0, 20, 2]], [[18.4], 46.3, false, true, [0, 20, 10]], [[18.4], 55.3, false, true, [0, 20, 5]],
     [[18.4], 162, true, true, [0, 20, 10]], [[18.4], 180, true, true, [0, 20, 5]], [[18.4], 396, true, true, [0, 20, 5]], [[18.4], 414, true, true, [0, 20, 2]],
-    [[8.4], 360, true, true, [0, 9, 1]], [[7], 324, true, true, [0, 8, 1]], [[5.5], 234, true, true, [0, 6, 2]], [[5.5], 252, true, true, [0, 6, 1]], [[7], 82.3, false, true, [0, 8, 2]], [[7], 91.3, false, true, [0, 8, 1]],
+    [[8.4], 360, true, true, [0, 9, 1]], [[7], 324, true, true, [0, 8, 1]], [[5.5], 234, true, true, [0, 6, 2]], [[5.5], 252, true, true, [0, 6, 1]], [[5.5], 245.52, true, true, [0, 6, 2]], [[7], 82.3, false, true, [0, 8, 2]], [[7], 91.3, false, true, [0, 8, 1]],
     [[0.08], 217, false, true, [0, 0.09, 0.01]], [[1], 217, false, true, [0, 1.2, 0.2]], [[3.3], 217, false, true, [0, 3.5, 0.5]], [[4.7], 217, false, true, [0, 5, 0.5]],
     [[99], 217, false, true, [0, 120, 20]], [[120], 217, false, true, [0, 140, 20]], [[870], 217, false, true, [0, 1000, 100]], [[123456], 217, false, true, [0, 140000, 20000]],
     [[-4.2, 9.8], 109.3, false, false, [-6, 12, 2]], [[-4.2, 9.8], 216, true, false, [-5, 15, 5]], [[-50, 90], 217, false, false, [-60, 100, 20]], [[-5, -2], 217, false, false, [-6, 0, 1]],
@@ -129,6 +135,10 @@ test('a legend stands in the middle under the chart, in rows when it is too long
     chartLayout(chart([w, 3], { chartType, showLegend: true, series: names.slice(0, count).map((name) => ({ ...revenue, name })) })).legend!;
   const rows = (w: number, count: number, chartType?: ChartElement['chartType']) => new Set(legendOf(w, count, chartType).entries.map((e) => e.y)).size;
   assert.deepEqual([rows(2.5, 3), rows(2.5, 3, 'line'), rows(4, 3, 'line'), rows(2.5, 5), rows(4, 5), rows(8, 5)], [1, 2, 1, 3, 2, 1]);
+  // Names of very different lengths still fit in one row, although equal columns would not
+  const three = ['Net sales', 'Gross profit', 'Adjusted EBITDA'].map((name) => ({ ...revenue, name }));
+  const uneven = (w: number, chartType: ChartElement['chartType']) => new Set(chartLayout(chart([w, 4], { chartType, showLegend: true, series: three })).legend!.entries.map((e) => e.y)).size;
+  assert.deepEqual([uneven(3.4, 'area'), uneven(4.27, 'line')], [1, 1]);
   const { x, y, w, h } = legendOf(4, 3).box;
   near([x, y, w, h], [58.3, 191.9, 171.3, 18.1], 2.5, 'one row');
   near([legendOf(4, 5).box.y, legendOf(2.5, 5).box.y], [175.3, 157.3], 0.9, 'more rows push the legend up');
