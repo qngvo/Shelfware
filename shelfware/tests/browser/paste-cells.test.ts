@@ -70,7 +70,8 @@ const paste = ({ text, html }: Copied, withPicture = false) =>
   );
 const elements = async (at = 0) => (await page.evaluate(() => window.shelfware.slidesNow()))[at].elements;
 const undoButton = () => page.getByRole("button", { name: "Undo", exact: true });
-const alertText = () => page.getByRole("alert").innerText({ timeout: 2000 });
+/** The message above the slide, without its button. */
+const alertText = async () => (await page.getByRole("alert").locator("span").textContent({ timeout: 2000 })) ?? "";
 const nothingChanged = async () => {
   assert.deepEqual((await elements()).map((el) => el.id), ["Note", "Table"]);
   assert.equal(await undoButton().isDisabled(), true);
@@ -113,5 +114,110 @@ test("a note about a number goes away with the number", async () => {
   await page.getByRole("alert").waitFor();
   await press("Control+z");
   assert.equal(await page.getByRole("alert").count(), 0);
+  await nothingChanged();
+});
+
+// ---------------------------------------------------------------- a new table
+
+const tableAt = async (index: number, at = 0): Promise<TableElement> => {
+  const found = (await elements(at)).filter((el): el is TableElement => el.kind === "table")[index];
+  assert.ok(found, "no table");
+  return found;
+};
+const wordsOf = (table: TableElement) => table.rows.map((row) => row.map((c) => c.text));
+const isInside = ({ x, y, w, h }: TableElement) => x >= 0 && y >= 0 && x + w <= 13.334 && y + h <= 7.501;
+const statusText = async () => (await page.getByRole("status").locator("span", { hasText: "pasted" }).textContent({ timeout: 2000 })) ?? "";
+/** How many lines the text of each cell has on the screen. */
+const linesOf = (id: string) =>
+  page.locator(`[data-testid=pptx-slide-canvas] [data-id="${id}"] td`).evaluateAll((cells) =>
+    cells.map((td) => {
+      const range = document.createRange();
+      range.selectNodeContents(td);
+      return { text: td.textContent ?? "", lines: new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top / 4))).size };
+    })
+  );
+
+test("cells from Excel become a table in the look of the deck, in one Undo step", async () => {
+  await paste(samples.look, true);
+  assert.equal(await statusText(), "21 cells pasted as Excel shows them.");
+  const pasted = await tableAt(1);
+  assert.deepEqual(wordsOf(pasted), [
+    ["US$ in millions"], ["", "2023A", "2024A", "2025E"], ["Revenue", "42.1", "57.9", "61.1"], ["Product", "30.1", "42.1", "44.0"],
+    ["Growth", "", "37.3%", "5.5%"], ["Total", "42.1", "57.9", "61.1"], ["A long label that runs over the empty cell next to it", "", "7", ""],
+  ]);
+  assert.ok(isInside(pasted), JSON.stringify([pasted.x, pasted.y, pasted.w, pasted.h]));
+  assert.equal(pasted.rows[0][0].fill?.hex, "1E3A5F");
+  assert.equal(pasted.rows[2][1].fontFace, "Georgia");
+  assert.equal(await page.locator(`[data-testid=pptx-slide-canvas] [data-id="${pasted.id}"]`).getAttribute("aria-pressed"), "true");
+  assert.deepEqual((await linesOf(pasted.id)).filter(({ lines }) => lines > 1), [], "each cell is on one line");
+  await press("Control+z");
+  await nothingChanged();
+});
+
+test("the sizes in the table are the ones on the screen", async () => {
+  await paste(samples.look);
+  const { id, w, h, rowHeightsIn } = await tableAt(1);
+  const drawn = await page.locator(`[data-testid=pptx-slide-canvas] [data-id="${id}"] table`).evaluate((el) => {
+    const slide = el.closest("[data-slide-surface]")!.getBoundingClientRect().width / 13.333;
+    const rows = [...(el as HTMLTableElement).rows].map((row) => row.getBoundingClientRect().height / slide);
+    return { w: el.getBoundingClientRect().width / slide, rows };
+  });
+  assert.ok(Math.abs(drawn.w - w) < 0.03, `${drawn.w} ${w}`);
+  assert.ok(drawn.rows.every((height, i) => Math.abs(height - rowHeightsIn[i]) < 0.03), JSON.stringify([drawn.rows, rowHeightsIn]));
+  assert.ok(Math.abs(h - rowHeightsIn.reduce((a, b) => a + b, 0)) < 0.001);
+});
+
+test("risky numbers are named in red, with the other notes", async () => {
+  await paste(samples.formats);
+  const note = (await alertText()).split("\n");
+  assert.match(note[0], /^41 cells pasted as Excel shows them\.( The text is \d+ pt, so that the table fits\.)? Check 4 of them:$/);
+  assert.deepEqual(note.slice(1, 5), [
+    "Shortened, 1.23457E+11: Excel shortened this number.",
+    "Red without minus, 12.5 is negative in Excel, but has no minus sign.",
+    "Minus dropped, 7.5: Excel hides minus signs here. Check if it is negative.",
+    "and 1 more.",
+  ]);
+});
+
+test("pasted twice there are two tables, not exactly on top of each other, and two steps to undo", async () => {
+  await paste(samples.grid);
+  await paste(samples.grid);
+  const [first, second] = [await tableAt(1), await tableAt(2)];
+  assert.notDeepEqual([first.x, first.y], [second.x, second.y]);
+  await press("Control+z");
+  assert.equal((await elements()).length, 3);
+  await press("Control+z");
+  await nothingChanged();
+});
+
+test("a wide block gets smaller text and the note says so", async () => {
+  const months = Array.from({ length: 24 }, (_, i) => `1,2${10 + i}.5`);
+  await paste(excel([["Month", ...months.map((_, i) => `M${i + 1}`)], ["Revenue", ...months], ["EBITDA", ...months]]));
+  const [, size] = /The text is (\d+) pt, so that the table fits/.exec(await statusText()) ?? [];
+  const pasted = await tableAt(1);
+  assert.equal(pasted.rows[1][1].fontSizePt, Number(size));
+  assert.ok(Number(size) < 12 && isInside(pasted));
+  assert.deepEqual((await linesOf(pasted.id)).filter(({ lines }) => lines > 1), []);
+});
+
+test("a block that is too large for a slide runs over the edge, whole, and the note says so", async () => {
+  await paste(excel(Array.from({ length: 70 }, (_, i) => [`Item ${i + 1}`, `${i}.5`])));
+  assert.match(await statusText(), /The text is 8 pt\. The table runs past the slide\./);
+  const pasted = await tableAt(1);
+  assert.equal(pasted.rows.length, 70);
+  assert.equal(pasted.y, 0);
+});
+
+test("on a dark slide in a deck without a table, the text can be read", async () => {
+  await open([slide("Dark", [], "0F172A")]);
+  await paste(samples.grid);
+  const pasted = await tableAt(0);
+  assert.ok(parseInt(pasted.rows[1][1].color.slice(0, 2), 16) > 200);
+});
+
+test("while the original HTML is shown, no cells are pasted behind it", async () => {
+  await page.getByText("Original", { exact: true }).click();
+  await paste(samples.grid);
+  await page.getByText("PPTX Preview", { exact: true }).click();
   await nothingChanged();
 });

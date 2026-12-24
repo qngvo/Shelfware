@@ -235,7 +235,7 @@ export function setBorders(table: TableElement, range: CellRange, choice: Border
 // ---------------------------------------------------------------- rows and columns
 
 /** A cell without text that looks like the one at this place. */
-function blankLike(table: TableElement, places: PlacedCell[], row: number, col: number): TableCellData {
+export function blankLike(table: TableElement, places: PlacedCell[], row: number, col: number): TableCellData {
   const model = covering(places, row, col) ?? places[0];
   const { cell } = model;
   const run = blankRun(runsToTypeIn(table, model.row, model.index)[0]);

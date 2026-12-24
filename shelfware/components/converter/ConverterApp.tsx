@@ -97,7 +97,8 @@ import {
   wholeGroups,
 } from '@/lib/converter/groups';
 import { pasteText as pasteIntoText } from '@/lib/converter/paragraphs';
-import { pasteNote, REFUSED, type PasteNote } from '@/lib/converter/pasteNote';
+import { pasteNote, type PasteNote } from '@/lib/converter/pasteNote';
+import { fitOnSlide, tableFromCells, textSizeOf } from '@/lib/converter/newTable';
 import type { CellBlock } from '@/lib/converter/readCells';
 import { COMMANDS, commandFor, focusOf, keysOf, type Command } from '@/lib/converter/shortcuts';
 import {
@@ -899,7 +900,24 @@ function Converter({ initial }: { initial: StoredDraft }) {
       setPasted(note.isRisk ? { ...note, about: id } : null);
       return;
     }
-    setRefusal(REFUSED.mismatch);
+    const step = newStep();
+    const start = tableFromCells(block, slides, activeSlideIndex, slideSize);
+    const { id } = start;
+    const put = (table: SlideElement, others: SlideElement[]) => addOnTop(others.filter((el) => el.id !== id), [table]);
+    // Only the browser knows how much room the text needs, so the table is drawn first and then fitted, all in one step
+    const fitted = fitOnSlide(start, slideSize, (table) => {
+      flushSync(() => changeActiveObjects((elements) => put(table, elements), step));
+      return slideViewRef.current?.measureTable(id) ?? { wordsIn: table.colWidthsIn, textIn: table.colWidthsIn, rowsIn: table.rowHeightsIn };
+    });
+    changeActiveObjects((elements) => {
+      const others = elements.filter((el) => el.id !== id && !el.hidden);
+      return put(freePlace([fitted], others, slideSize)[0], elements);
+    }, step);
+    setSelectedElementIds([id]);
+    showSelection();
+    const sizePt = textSizeOf(fitted);
+    const isPastSlide = fitted.w > slideSize.w || fitted.h > slideSize.h;
+    setPasted({ ...pasteNote(block, { textPt: sizePt < textSizeOf(start) ? sizePt : undefined, isPastSlide }), about: id });
   };
 
   const addPictures = async (files: File[], middle?: { x: number; y: number } | null) => {

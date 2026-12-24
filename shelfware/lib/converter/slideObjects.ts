@@ -7,7 +7,7 @@ import type { ImageElement, SlideData, SlideElement, TextElement } from './types
 
 /** The rules for new objects on a slide, and for which one lies on top. */
 
-interface SlideSize {
+export interface SlideSize {
   w: number;
   h: number;
 }

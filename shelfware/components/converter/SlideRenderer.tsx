@@ -13,11 +13,13 @@ import {
 import { growOneLineBox } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
 import { groupEntered, selectByClick, selectedUnits } from '@/lib/converter/groups';
+import type { TableNeed } from '@/lib/converter/newTable';
 import { isTypingIn } from '@/lib/converter/shortcuts';
 import { drawOrder } from '@/lib/converter/slideObjects';
 import type { TextEdit, TextState } from '@/lib/converter/textLook';
 import { CONTROL_ROOM_PX, type Box } from '@/lib/converter/zoom';
 import { ChartPreview } from './ChartPreview';
+import { neededColumnWidths, neededRowHeights } from './measureTable';
 import { RightClickMenu, type MenuItem } from './RightClickMenu';
 import { scrollAreaOf, showInArea, visibleBox } from './scrollArea';
 import { SlideParagraphs } from './SlideParagraphs';
@@ -44,6 +46,8 @@ export interface SlideView {
   startTyping: (id: string, step?: string) => void;
   /** The place and size that a text box needs for its text. It wraps at `maxWidthIn`. */
   measureText: (id: string, maxWidthIn: number) => Partial<TextElement> | null;
+  /** The room that the text of a table needs, as the browser draws it. */
+  measureTable: (id: string) => TableNeed | null;
   resizeWithKey: (key: string, isFine: boolean, step: string) => void;
   /** How large the slide is on the screen. 1 is 100%. */
   zoomNow: () => number;
@@ -365,6 +369,13 @@ export function SlideRenderer({
       const start = findText(id);
       const content = contentOf(id);
       return start && content ? fitBoxToText(start, content, start.x + maxWidthIn) : null;
+    },
+    measureTable: (id) => {
+      const table = containerRef.current?.querySelector(`[data-drawn="${CSS.escape(id)}"] table`);
+      if (!containerRef.current || !(table instanceof HTMLTableElement)) return null;
+      const pxPerIn = containerRef.current.getBoundingClientRect().width / preset.widthIn;
+      const [wordsIn, textIn] = [neededColumnWidths(table, pxPerIn, 'word'), neededColumnWidths(table, pxPerIn, 'text')];
+      return { wordsIn, textIn, rowsIn: neededRowHeights(table, pxPerIn) };
     },
     changeText: words.change,
     resizeWithKey,
