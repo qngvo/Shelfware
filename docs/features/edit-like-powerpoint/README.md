@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Waiting for merge (step 3 of 7; steps 1 and 2 are merged) · **Updated:** 2026-12-23 · **Branch:** `feature/copy-paste-order`
+**Status:** Building (steps 1, 2 and 3 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** steps 1, 2 and 3 merged
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -58,7 +58,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - Cards arrive from the HTML as groups (spec, section 9, C)? After step 4. — user.
 
 ## Next step
-The user says yes to the merge of step 3. Then step 4: groups (spec, section 8). Start with its plan.
+Step 4: groups (spec, section 8). Start with its plan.
 
 ## Where it lives
 - Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`
