@@ -16,10 +16,10 @@ export interface CellRange {
 }
 
 /** A cell with the places it covers. `table.rows[row][index]` is the cell itself. */
-export interface PlacedCell extends CellRange {
+export interface PlacedCell<Cell = TableCellData> extends CellRange {
   row: number;
   index: number;
-  cell: TableCellData;
+  cell: Cell;
 }
 
 type Grid = Pick<TableElement, 'rows'>;
@@ -27,9 +27,9 @@ type Side = keyof TableCellBorders;
 
 // ---------------------------------------------------------------- where cells are
 
-export function placeCells(table: Grid): PlacedCell[] {
+export function placeCells<Cell extends { colspan?: number; rowspan?: number }>(table: { rows: Cell[][] }): PlacedCell<Cell>[] {
   const taken = table.rows.map((): boolean[] => []);
-  const places: PlacedCell[] = [];
+  const places: PlacedCell<Cell>[] = [];
   table.rows.forEach((cells, row) => {
     let left = 0;
     cells.forEach((cell, index) => {

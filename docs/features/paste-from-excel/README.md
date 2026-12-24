@@ -23,5 +23,5 @@ A banker copies cells in Excel and pastes them on a slide: as a new table, or in
 The user says when to build. Then Task 1 of `2026-12-24-plan.md`, in the worktree `.claude/worktrees/paste-from-excel`.
 
 ## Where it lives
-- Design: `2026-12-24-design.md` · Plan: `2026-12-24-plan.md` · Facts: `what-excel-gives.md` · Real samples from Excel, invented numbers: `excel-samples.json`
+- Design: `2026-12-24-design.md` · Plan: `2026-12-24-plan.md` · Facts: `what-excel-gives.md` · Real samples from Excel, invented numbers: `shelfware/tests/browser/fixtures/excel-samples.json`
 - Code today: `shelfware/lib/converter/clipboard.ts` (refuses the cells), `editTable.ts`, `shelfware/components/converter/SlideTable.tsx`, `useObjectClipboard.ts`

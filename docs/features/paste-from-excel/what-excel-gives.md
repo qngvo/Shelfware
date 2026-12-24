@@ -16,6 +16,8 @@ Four things: plain text (tabs between cells), HTML, rich text (RTF), and a pictu
 | 123456789012 with no format | `1.23457E+11` | not looked at |
 | −12.5 with the format "red, no minus sign" | **`12.5`** | `12.5` in red, format code `0.0;[Red]0.0` |
 | −7.5 with a format that drops the minus sign | **`7.5`** | `7.5`, format code `0.0;0.0` |
+| Negative in the color of its format, such as `[Red]` or `[Color10]` | as shown | always `<font color="#…">` around it, also if the cell has that color anyway |
+| Format with a condition: `[>=1000]#,##0,"K";0` | Excel writes the minus sign itself. Not so for a condition at zero: `[<0]0.0;0.0` | not looked at |
 | One column, or one cell | **no tab at all**, only line ends | a table |
 | Error | `#DIV/0!` | `#DIV/0!` |
 | Number hidden by format `;;;` | empty | empty |
@@ -31,7 +33,7 @@ Four things: plain text (tabs between cells), HTML, rich text (RTF), and a pictu
 
 So neither of the two can be trusted alone. The text has the right numbers. The HTML has the merged cells, the footnote marks and the warnings about minus signs. Where they do not have the same cells, something was read wrongly.
 
-The real output for these cases is in `excel-samples.json`, as Chrome gave it to a page.
+The real output for these cases is in `shelfware/tests/browser/fixtures/excel-samples.json`, as Chrome gave it to a page.
 
 ## What PowerPoint does
 
