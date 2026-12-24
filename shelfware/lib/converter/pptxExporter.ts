@@ -12,7 +12,9 @@ import {
 import { fitTableToBox } from './editorUtils.ts';
 import { tidyGroups } from './groups.ts';
 import { isPie, sliceColors, textColorOn } from './pieChart.ts';
-import { addGroups } from './pptxGroups.ts';
+import { addGroups, changeShapes } from './pptxGroups.ts';
+import { addParagraphLooks, hasLooks, textItems } from './pptxParagraphs.ts';
+
 import { drawOrder } from './slideObjects.ts';
 import type {
   AspectRatioKey,
@@ -313,7 +315,7 @@ function addTextToSlide(
   el: TextElement,
   deckFont: string | null
 ) {
-  const textItems: PptxGenJS.TextProps[] = el.runs.map((run) => ({
+  const items = textItems(el, (run) => ({
     text: run.text,
     options: {
       bold: run.bold ?? el.bold,
@@ -346,12 +348,6 @@ function addTextToSlide(
     color: el.color,
   };
 
-  if (el.bullet === 'bullet') {
-    opts.bullet = { indent: 14 };
-  } else if (el.bullet === 'number') {
-    opts.bullet = { type: 'number', indent: 16 };
-  }
-
   if (el.fill) {
     opts.fill = {
       color: el.fill.hex,
@@ -366,7 +362,7 @@ function addTextToSlide(
     };
   }
 
-  slide.addText(textItems, opts);
+  slide.addText(items, opts);
 }
 
 function toTableBorder(border: BorderStyle | undefined): PptxGenJS.BorderProps {
@@ -642,6 +638,8 @@ export async function generatePptxFromSlides(
   const chartCorrections: ChartCorrection[] = [];
   /** For each slide and each shape on it, the groups that the shape is in. */
   const groupsOfShapes: string[][][] = [];
+  /** The same for the text boxes whose paragraphs have a look, such as bullets. */
+  const listsOfShapes: Array<Map<number, TextElement>> = [];
 
   includedSlides.forEach((slideData, idx) => {
     const useBrandedMaster = hasFooterBranding && !(footer.skipFirstSlide && idx === 0);
@@ -664,12 +662,17 @@ export async function generatePptxFromSlides(
     const sorted = tidyGroups(drawOrder(slideData.elements).filter((el) => !el.hidden && el.kind !== 'blank'));
     const groupsOf: string[][] = shapesOn(slide).map(() => []);
     groupsOfShapes.push(groupsOf);
+    const lists = new Map<number, TextElement>();
+    listsOfShapes.push(lists);
 
     for (const el of sorted) {
       elementCount += 1;
       if (el.kind === 'shape') addShapeToSlide(pptx, slide, el);
       else if (el.kind === 'line') addLineToSlide(pptx, slide, el);
-      else if (el.kind === 'text') addTextToSlide(slide, el, deckFont);
+      else if (el.kind === 'text') {
+        if (hasLooks(el)) lists.set(shapesOn(slide).length, el);
+        addTextToSlide(slide, el, deckFont);
+      }
       else if (el.kind === 'table') addTableToSlide(slide, el, deckFont);
       else if (el.kind === 'image') addImageToSlide(slide, el);
       else if (el.kind === 'chart') chartCorrections.push(addChartToSlide(pptx, slide, el, deckFont));
@@ -686,9 +689,10 @@ export async function generatePptxFromSlides(
   const needsTransitionXml = Boolean(buildTransitionXml(settings.transition));
 
   const hasGroups = groupsOfShapes.flat(2).length > 0;
+  const hasLists = listsOfShapes.some((lists) => lists.size > 0);
 
   let blob: Blob;
-  if (needsTransitionXml || hasGroups || chartCorrections.some(Boolean)) {
+  if (needsTransitionXml || hasGroups || hasLists || chartCorrections.some(Boolean)) {
     const rawBuf = await pptx.write({ outputType: 'arraybuffer' });
     const zip = await JSZip.loadAsync(rawBuf as ArrayBuffer);
     const slideFiles = Object.keys(zip.files).filter((name) =>
@@ -698,8 +702,13 @@ export async function generatePptxFromSlides(
       slideFiles.map(async (fileName) => {
         const xml = await zip.file(fileName)?.async('string');
         if (!xml) return;
-        const groupsOf = groupsOfShapes[Number(fileName.match(/\d+/)?.[0]) - 1];
-        const withGroups = groupsOf.some((groups) => groups.length > 0) ? addGroups(xml, groupsOf) : xml;
+        const index = Number(fileName.match(/\d+/)?.[0]) - 1;
+        const [groupsOf, lists] = [groupsOfShapes[index], listsOfShapes[index]];
+        const withLists = changeShapes(xml, (shape, i) => {
+          const list = lists.get(i);
+          return list ? addParagraphLooks(shape, list) : shape;
+        });
+        const withGroups = groupsOf.some((groups) => groups.length > 0) ? addGroups(withLists, groupsOf) : withLists;
         zip.file(fileName, injectTransitionsIntoSlideXml(withGroups, settings.transition));
       })
     );

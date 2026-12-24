@@ -2,6 +2,7 @@ import { ASPECT_PRESETS, rgbToCss, stripScriptsFromHtml } from './convertUtils.t
 import { fitTableToBox } from './editorUtils.ts';
 import { drawOrder } from './slideObjects.ts';
 import { computeColumnStarts } from './tableExtractor.ts';
+import { paragraphsOf } from './paragraphs.ts';
 import type { AspectRatioKey, BorderStyle, QaSlideResult, SlideData, TextElement } from './types.ts';
 
 function mapCanvasFont(pptxFont: string): string {
@@ -281,24 +282,35 @@ function drawTextElement(
   ctx.fillStyle = `#${el.color || '0F172A'}`;
   ctx.textBaseline = 'top';
 
-  const rawText = el.runs
-    .map((r) => (r.breakLine ? '\n' : r.text))
-    .join('');
-  const lines = wrapTextLines(ctx, rawText, Math.max(8, w), Boolean(el.noWrap));
-  const lineH = el.lineSpacingPt ? Math.max(fontPx, ptToPx(el.lineSpacingPt)) : fontPx * 1.25;
-  const totalTextH = lines.length * lineH;
+  const lineHOf = (lineSpacingPt = el.lineSpacingPt) => (lineSpacingPt ? Math.max(fontPx, ptToPx(lineSpacingPt)) : fontPx * 1.25);
+  const paragraphs = paragraphsOf(el).map(({ look, runs, sign }, i) => {
+    const left = ptToPx(look.leftPt ?? 0);
+    const text = runs.map(({ run }) => (run.breakLine ? '\n' : run.text)).join('');
+    const lines = text ? wrapTextLines(ctx, text, Math.max(8, w - left), Boolean(el.noWrap)) : [''];
+    return { look, sign: text ? sign : null, left, lines, lineH: lineHOf(look.lineSpacingPt), above: i > 0 ? ptToPx(look.spaceBeforePt ?? 0) : 0 };
+  });
+  const totalTextH = paragraphs.reduce((sum, { lines, lineH, above }) => sum + lines.length * lineH + above, 0);
 
-  let startY = y;
-  if (el.valign === 'middle') startY = y + Math.max(0, (h - totalTextH) / 2);
-  else if (el.valign === 'bottom') startY = y + Math.max(0, h - totalTextH);
+  let lineY = y;
+  if (el.valign === 'middle') lineY = y + Math.max(0, (h - totalTextH) / 2);
+  else if (el.valign === 'bottom') lineY = y + Math.max(0, h - totalTextH);
 
   ctx.textBaseline = 'middle';
-  ctx.textAlign = el.align === 'center' ? 'center' : el.align === 'right' ? 'right' : 'left';
-  const anchorX = el.align === 'center' ? x + w / 2 : el.align === 'right' ? x + w : x;
-
-  lines.forEach((line, idx) => {
-    ctx.fillText(line, anchorX, startY + idx * lineH + lineH / 2);
-  });
+  for (const { look, sign, left, lines, lineH, above } of paragraphs) {
+    lineY += above;
+    if (sign && look.bullet) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = `#${look.bullet.color ?? (el.color || '0F172A')}`;
+      ctx.fillText(sign, x + left - ptToPx(look.bullet.hangPt), lineY + lineH / 2);
+      ctx.fillStyle = `#${el.color || '0F172A'}`;
+    }
+    ctx.textAlign = el.align === 'center' ? 'center' : el.align === 'right' ? 'right' : 'left';
+    const anchorX = el.align === 'center' ? x + left + (w - left) / 2 : el.align === 'right' ? x + w : x + left;
+    for (const line of lines) {
+      ctx.fillText(line, anchorX, lineY + lineH / 2);
+      lineY += lineH;
+    }
+  }
   ctx.restore();
 }
 

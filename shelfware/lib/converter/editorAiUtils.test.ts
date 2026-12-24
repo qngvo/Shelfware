@@ -151,6 +151,24 @@ test('applySlideEditPlan applies text, shape, background, and delete ops atomica
   assert.deepEqual(result.summaryLabels, ['Updated 2 elements', 'Removed 1 element', 'Background #0B1120']);
 });
 
+test('new words from the AI keep the bullets, and a sign that it writes is not a second one', () => {
+  const look = { bullet: { sign: '✓', hangPt: 14, color: '15803D' }, leftPt: 14 };
+  const deeper = { ...look, level: 1, leftPt: 50 };
+  const list: SlideData['elements'][number] = {
+    id: 'list', kind: 'text', x: 1, y: 1, w: 4, h: 1, zIndex: 1, align: 'left', valign: 'top', fontFace: 'Arial', fontSizePt: 14, color: '111111', paragraph: look,
+    runs: [{ text: 'One' }, { text: '', breakLine: true, paragraph: deeper }, { text: 'Two' }, { text: '', breakLine: true, paragraph: 'same' }, { text: 'more' }],
+  };
+  const slide: SlideData = { id: 's', index: 0, title: 's', background: { color: 'FFFFFF' }, elements: [list] };
+  const rewritten = (text: string) => {
+    const [el] = applySlideEditPlan(slide, { reply: '', ops: [{ op: 'update', id: 'list', text }] }, 13.333, 7.5).slide.elements;
+    assert.ok(el.kind === 'text');
+    return [el.paragraph, ...el.runs.map((run) => (run.breakLine ? run.paragraph : run.text))];
+  };
+  assert.deepEqual(rewritten('First\nSecond\nand more'), [look, 'First', deeper, 'Second', 'same', 'and more']);
+  assert.deepEqual(rewritten('• First\n• Second'), [look, 'First', deeper, 'Second']);
+  assert.deepEqual(rewritten('A\nB\nC\nD'), [look, 'A', deeper, 'B', 'same', 'C', deeper, 'D']);
+});
+
 test('formatEditorPrompt includes active slide JSON, bounded history, and current request', () => {
   const prompt = formatEditorPrompt(
     [

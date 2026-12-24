@@ -1,4 +1,5 @@
 import { FONT_CHOICES } from './fonts.ts';
+import { replaceLines } from './paragraphs.ts';
 import type { SlideData, SlideElement, TextElement } from './types.ts';
 
 export type EditorOpType = 'update' | 'delete';
@@ -327,18 +328,8 @@ export function sanitizeSlideEditPlan(
 }
 
 function buildRunsFromText(text: string, el: TextElement) {
-  const lines = text.split('\n');
-  return lines.flatMap((line, i) => {
-    const run = {
-      text: line,
-      bold: el.bold || undefined,
-      italic: el.italic || undefined,
-      color: el.color,
-      fontSizePt: el.fontSizePt,
-      fontFace: el.fontFace,
-    };
-    return i < lines.length - 1 ? [run, { text: '', breakLine: true }] : [run];
-  });
+  const { bold, italic, color, fontSizePt, fontFace } = el;
+  return replaceLines(el, text, { bold: bold || undefined, italic: italic || undefined, color, fontSizePt, fontFace }).runs;
 }
 
 export function applySlideEditPlan(

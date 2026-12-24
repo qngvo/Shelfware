@@ -4,6 +4,7 @@ import test, { after, before } from "node:test";
 import JSZip from "jszip";
 import type { Page } from "playwright-core";
 import type { ExtractionResult } from "../../lib/converter/domExtractor.ts";
+import { paragraphsOf } from "../../lib/converter/paragraphs.ts";
 import type { SlideElement, TextElement } from "../../lib/converter/types.ts";
 import { openLab } from "./open-browser.ts";
 
@@ -109,9 +110,9 @@ test("design details that decks rely on are kept", async () => {
   const { elements } = deck.slides[0];
   assert.ok(elements.some((el) => el.kind === "line" && el.color === "0E5A47" && el.h > 1), "accent bar beside the card");
   assert.ok(elements.some((el) => el.kind === "shape" && el.shapeType === "oval" && el.fill?.hex === "C8321F"), "dot drawn with ::before");
-  assert.match(words(textOn(deck, 0, "Audited accounts")), /^✓/, "check mark drawn with ::before");
-  assert.equal(textOn(deck, 0, "Audited accounts").bullet, undefined, "no second bullet beside the check mark");
-  assert.equal(textOn(deck, 0, "Renewal rate").bullet, "bullet");
+  const checks = paragraphsOf(textOn(deck, 0, "Audited accounts"));
+  assert.deepEqual(checks.map(({ sign, look }) => [sign, look.bullet?.color]), [["✓", "15803D"], ["✓", "15803D"]], "check mark drawn with ::before");
+  assert.deepEqual(paragraphsOf(textOn(deck, 0, "Renewal rate")).map(({ sign }) => sign), ["•", "•", "◦"]);
   assert.equal(deck.slides[0].notes, "Lead with recurring revenue.");
 });
 

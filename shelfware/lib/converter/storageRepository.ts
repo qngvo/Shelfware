@@ -9,6 +9,7 @@ import type {
   SlideData,
   SlideElement,
   TableCellData,
+  TextElement,
 } from './types.ts';
 
 /** The converted slides with every edit the user made. Without it, reopening a deck would start over. */
@@ -145,11 +146,26 @@ function upgradeCell(cell: TableCellData | OldTableCell, table: OldTableLook): T
   };
 }
 
+/** How decks saved until 2026-12-24 hold a bullet: one for the full box. The slide showed it on the first line only. */
+type OldTextBox = TextElement & { bullet?: 'bullet' | 'number' | false; indentLevel?: number; isList?: boolean; uppercase?: boolean };
+
+function upgradeTextBox(el: OldTextBox): TextElement {
+  const { bullet, ...kept } = el;
+  for (const unused of ['indentLevel', 'isList', 'uppercase'] as const) delete kept[unused];
+  if (!bullet) return kept;
+  const hangPt = bullet === 'number' ? 16 : 14;
+  return {
+    ...kept,
+    paragraph: { bullet: bullet === 'number' ? { numbers: '1', hangPt } : { sign: '•', hangPt }, leftPt: hangPt },
+    runs: el.runs.map((run) => (run.breakLine ? { ...run, paragraph: 'same' } : run)),
+  };
+}
+
 /** Decks are upgraded each time they are read, so an old deck opens and nothing saved is rewritten behind the user's back. */
-function upgradeTables(elements: SlideElement[]): SlideElement[] {
-  return elements.map((el) =>
-    el.kind === 'table' ? { ...el, rows: el.rows.map((row) => row.map((cell) => upgradeCell(cell, el as OldTableLook))) } : el
-  );
+function upgradeElement(el: SlideElement): SlideElement {
+  if (el.kind === 'text') return upgradeTextBox(el);
+  if (el.kind !== 'table') return el;
+  return { ...el, rows: el.rows.map((row) => row.map((cell) => upgradeCell(cell, el as OldTableLook))) };
 }
 
 function sanitizeWork(raw: unknown): DeckWork | undefined {
@@ -157,7 +173,7 @@ function sanitizeWork(raw: unknown): DeckWork | undefined {
   const work = raw as Partial<DeckWork>;
   if (!Array.isArray(work.slides) || work.slides.length === 0) return undefined;
   return {
-    slides: work.slides.map((slide) => ({ ...slide, elements: upgradeTables(slide.elements) })),
+    slides: work.slides.map((slide) => ({ ...slide, elements: slide.elements.map(upgradeElement) })),
     warnings: Array.isArray(work.warnings) ? work.warnings : [],
     detectedSlideSize: work.detectedSlideSize ?? null,
   };
@@ -257,7 +273,7 @@ export function createRepository(store: ValueStore): ConverterRepository {
     },
     async loadCopied(ticket) {
       const copied = (await store.read(COPIED_KEY)) as Partial<CopiedObjects> | undefined;
-      return copied?.ticket === ticket && Array.isArray(copied.objects) ? upgradeTables(copied.objects) : null;
+      return copied?.ticket === ticket && Array.isArray(copied.objects) ? copied.objects.map(upgradeElement) : null;
     },
   };
 }

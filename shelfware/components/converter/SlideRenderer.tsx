@@ -19,6 +19,7 @@ import { CONTROL_ROOM_PX, type Box } from '@/lib/converter/zoom';
 import { ChartPreview } from './ChartPreview';
 import { RightClickMenu, type MenuItem } from './RightClickMenu';
 import { scrollAreaOf, showInArea, visibleBox } from './scrollArea';
+import { SlideParagraphs } from './SlideParagraphs';
 import { SlideTable } from './SlideTable';
 import { StageWidth } from './SlideStage';
 import { SlideTextEditor } from './SlideTextEditor';
@@ -77,7 +78,7 @@ interface SlideRendererProps {
   onRefuse?: (message: string) => void;
   onStartTyping?: () => void;
   /** The user is done with this text box. */
-  onTyped?: (id: string, step: string) => void;
+  onTyped?: (id: string, step: string, isNew: boolean) => void;
   /** Runs on every key and every change of a table. All changes with the same `step` are one step for Undo. */
   onEdit?: (id: string, step: string, updater: (el: SlideElement) => SlideElement) => void;
   onHistory?: (command: 'undo' | 'redo') => void;
@@ -706,32 +707,7 @@ export function SlideRenderer({
           const displayAlign = el.align === 'justify' ? 'justify' : el.align;
           const justifyContent =
             el.valign === 'middle' ? 'center' : el.valign === 'bottom' ? 'flex-end' : 'flex-start';
-          const text = (session ? session.start : el).runs.map((run, idx) =>
-            run.breakLine ? (
-              <br key={idx} />
-            ) : (
-              <span
-                key={idx}
-                data-run={idx}
-                style={{
-                  fontWeight: (run.bold ?? el.bold) ? 700 : 400,
-                  fontStyle: (run.italic ?? el.italic) ? 'italic' : 'normal',
-                  textDecoration: [
-                    run.underline ? 'underline' : '',
-                    run.strike ? 'line-through' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ') || undefined,
-                  color: run.color ? `#${run.color}` : `#${el.color}`,
-                  fontSize: run.fontSizePt ? `${ptToPx(run.fontSizePt)}px` : undefined,
-                  fontFamily: previewFontStack(run.fontFace || el.fontFace),
-                  letterSpacing: run.letterSpacingPt ? `${ptToPx(run.letterSpacingPt)}px` : undefined,
-                }}
-              >
-                {run.text}
-              </span>
-            )
-          );
+          const text = <SlideParagraphs el={session ? session.start : el} ptToPx={ptToPx} isTyping={Boolean(session)} />;
 
           return (
             <div
@@ -765,20 +741,14 @@ export function SlideRenderer({
               }}
             >
               <div style={{ whiteSpace: el.noWrap ? 'pre' : 'pre-wrap' }}>
-                {el.bullet === 'bullet' && (
-                  <span style={{ marginRight: '8px' }} aria-hidden="true">•</span>
-                )}
-                {el.bullet === 'number' && (
-                  <span style={{ marginRight: '8px' }} aria-hidden="true">1.</span>
-                )}
                 {session ? (
                   <SlideTextEditor
                     key={session.key}
                     label="Slide text"
-                    inline={Boolean(el.bullet)}
                     point={session.point}
                     select={session.select}
                     onKey={words.onKey}
+                    onBeforeInput={words.beforeInput}
                     onType={(editor, isBuilding) => words.type(session, editor, isBuilding)}
                     onSelect={words.select}
                     onDone={() => words.done(session)}

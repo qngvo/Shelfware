@@ -4,6 +4,11 @@
  */
 
 const SHAPE = /<p:(sp|pic|graphicFrame)>[\s\S]*?<\/p:\1>/g;
+/** Changes the shapes of a slide file, one after the other. */
+export function changeShapes(slideXml: string, change: (shape: string, index: number) => string): string {
+  let index = -1;
+  return slideXml.replace(SHAPE, (shape) => change(shape, ++index));
+}
 /** Where a shape is and how large, in the units of the file. */
 const PLACE = /<a:off x="(-?\d+)" y="(-?\d+)"\/>\s*<a:ext cx="(\d+)" cy="(\d+)"\/>/;
 
@@ -29,9 +34,7 @@ export function addGroups(slideXml: string, groupsOf: string[][]): string {
   const shapes = slideXml.match(SHAPE) ?? [];
   let nextId = Math.max(1, ...[...slideXml.matchAll(/<p:cNvPr id="(\d+)"/g)].map((match) => Number(match[1])));
   let groupCount = 0;
-  let i = -1;
-  return slideXml.replace(SHAPE, (shape) => {
-    i += 1;
+  return changeShapes(slideXml, (shape, i) => {
     const groups = groupsOf[i] ?? [];
     const starts = groups
       .filter((group) => !groupsOf[i - 1]?.includes(group))

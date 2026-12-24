@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MoveVertical, Strikethrough } from 'lucide-react';
+import { List, ListOrdered, MoveVertical, Strikethrough } from 'lucide-react';
 import type { TextEdit, TextState } from '@/lib/converter/textLook';
 import type { Box } from '@/lib/converter/zoom';
 import { AlignTools, BarButton, BarLine, BarMenu, BarNumber, FloatingBar, TextTools } from './FloatingBar';
@@ -81,6 +81,9 @@ export function TextToolbar({ look, deckColors, getBox, getArea, onEdit }: TextT
           </button>
         ))}
       </BarMenu>
+      <BarLine />
+      <BarButton label="Bullets" Icon={List} onClick={() => onEdit({ bullets: look.bullets === 'sign' ? null : 'sign' })} isOn={look.bullets === 'sign'} />
+      <BarButton label="Numbers" Icon={ListOrdered} onClick={() => onEdit({ bullets: look.bullets === 'number' ? null : 'number' })} isOn={look.bullets === 'number'} />
     </FloatingBar>
   );
 }

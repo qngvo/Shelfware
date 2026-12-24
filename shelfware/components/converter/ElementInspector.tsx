@@ -23,6 +23,8 @@ import {
   Image as ImageIcon,
   Italic,
   Layers,
+  List,
+  ListOrdered,
   Minus,
   PanelRightClose,
   SendToBack,
@@ -607,6 +609,26 @@ export function ElementInspector({
                     onChange={(e) => onTextEdit({ look: { color: e.target.value.replace('#', '').toUpperCase() } }, 'color')}
                     className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
                   />
+                </div>
+
+                <div className="shrink-0">
+                  <span className="mb-1.5 block text-xs font-medium text-slate-600">List</span>
+                  <div className="flex items-center gap-1 rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                    {([['sign', 'Toggle bullets', List], ['number', 'Toggle numbers', ListOrdered]] as const).map(([kind, label, Icon]) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        aria-label={label}
+                        aria-pressed={textLook.bullets === kind}
+                        onClick={() => onTextEdit({ bullets: textLook.bullets === kind ? null : kind })}
+                        className={`rounded-md p-1.5 transition-colors ${
+                          textLook.bullets === kind ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>

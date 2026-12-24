@@ -1,9 +1,10 @@
+import { paragraphsOf } from './paragraphs.ts';
 import type { SlideData, SlideElement } from './types.ts';
 
 function colorsOf(el: SlideElement): Array<string | undefined> {
   switch (el.kind) {
     case 'text':
-      return [el.fill?.hex, ...el.runs.map((run) => run.color ?? el.color)];
+      return [el.fill?.hex, ...el.runs.map((run) => run.color ?? el.color), ...paragraphsOf(el).map(({ look }) => look.bullet?.color)];
     case 'shape':
       return [el.fill?.hex, el.border?.color];
     case 'line':

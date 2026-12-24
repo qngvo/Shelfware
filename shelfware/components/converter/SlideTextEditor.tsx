@@ -7,14 +7,14 @@ interface SlideTextEditorProps {
   /** The text as it looks before editing. */
   children: ReactNode;
   label: string;
-  /** Flows after a bullet on the same line. */
-  inline?: boolean;
   /** Where the user double-clicked. Without it, the cursor goes to the end of the text. */
   point?: { x: number; y: number };
   /** What to select at the start, in place of the word at `point`. */
   select?: 'all' | TextPart;
   /** Sees each key first. */
   onKey?: (e: KeyboardEvent<HTMLElement>) => void;
+  /** Runs before the browser changes the text. It can do the change itself and tell the browser not to. */
+  onBeforeInput?: (e: InputEvent, editor: HTMLElement) => void;
   /** `isBuilding`: some keyboards build a letter from several keys, and it is not finished yet. */
   onType: (editor: HTMLElement, isBuilding: boolean) => void;
   /** The words that are selected now, or the cursor. */
@@ -53,8 +53,8 @@ function showCursor(editor: HTMLElement) {
 const isTool = (target: Element | null) => Boolean(target?.closest('[data-keeps-typing]'));
 
 /** Text that the user edits directly on the slide. */
-export function SlideTextEditor({ children, label, inline, point, select, onKey, onType, onSelect, onDone }: SlideTextEditorProps) {
-  const ref = useRef<HTMLSpanElement>(null);
+export function SlideTextEditor({ children, label, point, select, onKey, onBeforeInput, onType, onSelect, onDone }: SlideTextEditorProps) {
+  const ref = useRef<HTMLDivElement>(null);
   // While the user types, the browser owns this text. React draws it once and then leaves it alone.
   const [textAtStart] = useState(children);
   const [atStart] = useState({ point, select });
@@ -72,9 +72,9 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
     showCursor(editor);
   }, [atStart]);
 
-  const latest = useRef({ onSelect, onDone });
+  const latest = useRef({ onSelect, onDone, onBeforeInput });
   useLayoutEffect(() => {
-    latest.current = { onSelect, onDone };
+    latest.current = { onSelect, onDone, onBeforeInput };
   });
   useEffect(() => {
     let part: TextPart | null = null;
@@ -96,10 +96,17 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
       editor.focus({ preventScroll: true });
       if (part) selectPart(editor, part);
     };
+    // React has an event with this name, but it does not tell what the browser is going to do
+    const editor = ref.current;
+    const beforeInput = (e: InputEvent) => {
+      if (editor) latest.current.onBeforeInput?.(e, editor);
+    };
+    editor?.addEventListener('beforeinput', beforeInput);
     document.addEventListener('selectionchange', followSelection);
     document.addEventListener('focusin', leave);
     document.addEventListener('focusout', comeBack);
     return () => {
+      editor?.removeEventListener('beforeinput', beforeInput);
       document.removeEventListener('selectionchange', followSelection);
       document.removeEventListener('focusin', leave);
       document.removeEventListener('focusout', comeBack);
@@ -107,7 +114,7 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
   }, []);
 
   return (
-    <span
+    <div
       ref={ref}
       role="textbox"
       aria-multiline="true"
@@ -115,7 +122,6 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
       contentEditable="plaintext-only"
       suppressContentEditableWarning
       className="cursor-text select-text outline-none"
-      style={{ display: inline ? 'inline' : 'block' }}
       onInput={(e) => onType(e.currentTarget, (e.nativeEvent as InputEvent).isComposing)}
       onCompositionEnd={(e) => onType(e.currentTarget, false)}
       onBlur={(e) => {
@@ -136,6 +142,6 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
       }}
     >
       {textAtStart}
-    </span>
+    </div>
   );
 }

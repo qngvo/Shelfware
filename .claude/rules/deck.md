@@ -22,6 +22,9 @@ paths:
 - **Tools are drawn over the slide, not in it.** Frames, squares, guides and labels go into the layer with `toolsRef` in `SlideRenderer.tsx`, in pixels of the screen. In the slide they would grow with the zoom.
 - **What changes must be in view.** A command that changes or selects objects without the mouse calls `showSelection()` in `ConverterApp.tsx`.
 - **A change of how text looks is a `TextEdit`** in `textLook.ts`, done by `applyTextEdit`: a text box, some words in it, or a table goes in, and the same comes out. Keys, toolbar and side panel all make one. Only `useSlideText.ts` knows which words are selected. A change names the object it is for: it can arrive when something else is selected.
+- **Paragraphs live in `paragraphs.ts`.** The text of a box is one row of runs. A line break in it carries the look of the paragraph after it, or `'same'` for a new line in the same paragraph. Read them with `paragraphsOf`; change them with the functions there. Never build a text with breaks by hand, or bullets get lost.
+- **Enter, Backspace at an edge, paste of lines and all else that changes paragraphs is done on the data**, in `beforeInput` of `useSlideText.ts`, and the text is drawn again. The browser types only letters inside one paragraph. Undo while typing is ours too.
+- **The library cannot write all of a paragraph.** Its look goes into the finished file in `pptxParagraphs.ts`.
 - **A tool for text that is being typed** lies in an element with `data-keeps-typing`. A key that a field uses must not go on to the text.
 - **One action is one Undo step.** Something that fires many times (a held key, a color window, typing in a field) names its step with `stepFor`. An action that changes nothing gives the same slides back.
 - **A number field is a `NumberField`** with the object in its `key`. A number never counts before the user is done typing it.

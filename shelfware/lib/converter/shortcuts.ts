@@ -6,7 +6,7 @@
 export type Command =
   | 'save' | 'undo' | 'redo'
   | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete'
-  | 'bold' | 'italic' | 'underline' | 'largerText' | 'smallerText' | 'alignLeft' | 'alignCenter' | 'alignRight'
+  | 'bold' | 'italic' | 'underline' | 'largerText' | 'smallerText' | 'alignLeft' | 'alignCenter' | 'alignRight' | 'deeperLevel' | 'higherLevel'
   | 'editText' | 'group' | 'ungroup' | 'toFront' | 'forward' | 'backward' | 'toBack'
   | 'addText' | 'addPicture' | 'selectAll'
   | 'move' | 'moveFine' | 'resize' | 'resizeFine' | 'clear'
@@ -55,6 +55,8 @@ export const COMMANDS: Record<Command, CommandInfo> = {
   alignLeft: { label: 'Align left', keys: ['Ctrl+L'], worksIn: ON_SLIDE },
   alignCenter: { label: 'Align center', keys: ['Ctrl+E'], worksIn: ON_SLIDE },
   alignRight: { label: 'Align right', keys: ['Ctrl+R'], worksIn: ON_SLIDE },
+  deeperLevel: { keys: ['Tab'], worksIn: ['typing'] },
+  higherLevel: { keys: ['Shift+Tab'], worksIn: ['typing'] },
   editText: { label: 'Edit text', keys: ['F2', 'Enter'], worksIn: ['slide'] },
   group: { label: 'Group', keys: ['Ctrl+G'] },
   ungroup: { label: 'Ungroup', keys: ['Ctrl+Shift+G'] },

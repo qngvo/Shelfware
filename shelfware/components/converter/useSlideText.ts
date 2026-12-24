@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { plainText, readTypedRuns, selectedPart } from '@/lib/converter/editText';
+import { cleanText, partOf, plainText, readTypedText, selectedPart } from '@/lib/converter/editText';
 import { createStepNamer, newStep } from '@/lib/converter/editorUtils';
+import { joinPlace, paragraphAt, paragraphsIn, paragraphsOf, pasteText, replaceText, setBullets, splitParagraph, styleAt } from '@/lib/converter/paragraphs';
 import { commandFor } from '@/lib/converter/shortcuts';
 import {
   applyTextEdit,
   editForCommand,
-  isForLetters,
+  scopeOf,
   lookOfObjects,
   lookOfText,
   wordAround,
@@ -18,7 +19,7 @@ import type { SlideData, SlideElement, TextElement, TextRun } from '@/lib/conver
 
 /** The text box that the user types in. */
 export interface TypingSession {
-  /** All letters of one session are one step for Undo. */
+  /** All letters that are typed at one place are one step for Undo. */
   id: string;
   /** A new key draws the text again, for example with other bold words. */
   key: string;
@@ -26,7 +27,7 @@ export interface TypingSession {
   start: TextElement;
   point?: { x: number; y: number };
   select?: 'all' | TextPart;
-  /** The browser can take back letters by itself. */
+  /** Letters were typed in this step. */
   hasTyped?: boolean;
 }
 
@@ -49,7 +50,7 @@ interface SlideTextOptions {
   onHistory?: (command: 'undo' | 'redo') => void;
   onStartTyping?: () => void;
   /** The user is done with this text box. */
-  onTyped?: (id: string, step: string) => void;
+  onTyped?: (id: string, step: string, isNew: boolean) => void;
   /** The place and size that a text box needs for the text in `content`. */
   fit: (box: TextElement, content: HTMLElement) => TextBoxPlace;
   /** The drawn text of a box. */
@@ -60,6 +61,20 @@ interface SlideTextOptions {
 
 /** The letters with one character for each, as the browser counts them in the text that is being typed. */
 const lettersOf = (el: TextElement) => el.runs.map((run) => run.text + (run.breakLine ? '\n' : '')).join('');
+
+/** Where two texts are not the same, as a part of the second one. */
+function changedPart(before: string, after: string): TextPart {
+  const most = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < most && before[start] === after[start]) start++;
+  let end = 0;
+  while (end < most - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  return { from: start, to: after.length - end };
+}
+
+/** Another text in a box. All else of the box stays as it is now. */
+const withText = (el: SlideElement, { runs, paragraph, lineSpacingPt }: TextElement): SlideElement =>
+  el.kind === 'text' ? { ...el, runs, paragraph, lineSpacingPt, label: plainText(runs) === plainText(el.runs) ? el.label : labelOf(runs) } : el;
 
 const lookOfLetters = ({ bold, italic, underline, strike, fontFace, fontSizePt, color }: TextState): Partial<TextRun> => ({
   bold, italic, underline, strike, fontFace, fontSizePt, color,
@@ -86,6 +101,11 @@ export function useSlideText({
   const [toFit, setToFit] = useState<{ ids: string[]; step: string } | null>(null);
   const [stepFor] = useState(() => createStepNamer());
   const isComposing = useRef(false);
+  const isShift = useRef(false);
+  /** The text box was made for this typing. */
+  const isNew = useRef(false);
+  /** Where the last letter left the cursor. If it is somewhere else now, the next letters are a new step for Undo. */
+  const typedAt = useRef<TextPart | null>(null);
 
   // The same, but known at once: one key can follow on another before the next drawing
   const now = useRef<{ slide: SlideData; session: TypingSession | null; part: TextPart | null; next: NextLetter | null }>({
@@ -110,6 +130,7 @@ export function useSlideText({
     if (!isOn) return;
     onStartTyping?.();
     now.current.part = null;
+    isNew.current = Boolean(at.step);
     setPart(null);
     openSession({ id: at.step ?? newStep(), key: newStep(), start, point: at.point, select: at.select });
   };
@@ -118,7 +139,7 @@ export function useSlideText({
     // The text can be drawn anew in the meantime
     if (now.current.session?.key !== session.key) return;
     openSession(null);
-    onTyped?.(session.start.id, session.id);
+    onTyped?.(session.start.id, session.id, isNew.current);
   };
   // Something else is selected, so the user is done. Often the text has the focus then, but not after a tool was used
   useEffect(() => {
@@ -147,27 +168,111 @@ export function useSlideText({
     const current = now.current.session;
     if (!content || current?.key !== session.key) return;
     const { start } = current;
-    const runs = readTypedRuns(editor, start.runs);
+    const read = readTypedText(editor, start);
     const letter = now.current.next;
     const cursor = selectedPart(editor);
     if (letter && cursor && cursor.to > letter.at && !isBuilding) {
       // The first letter in the look that was chosen for it. The rest of the typing goes on in there
-      const typed = applyTextEdit({ ...start, runs }, { look: letter.look }, { from: letter.at, to: cursor.to });
+      const typed = applyTextEdit(read, { look: letter.look }, { from: letter.at, to: cursor.to });
       if (typed.kind !== 'text') return;
       const step = newStep();
-      onEdit(start.id, step, (el) => (el.kind === 'text' ? { ...el, runs: typed.runs, lineSpacingPt: typed.lineSpacingPt, label: labelOf(typed.runs) } : el));
+      onEdit(start.id, step, (el) => withText(el, typed));
       openSession({ id: step, key: newStep(), start: typed, select: { from: cursor.to, to: cursor.to } });
       setToFit({ ids: [start.id], step });
       return;
     }
     now.current.session = { ...current, hasTyped: true };
+    typedAt.current = cursor;
+    // The browser joined paragraphs by itself, while a letter was built from several keys
+    const isJoined = !isBuilding && paragraphsOf(read).length !== paragraphsOf(start).length;
+    if (isJoined) return redraw(read, cursor ?? { from: 0, to: 0 }, current.id);
     const place = fit(start, content);
-    onEdit(start.id, session.id, (el) => (el.kind === 'text' ? { ...el, ...place, runs, label: labelOf(runs) } : el));
+    onEdit(start.id, current.id, (el) => ({ ...withText(el, read), ...place }));
+    // The browser draws the letters, but not the numbers after them
+    for (const [i, { sign, from, to }] of paragraphsOf(read).entries()) {
+      const block = editor.querySelector<HTMLElement>(`[data-paragraph="${i}"]`);
+      if (!block) continue;
+      if (sign) block.dataset.sign = sign;
+      block.toggleAttribute('data-empty', from === to);
+    }
+  };
+
+  /** Puts a changed text into the box and draws it anew, with the cursor in its place. */
+  const redraw = (changed: TextElement, select: TextPart, step: string) => {
+    flushSync(() => {
+      onEdit(changed.id, step, (el) => withText(el, changed));
+      openSession({ id: newStep(), key: newStep(), start: changed, select });
+      setToFit({ ids: [changed.id], step });
+    });
+  };
+
+  /**
+   * What makes, joins or cuts paragraphs is done here, on the data. The browser does not know our paragraphs. All other
+   * typing is left to it.
+   */
+  const beforeInput = (e: InputEvent, editor: HTMLElement) => {
+    const { session } = now.current;
+    if (!session || !findText(session.start.id)) return;
+    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+      e.preventDefault();
+      return goBack(e.inputType === 'historyUndo' ? 'undo' : 'redo');
+    }
+    // These cannot be stopped. What comes out of them is read afterwards
+    if (e.isComposing || e.inputType.includes('Composition')) return;
+    const selected = selectedPart(editor);
+    const range = e.getTargetRanges()[0];
+    const part = (range && partOf(editor, range)) ?? selected;
+    if (!selected || !part) return;
+
+    const el = { ...readTypedText(editor, session.start), lineSpacingPt: findText(session.start.id)?.lineSpacingPt };
+    const change = (changed: TextElement, cursor: number) => {
+      e.preventDefault();
+      if (changed === el) return;
+      // A new text box and its first change are one step
+      redraw(changed, { from: cursor, to: cursor }, isNew.current && !lettersOf(el).trim() ? session.id : newStep());
+    };
+    const paragraph = paragraphAt(el, part.from);
+    const isInOne = part.to <= paragraph.to;
+
+    if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
+      return change(splitParagraph(el, part, isShift.current ? 'same' : undefined), part.from + 1);
+    }
+    if (e.inputType.startsWith('delete')) {
+      const isBack = e.inputType.endsWith('Backward');
+      if (selected.from === selected.to && (isBack || e.inputType.endsWith('Forward'))) {
+        const at = selected.from;
+        const isAtSign = isBack && paragraphAt(el, at).from === at && paragraphAt(el, at).look.bullet;
+        if (isAtSign) return change(setBullets(el, null, { from: at, to: at }), at);
+        const join = joinPlace(el, at, isBack ? 'back' : 'forward');
+        if (join !== undefined) return join ? change(replaceText(el, join), join.from) : e.preventDefault();
+      }
+      if (isInOne && part.to - part.from < paragraph.to - paragraph.from) return;
+      // The text goes on to the place where it is dropped, and would get lost if it were taken away first
+      if (e.inputType === 'deleteByDrag') return e.preventDefault();
+      if (part.from < part.to) change(replaceText(el, part), part.from);
+      return;
+    }
+    if (e.inputType.startsWith('insert')) {
+      const isTyped = e.inputType === 'insertText';
+      const text = cleanText(e.data ?? e.dataTransfer?.getData('text/plain') ?? '').replace(isTyped ? '' : /\n$/, '');
+      if (!text) return;
+      const pasted = isTyped ? null : pasteText(el, part, text);
+      // One line without a sign, in one paragraph: the browser does that well
+      if (isInOne && (isTyped || !/\n/.test(text)) && (!pasted || pasted.cursor === part.from + text.length)) return;
+      if (pasted) return change(pasted.el, pasted.cursor);
+      const style = styleAt(el, part.from < paragraph.to ? part.from + 1 : part.from);
+      change(replaceText(el, part, [{ ...style, text }]), part.from + text.length);
+    }
   };
 
   const select = (selected: TextPart) => {
     now.current.part = selected;
     setPart(selected);
+    const { session } = now.current;
+    const last = typedAt.current;
+    if (session?.hasTyped && !isComposing.current && last && (selected.from !== last.from || selected.to !== last.to)) {
+      now.current.session = { ...session, id: newStep(), hasTyped: false };
+    }
     const letter = now.current.next;
     if (letter && !isComposing.current && (selected.from !== letter.at || selected.to !== letter.at)) setNextLetter(null);
   };
@@ -211,7 +316,13 @@ export function useSlideText({
     const text = lettersOf(el);
     // Nothing is typed yet: all that comes gets the look. It stays one step with the new text box
     const isEmpty = !text.trim();
-    if (!isForLetters(edit)) {
+    if (scopeOf(edit) === 'paragraphs') {
+      const cursor = selectedNow() ?? { from: text.length, to: text.length };
+      const changed = applyTextEdit(el, edit, cursor);
+      if (changed !== el && changed.kind === 'text') redraw(changed, cursor, isEmpty ? session.id : stepNow);
+      return true;
+    }
+    if (scopeOf(edit) === 'box') {
       const own = isEmpty ? session.id : stepNow;
       const changed = applyTextEdit(el, edit);
       if (changed === el || changed.kind !== 'text') return true;
@@ -240,29 +351,38 @@ export function useSlideText({
   };
 
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    isShift.current = e.shiftKey;
     const selected = selectedNow();
     const el = now.current.session && findText(now.current.session.start.id);
     const lookNow = el && { ...lookOfText(el, selected ?? undefined), ...now.current.next?.look };
     const edit = lookNow && editForCommand(commandFor(e.nativeEvent, 'typing'), lookNow);
     if (edit) {
+      // In text without a bullet, Tab goes on to the next tool of the page
+      if ('level' in edit && !paragraphsIn(el, selected ?? undefined).some(({ look }) => look.bullet)) return;
       e.preventDefault();
       change(edit);
       return;
     }
     const command = commandFor(e.nativeEvent, 'slide');
-    const { session } = now.current;
-    if ((command !== 'undo' && command !== 'redo') || !session || session.hasTyped || !onHistory) return;
-    // The browser can only take back letters. There are none, so the user means the change before them
+    if ((command !== 'undo' && command !== 'redo') || !now.current.session || !onHistory) return;
     e.preventDefault();
+    goBack(command);
+  };
+
+  /** Undo and Redo while the user types. The browser can take back letters, but no bullets. */
+  const goBack = (command: 'undo' | 'redo') => {
+    const { session, part: selected } = now.current;
+    const before = session && findText(session.start.id);
+    if (!session || !before || !onHistory) return;
     flushSync(() => onHistory(command));
     const after = findText(session.start.id);
     if (!after) return openSession(null);
-    const end = lettersOf(after).length;
-    const words = selected && { from: Math.min(selected.from, end), to: Math.min(selected.to, end) };
-    openSession({ id: newStep(), key: newStep(), start: after, select: words ?? undefined });
+    // Only the look changed: the same words stay selected
+    const [was, is] = [lettersOf(before), lettersOf(after)];
+    openSession({ id: newStep(), key: newStep(), start: after, select: was === is ? (selected ?? undefined) : changedPart(was, is) });
   };
 
-  return { typing, look, begin, change, type, select, done, onKey };
+  return { typing, look, begin, change, type, select, done, onKey, beforeInput };
 }
 
 const labelOf = (runs: TextRun[]) => plainText(runs).trim().slice(0, 34) || 'Text box';

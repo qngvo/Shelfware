@@ -1,4 +1,5 @@
 import { round3 } from './convertUtils.ts';
+import { paragraphsOf, styleAt, type TextPart } from './paragraphs.ts';
 import { scriptText } from './sourceText.ts';
 import type { TableElement, TextElement, TextRun } from './types.ts';
 
@@ -12,19 +13,24 @@ export function cleanText(text: string): string {
 
 /**
  * Reads the text a user typed on the slide. Every piece keeps the look (bold, color, link) of the
- * run it was typed in: the editor marks each run with `data-run`, its place in `before`.
+ * run it was typed in: the editor marks each run with `data-run`, its place in `before`. `ownLook`: for letters outside of every run.
  */
-export function readTypedRuns(editor: HTMLElement, before: TextRun[]): TextRun[] {
+export function readTypedRuns(editor: HTMLElement, before: TextRun[], ownLook?: TextRun): TextRun[] {
   const runs: TextRun[] = [];
   const firstLook = before.find((run) => run.text || !run.breakLine) ?? { text: '' };
-  let look = firstLook;
+  let look = ownLook ?? firstLook;
   let lastLook: TextRun | null = null;
   const addBreak = () => {
     runs.push({ text: '', breakLine: true });
     lastLook = null;
   };
 
+  let hasEnd = false;
   const visit = (node: Node) => {
+    if (isEnd(node)) {
+      hasEnd = true;
+      return;
+    }
     if (node.nodeName === 'BR') return addBreak();
     if (node.nodeType !== Node.TEXT_NODE) return node.childNodes.forEach(visit);
     const index = node.parentElement?.closest<HTMLElement>('[data-run]')?.dataset.run;
@@ -40,8 +46,36 @@ export function readTypedRuns(editor: HTMLElement, before: TextRun[]): TextRun[]
   visit(editor);
 
   // A browser does not show a line break at the very end; it is there to hold the cursor
-  if (runs.at(-1)?.breakLine) runs.pop();
+  if (runs.at(-1)?.breakLine && !hasEnd) runs.pop();
   return runs.length > 0 ? runs : [typedRun(firstLook, '')];
+}
+
+/** The break that only gives an empty line its height. It is no part of the text. */
+const isEnd = (node: Node) => node instanceof HTMLElement && node.dataset.end !== undefined;
+const blocksIn = (editor: ParentNode) => [...editor.querySelectorAll<HTMLElement>('[data-paragraph]')];
+const breaksIn = (part: ParentNode) => [...part.querySelectorAll('br')].filter((br) => !isEnd(br)).length;
+const lengthOf = (block: HTMLElement) => (block.textContent ?? '').length + breaksIn(block);
+
+/**
+ * Reads a text box that the user types in. `start`: as it was drawn. The browser can join paragraphs by itself, so each
+ * one is known by its number and not by its place.
+ */
+export function readTypedText(editor: HTMLElement, start: TextElement): TextElement {
+  const drawn = paragraphsOf(start);
+  const blocks = blocksIn(editor);
+  const next: TextElement = { ...start, runs: [] };
+  (blocks.length > 0 ? blocks : [editor]).forEach((block, i) => {
+    const { look, runs: before, from } = drawn[Number(block.dataset.paragraph ?? 0)] ?? drawn[0];
+    if (i === 0) next.paragraph = Object.keys(look).length > 0 ? look : undefined;
+    else next.runs.push({ text: '', breakLine: true, ...(Object.keys(look).length > 0 ? { paragraph: look } : {}) });
+    const isEmpty = !block.textContent && breaksIn(block) === 0;
+    // An empty paragraph can hold the look for its first letter
+    if (isEmpty) return next.runs.push(...before.map(({ run }) => run).filter((run) => !run.text && !run.breakLine));
+    next.runs.push(...readTypedRuns(block, start.runs, styleAt(start, from)).map((run): TextRun => (run.breakLine ? { ...run, paragraph: 'same' } : run)));
+  });
+  if (!next.paragraph) delete next.paragraph;
+  if (!next.runs.some((run) => !run.breakLine)) next.runs.push(typedRun(start.runs.find((run) => !run.breakLine) ?? { text: '' }, ''));
+  return next;
 }
 
 /** New text with the look of a run. The line break belonged to the old text, so it is left out. */
@@ -51,27 +85,39 @@ function typedRun(look: TextRun, text: string): TextRun {
   return run;
 }
 
-/** The part of the text that is selected, or the place of the cursor. Counts as `formatRuns` does. */
-export function selectedPart(editor: HTMLElement): { from: number; to: number } | null {
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return null;
-  const range = selection.getRangeAt(0);
-  if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
-  const lengthTo = (node: Node, offset: number) => {
-    const before = document.createRange();
-    before.setStart(editor, 0);
-    before.setEnd(node, offset);
-    const text = before.cloneContents();
-    return (text.textContent ?? '').length + text.querySelectorAll('br').length;
-  };
-  return { from: lengthTo(range.startContainer, range.startOffset), to: lengthTo(range.endContainer, range.endOffset) };
+/** A place in the page as a place in the text. */
+function placeOf(editor: HTMLElement, node: Node, offset: number): number {
+  const blocks = blocksIn(editor);
+  // Between two paragraphs means the start of the next one, or the end of the last
+  const inBlock = blocks.findIndex((block) => block.contains(node));
+  const index = inBlock >= 0 ? inBlock : Math.min(offset, blocks.length - 1);
+  const root = blocks[index] ?? editor;
+  const before = document.createRange();
+  before.selectNodeContents(root);
+  if (inBlock >= 0 || blocks.length === 0) before.setEnd(node, offset);
+  else if (offset <= index) before.collapse(true);
+  const part = before.cloneContents();
+  const above = blocks.slice(0, Math.max(0, index)).reduce((sum, block) => sum + lengthOf(block) + 1, 0);
+  return above + (part.textContent ?? '').length + breaksIn(part);
 }
 
-export function selectPart(editor: HTMLElement, { from, to }: { from: number; to: number }): void {
-  const find = (place: number): [Node, number] => {
+/** A part of the page as a part of the text. A line break counts as one letter. null: it is not in this text. */
+export function partOf(editor: HTMLElement, range: Pick<Range, 'startContainer' | 'startOffset' | 'endContainer' | 'endOffset'>): TextPart | null {
+  if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
+  return { from: placeOf(editor, range.startContainer, range.startOffset), to: placeOf(editor, range.endContainer, range.endOffset) };
+}
+
+/** The part of the text that is selected, or the place of the cursor. Counts as `formatRuns` does. */
+export function selectedPart(editor: HTMLElement): TextPart | null {
+  const selection = window.getSelection();
+  return selection && selection.rangeCount > 0 ? partOf(editor, selection.getRangeAt(0)) : null;
+}
+
+export function selectPart(editor: HTMLElement, { from, to }: TextPart): void {
+  const findIn = (root: HTMLElement, place: number): [Node, number] => {
     let left = place;
-    let last: [Node, number] = [editor, 0];
-    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let last: [Node, number] = [root, 0];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
       if (node instanceof Text) {
@@ -86,6 +132,16 @@ export function selectPart(editor: HTMLElement, { from, to }: { from: number; to
       }
     }
     return last;
+  };
+  const find = (place: number): [Node, number] => {
+    let left = place;
+    const blocks = blocksIn(editor);
+    for (const [i, block] of blocks.entries()) {
+      const length = lengthOf(block);
+      if (left <= length || i === blocks.length - 1) return findIn(block, left);
+      left -= length + 1;
+    }
+    return findIn(editor, left);
   };
   window.getSelection()?.setBaseAndExtent(...find(from), ...find(to));
 }

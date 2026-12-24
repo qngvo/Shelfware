@@ -125,3 +125,4 @@ Each approved choice about how Shelfware is built: what we chose, why, and what 
 - **Considered and rejected:** see `docs/features/edit-like-powerpoint/INTERACTION_SPEC.md`, section 7.
 - **Tradeoffs and risks:** We write and maintain the logic to move, resize and group several objects ourselves.
 - **Revisit when:** bullets (step 7 of that spec) show that our typing code is too weak. Then a library for typing only, not for the slide.
+- **Checked on 2026-12-24:** a trial with 29 cases passed, and bullets are built with our own code. No library.

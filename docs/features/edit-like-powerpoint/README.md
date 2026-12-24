@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Building (steps 1 to 6 of 7 are merged) · **Updated:** 2026-12-24 · **Branch:** steps 1 to 6 merged
+**Status:** Waiting for merge (step 7; steps 1 to 6 of 7 are merged) · **Updated:** 2026-12-24 · **Branch:** `feature/bullets`
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -64,6 +64,15 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-24 — Undo right after a change keeps the typing open and the words selected. Else the next key would change the full box. Engineering.
 - 2026-12-24 — Ctrl+B, I, U, sizes and alignment also work in table cells, and on a table that is selected with other objects. In a table, bold on mixed cells still makes all of them bold, as designed there. Engineering.
 - 2026-12-24 — The toolbar always shows the line spacing that the text has. Any number can be typed, or one chosen from the list. User. 1 is single spacing (1.2 times the letters), from 0.5 to 9.99, PowerPoint's limit. Next to the field stands what PowerPoint shows for it, such as "18.49 pt", because the file holds points. Engineering.
+- 2026-12-24 — Step 7 is bullets only. Typing inside a shape stays out and can be a step of its own. Bullets in decks that are already saved are not joined into one box. A bullet button and a number button come into the text toolbar and the side panel. User.
+- 2026-12-24 — Our own typing code stays; no text library. The trial with 29 cases passed (see the plan). This closes the open point of decision 9 in `docs/decisions.md`. Engineering.
+- 2026-12-24 — The look of a paragraph (bullet, level, indent, space above) sits on the line break before it. So a paragraph cannot lose its look, and all code that only reads the words stays as it was. Engineering.
+- 2026-12-24 — Bullets follow desktop PowerPoint, which was asked for each case: Enter on an empty bullet makes another one; Backspace at the start takes the bullet, once more joins the lines; the button on a mixed selection gives all of them bullets; the same room for the sign at each font size; the same rules for counting. Engineering.
+- 2026-12-24 — Different from PowerPoint on purpose: Tab changes the level wherever the cursor is in a bullet. In the middle of a text PowerPoint types a tab, which looks different here and there. Engineering.
+- 2026-12-24 — A list of the HTML becomes one text box only if it is surely a plain list. Cards, columns, badges, pictures or text at both ends of a row stay separate boxes, and each item keeps its number. Engineering.
+- 2026-12-24 — A sign that the deck made itself ("✓", a drawn dot) becomes the real bullet. A minus, plus or dollar sign in front of a number never does. Engineering.
+- 2026-12-24 — Lines pasted from Word with their signs become bullets, without a second sign. Numbers in front of a line stay text: a number is never taken away. Engineering.
+- 2026-12-24 — While the user types, Undo is ours and no longer the one of the browser, which does not know paragraphs. Each Enter is a step, and so is what is typed at one place. PowerPoint takes typing back in pieces too. Engineering.
 
 ## Progress
 - 2026-12-23 — Gap analysis written — proof: each interaction tried in the running app with real mouse and keyboard events (Chrome), for every object type. 24 gaps are P0; 6 of them are faults in tools that exist.
@@ -81,18 +90,25 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-24 — Step 6 built: gap X1 closed. With it: strikethrough, line spacing, vertical position, sizes and alignment by key, one look for several objects — proof: 31 tests of the full app with its real look (`tests/browser/words.test.ts`), 25 of them seen failing first, 6 guard what worked already when they were written; 13 tests for the rules; `npm run check` in parts, all 565 pass; tried in the running app at 68% and 400%, with a group too.
 - 2026-12-24 — In desktop PowerPoint, bold, italic, underline, strikethrough, color, size and font are on exactly the words that were chosen, and the slide looks the same.
 - 2026-12-24 — Line spacing can be seen and typed — proof: 5 tests of the full app, 4 of them seen failing first, and 2 for the rules; all 572 checks pass; the typed 1.4 is "exactly 21.42 pt" in desktop PowerPoint, and a new text box is single there and here.
+- 2026-12-24 — Step 7 built: gap X2 closed. Faults found and closed with it: every item of a numbered list showed "1.", on the slide and in PowerPoint, and deeper levels were lost — proof: 27 tests of the full app with its real look (`tests/browser/bullets.test.ts`), 19 of the first 23 seen failing first, the others guard what worked already; 10 for the import (`lists.test.ts`), 9 of them seen failing first; tests for the rules and for the file; `npm run check` in parts, all 635 pass; the production build used by hand on the list slide of the first template.
+- 2026-12-24 — In desktop PowerPoint the file opens without a repair. Three slides compared with the screen: lists from HTML with levels, own signs and numbers from 8; 33 paragraphs with signs, counts, alignments and spaces; and the list slide of the first template. The same, within 3 pixels. The numbers that PowerPoint counts are the ones on the slide.
 - Unproven: Safari, Firefox, Mac, real client decks. For groups also: a change by the AI to objects in a group (the rule behind it is tested, the chat was not).
 
 ## Known and open
 - The side panel and the size label show two decimals. A very fine step at 400% (0.003") may not show there, though the object moves.
 - A font list that is opened with the mouse and closed without a choice keeps the arrow keys until the next click.
 
+- A drawn dot that is larger than the "•" of the font gets as small as that sign.
+- Bullets that the HTML writes without a list (lines of text that begin with "•" in their own blocks) stay separate boxes.
+- Cells of a table have no real bullets, only the sign as text, as before.
+- Three tests that depend on time (a message that goes away, a scroll while dragging) can fail when the computer is busy. They pass on their own, and `main` is not faster or slower.
+- Dragging selected words over several bullets to another place copies them; the old ones stay.
 
 ## Next step
-Step 7: bullets (spec, section 8). It starts with a short trial: is our own typing code strong enough? Then its plan.
+The user's yes to merge step 7. After that the P0 list is done. The spec puts paste from Excel next, with its own design.
 
 ## Where it lives
-- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`, `2026-12-24-step-6-plan.md`
-- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `groups.ts` (who belongs together, what a click selects), `slideObjects.ts` (layer order, copies, new objects, group and ungroup), `pptxGroups.ts` (groups in the file), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `zoom.ts` (rules for zoom and scrolling), `textLook.ts` (how text looks and changes), `shelfware/components/converter/SlideStage.tsx` (the grey area: zoom, place, zoom control), `scrollArea.ts` (scrolls something into view), `useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts` (follows the pointer, scrolls at the edge), `useSlideText.ts` (typing and selected words), `FloatingBar.tsx` (parts of both toolbars), `TextToolbar.tsx`, `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
-- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `groups.test.ts`, `pptxGroups.test.ts`, `zoom.test.ts`, `textLook.test.ts`, `shelfware/tests/browser/app.test.ts`, `several-objects.test.ts`, `copy-paste-order.test.ts`, `groups.test.ts`, `zoom.test.ts`, `zoom-editing.test.ts` and `words.test.ts` (these seven run the full app; the last three with its real look, see `realStyles` in `open-browser.ts`)
+- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`, `2026-12-24-step-6-plan.md`, `2026-12-24-step-7-plan.md`
+- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `groups.ts` (who belongs together, what a click selects), `slideObjects.ts` (layer order, copies, new objects, group and ungroup), `pptxGroups.ts` (groups in the file), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `zoom.ts` (rules for zoom and scrolling), `textLook.ts` (how text looks and changes), `paragraphs.ts` (bullets, levels, and what makes, joins or cuts paragraphs), `readList.ts` (lists of the HTML), `pptxParagraphs.ts` (bullets in the file), `shelfware/components/converter/SlideStage.tsx` (the grey area: zoom, place, zoom control), `scrollArea.ts` (scrolls something into view), `useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts` (follows the pointer, scrolls at the edge), `useSlideText.ts` (typing and selected words), `SlideParagraphs.tsx` (draws the paragraphs of a text box), `FloatingBar.tsx` (parts of both toolbars), `TextToolbar.tsx`, `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
+- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `groups.test.ts`, `pptxGroups.test.ts`, `zoom.test.ts`, `textLook.test.ts`, `paragraphs.test.ts`, `pptxParagraphs.test.ts`, `shelfware/tests/browser/lists.test.ts` (import), `app.test.ts`, `several-objects.test.ts`, `copy-paste-order.test.ts`, `groups.test.ts`, `zoom.test.ts`, `zoom-editing.test.ts`, `words.test.ts` and `bullets.test.ts` (these eight run the full app; the last four with its real look, see `realStyles` in `open-browser.ts`)
 - Patterns set here: `.claude/rules/deck.md`

@@ -91,15 +91,45 @@ export interface TextRun {
   letterSpacingPt?: number;
   hyperlink?: string;
   breakLine?: boolean;
+  /**
+   * In a text box, with `breakLine`: what starts after the break. A new paragraph with this look, or only a new line in
+   * the `same` paragraph. Missing: a new paragraph without bullet or indent.
+   */
+  paragraph?: ParagraphLook | 'same';
   /** Color behind the text, 6-char hex. Used in table cells. */
   highlight?: string;
   /** Footnote marks and chemical formulas. Used in table cells. */
   script?: 'super' | 'sub';
 }
 
+/** 1. 2. 3. or a. b. c. and so on. */
+export type NumberStyle = '1' | 'a' | 'A' | 'i' | 'I';
+
+/** What stands in front of a paragraph: a sign, or its number in the list. */
+export type Bullet = {
+  /** The room for it, left of the text. */
+  hangPt: number;
+  /** 6-char hex. Missing: the color of the text. */
+  color?: string;
+} & ({ sign: string } | { numbers: NumberStyle; startAt?: number });
+
+export interface ParagraphLook {
+  bullet?: Bullet;
+  /** 0 is the first level. */
+  level?: number;
+  /** Where the text starts, from the left edge of the box. */
+  leftPt?: number;
+  /** In the first paragraph of a box it has no effect, as in PowerPoint. */
+  spaceBeforePt?: number;
+  /** Only if it is not the one of the box. */
+  lineSpacingPt?: number;
+}
+
 export interface TextElement extends BaseElement {
   kind: 'text';
   runs: TextRun[];
+  /** The look of the first paragraph. Every other one has it on the break before it. */
+  paragraph?: ParagraphLook;
   align: 'left' | 'center' | 'right' | 'justify';
   valign: 'top' | 'middle' | 'bottom';
   fontFace: string;
@@ -108,15 +138,11 @@ export interface TextElement extends BaseElement {
   bold?: boolean;
   italic?: boolean;
   lineSpacingPt?: number;
-  bullet?: 'bullet' | 'number' | false;
-  indentLevel?: number;
   paddingPt?: { top: number; right: number; bottom: number; left: number };
   fill?: RgbaColor;
   border?: BorderStyle;
   rectRadius?: number;
   rotationDeg?: number;
-  isList?: boolean;
-  uppercase?: boolean;
   noWrap?: boolean;
 }
 

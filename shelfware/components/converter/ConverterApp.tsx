@@ -96,6 +96,7 @@ import {
   tidySlides,
   wholeGroups,
 } from '@/lib/converter/groups';
+import { pasteText as pasteIntoText } from '@/lib/converter/paragraphs';
 import { COMMANDS, commandFor, focusOf, keysOf, type Command } from '@/lib/converter/shortcuts';
 import {
   addOnTop,
@@ -136,7 +137,6 @@ import type {
   HtmlTemplate,
   SlideData,
   SlideElement,
-  TextRun,
   UnparsedChartFallback,
 } from '@/lib/converter/types';
 
@@ -852,20 +852,23 @@ function Converter({ initial }: { initial: StoredDraft }) {
     slideViewRef.current?.startTyping(box.id, step);
   };
   /** As in PowerPoint, a new text box that stays empty goes away. */
-  const forgetEmptyTextBox = (id: string, step: string) => {
+  const forgetEmptyTextBox = (id: string, step: string, isNew: boolean) => {
     setSlideHistory((prev) => {
       const find = (deck: SlideData[] | undefined) => deck?.flatMap((slide) => slide.elements).find((el) => el.id === id);
       const box = find(prev.present);
       const isEmpty = box?.kind === 'text' && !plainText(box.runs).trim();
-      return prev.group === step && isEmpty && !find(prev.past.at(-1)) ? dropLastStep(prev) : prev;
+      if (!isEmpty || !isNew) return prev;
+      if (prev.group === step && !find(prev.past.at(-1))) return dropLastStep(prev);
+      // Something was typed in it and taken away again. Undo can bring that back
+      const without = prev.present.map((slide) => ({ ...slide, elements: slide.elements.filter((el) => el.id !== id) }));
+      return pushHistory(prev, without, newStep());
     });
   };
 
   const pasteText = (text: string) => {
     const step = newStep();
     const start = newTextBox(slides, activeSlideIndex, middleOfSlide, slideSize);
-    const runs = text.split('\n').flatMap((line, i): TextRun[] => [...(i > 0 ? [{ text: '', breakLine: true }] : []), ...(line ? [{ text: line }] : [])]);
-    const box: SlideElement = { ...start, x: 1, y: 1, w: 0.3, runs, label: text.replace(/\s+/g, ' ').slice(0, 34) };
+    const box: SlideElement = { ...pasteIntoText(start, { from: 0, to: 0 }, text).el, x: 1, y: 1, w: 0.3, label: text.replace(/\s+/g, ' ').slice(0, 34) };
     // Only the browser knows how much room the words need, so the box is drawn first and then fitted
     flushSync(() => addObjects([box], step));
     const fitted = { ...box, ...slideViewRef.current?.measureText(box.id, slideSize.w * 0.6) };

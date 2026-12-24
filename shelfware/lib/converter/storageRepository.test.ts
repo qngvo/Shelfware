@@ -151,3 +151,22 @@ test('copied objects are found with their ticket, and only the last ones', async
   await repo.saveCopied({ ticket: 'second', objects: [] });
   assert.equal(await repo.loadCopied('first'), null);
 });
+
+test('a bullet saved before 2026-12-24 opens as it looked: one sign, and the lines below it without one', async () => {
+  const store = createMemoryStore();
+  const old = (id: string, bullet: unknown, extra: object = {}) => ({
+    id, kind: 'text', x: 1, y: 1, w: 4, h: 0.5, zIndex: 1, align: 'left', valign: 'top', fontFace: 'Arial', fontSizePt: 12, color: '111111', isList: true, ...extra,
+    ...(bullet === undefined ? {} : { bullet }), runs: [{ text: 'First' }, { text: '', breakLine: true }, { text: 'second line' }],
+  });
+  const elements = [old('dot', 'bullet'), old('number', 'number'), old('none', false), old('plain', undefined)] as unknown as SlideData['elements'];
+  await createRepository(store).saveDeck({ ...deckA, work: { slides: [{ ...editedSlide, elements }], warnings: [], detectedSlideSize: null } });
+
+  const read = (await createRepository(store).listDecks())[0].work!.slides[0].elements;
+  const looks = read.map((el) => (el.kind === 'text' ? [el.paragraph, el.runs[1].paragraph, 'bullet' in el, 'isList' in el] : null));
+  assert.deepEqual(looks, [
+    [{ bullet: { sign: '•', hangPt: 14 }, leftPt: 14 }, 'same', false, false],
+    [{ bullet: { numbers: '1', hangPt: 16 }, leftPt: 16 }, 'same', false, false],
+    [undefined, undefined, false, false],
+    [undefined, undefined, false, false],
+  ]);
+});

@@ -12,7 +12,7 @@ beforeEach(() =>
     slide("Results", [
       text("Sentence", 4, 1.5, 5, 0.4, { runs: [{ text: SENTENCE }], label: SENTENCE, fontSizePt: 18 }),
       text("Lines", 4, 3, 2.2, 0.6, { runs: [{ text: "Net debt fell because the company paid back its loan" }], label: "Lines", fontSizePt: 12, lineSpacingPt: 16 }),
-      text("Bullet", 9, 3, 3, 0.3, { runs: [{ text: "First " }, { text: "point", hyperlink: "https://example.com" }], label: "Bullet", bullet: "bullet" }),
+      text("Bullet", 9, 3, 3, 0.3, { runs: [{ text: "First " }, { text: "point", hyperlink: "https://example.com" }], label: "Bullet", paragraph: { bullet: { sign: "•", hangPt: 14 }, leftPt: 14 } }),
       shape("Card", 1, 1.5, 2, 1),
       table,
     ]),
@@ -168,8 +168,8 @@ test("Undo while typing still takes back letters first", async () => {
 test("bullets, links and line breaks stay when a part of the text changes", async () => {
   await pickWord("point");
   await press("Control+a", "Control+b");
-  const { runs, bullet } = await box("Bullet");
-  assert.deepEqual([marked(runs), bullet, runs.at(-1)?.hyperlink], ["*First **point*", "bullet", "https://example.com"]);
+  const { runs, paragraph } = await box("Bullet");
+  assert.deepEqual([marked(runs), paragraph, runs.at(-1)?.hyperlink], ["*First **point*", { bullet: { sign: "•", hangPt: 14 }, leftPt: 14 }, "https://example.com"]);
   await press("End", "Enter");
   await page.keyboard.type("next");
   await press("Control+a", "Control+i");

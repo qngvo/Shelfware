@@ -1,25 +1,26 @@
 import { limitFontSize, changeText as changeTableText, setAlign, wholeTable, type TextLook } from './editTable.ts';
 import { formatRuns } from './editText.ts';
+import { bulletsOf, changeLevel, changeLooks, setBullets, type BulletKind, type TextPart } from './paragraphs.ts';
 import type { Command } from './shortcuts.ts';
 import type { SlideElement, TextElement, TextRun } from './types.ts';
 
 /** How text looks, and how the user changes it. The keys, the toolbar and the side panel all make a `TextEdit`. */
 
-/** Letters `from` to `to`. A line break counts as one letter. The same number twice is a cursor. */
-export interface TextPart {
-  from: number;
-  to: number;
-}
+export type { TextPart };
 
 type Align = 'left' | 'center' | 'right';
 
-/** One change. The first three are for letters, the others for the full box. */
+/** One change. The first three are for letters, the next two for paragraphs, the others for the full box. */
 export type TextEdit =
   | { look: TextLook }
   /** Points up or down. */
   | { sizeBy: number }
   /** One step up or down in the list of PowerPoint. */
   | { sizeStep: 1 | -1 }
+  /** null takes them away. */
+  | { bullets: BulletKind | null }
+  /** Bullets one level in or out. */
+  | { level: 1 | -1 }
   | { align: Align }
   | { valign: TextElement['valign'] }
   /** 1 is single spacing. */
@@ -35,6 +36,8 @@ export interface TextState {
   fontFace?: string;
   fontSizePt?: number;
   color?: string;
+  /** What all paragraphs have. null: none, or not the same. */
+  bullets?: BulletKind | null;
   align?: TextElement['align'];
   valign?: TextElement['valign'];
   /** 1 is single spacing. A text box without a spacing of its own is single. */
@@ -95,13 +98,15 @@ export function changeOfRun(edit: TextEdit): ((run: TextRun, base: { fontSizePt:
   return null;
 }
 
-/** True if a change is for letters, and not for the full box. */
-export const isForLetters = (edit: TextEdit) => changeOfRun(edit) !== null;
+/** What a change works on. */
+export const scopeOf = (edit: TextEdit) => (changeOfRun(edit) ? 'letters' : 'bullets' in edit || 'level' in edit ? 'paragraphs' : 'box');
 
 function changeTextBox(el: TextElement, edit: TextEdit, part?: TextPart): TextElement {
   if ('align' in edit) return { ...el, align: edit.align };
   if ('valign' in edit) return { ...el, valign: edit.valign };
-  if ('lineSpacing' in edit) return { ...el, lineSpacingPt: spacingFor(el, edit.lineSpacing) };
+  if ('lineSpacing' in edit) return changeLooks({ ...el, lineSpacingPt: spacingFor(el, edit.lineSpacing) }, (look) => ({ ...look, lineSpacingPt: undefined }));
+  if ('bullets' in edit) return setBullets(el, edit.bullets, part);
+  if ('level' in edit) return changeLevel(el, edit.level, part);
   const change = changeOfRun(edit)!;
   const next = { ...el };
   if (part) next.runs = formatRuns(el.runs, part.from, part.to, (run) => change(run, el));
@@ -113,8 +118,9 @@ function changeTextBox(el: TextElement, edit: TextEdit, part?: TextPart): TextEl
   }
   next.runs = joinRuns(next.runs, next);
   // With the old fixed spacing, bigger letters would lie over the line above them
-  if (el.lineSpacingPt) next.lineSpacingPt = round2((el.lineSpacingPt * biggest(next)) / biggest(el));
-  return next;
+  const growth = biggest(next) / biggest(el);
+  if (el.lineSpacingPt) next.lineSpacingPt = round2(el.lineSpacingPt * growth);
+  return changeLooks(next, (look) => (look.lineSpacingPt ? { ...look, lineSpacingPt: round2(look.lineSpacingPt * growth) } : look));
 }
 
 /** Does one change on a text box, on some letters of it, or on all cells of a table. Gives the same object back if nothing changed. */
@@ -145,7 +151,7 @@ function runsIn(runs: TextRun[], part?: TextPart): TextRun[] {
   return inside.length > 0 ? inside : runs.slice(0, 1);
 }
 
-function stateOf(letters: Array<ReturnType<typeof lookOfRun>>): Omit<TextState, 'align' | 'valign' | 'lineSpacing' | 'lineSpacingPt'> {
+function stateOf(letters: Array<ReturnType<typeof lookOfRun>>): Omit<TextState, 'bullets' | 'align' | 'valign' | 'lineSpacing' | 'lineSpacingPt'> {
   const [{ bold, italic, underline, strike }] = letters;
   return {
     bold, italic, underline, strike,
@@ -164,6 +170,7 @@ const lettersOf = (el: TextElement, part?: TextPart) => withWords(runsIn(el.runs
 export function lookOfText(el: TextElement, part?: TextPart): TextState {
   return {
     ...stateOf(lettersOf(el, part)),
+    bullets: bulletsOf(el, part),
     align: el.align,
     valign: el.valign,
     lineSpacing: el.lineSpacingPt ? round2(el.lineSpacingPt / (biggest(el) * 1.2)) : 1,
@@ -183,6 +190,7 @@ export function lookOfObjects(elements: SlideElement[]): TextState | null {
   ];
   return {
     ...stateOf(letters),
+    bullets: inCommon(boxes.map((el) => bulletsOf(el))) ?? null,
     align: inCommon([...boxes, ...cells].map((each) => each.align)),
     valign: inCommon([...boxes, ...cells].map((each) => each.valign)),
     lineSpacing: inCommon(boxes.map((el) => lookOfText(el).lineSpacing)),
@@ -206,6 +214,8 @@ const COMMAND_EDITS: Partial<Record<Command, (look: TextState) => TextEdit>> = {
   alignLeft: () => ({ align: 'left' }),
   alignCenter: () => ({ align: 'center' }),
   alignRight: () => ({ align: 'right' }),
+  deeperLevel: () => ({ level: 1 }),
+  higherLevel: () => ({ level: -1 }),
 };
 
 /** The change that a command makes. null: the command is not about how text looks. */

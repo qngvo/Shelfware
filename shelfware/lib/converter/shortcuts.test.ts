@@ -86,11 +86,12 @@ test('the keys for the look of text work on the slide and while typing there, bu
   assert.equal(press('Ctrl+Shift+;', 'slide', 'Comma'), 'smallerText', 'on some keyboards Shift writes another sign there');
 });
 
-test('while the user types, only saving and zoom are ours', () => {
+test('while the user types, only saving, zoom and the level of a bullet are ours', () => {
+  assert.deepEqual([press('Tab', 'typing'), press('Shift+Tab', 'typing')], ['deeperLevel', 'higherLevel']);
   assert.equal(press('Ctrl+s', 'text'), 'save');
   for (const keys of ['Ctrl+z', 'Ctrl+y', 'Ctrl+a', 'Ctrl+d', 'Delete', 'Backspace', 'ArrowLeft', 'Escape', 'Tab', 'Enter', 'F2', 'PageDown']) {
     assert.equal(press(keys, 'text'), null, keys);
-    assert.equal(press(keys, 'typing'), null, keys);
+    if (keys !== 'Tab') assert.equal(press(keys, 'typing'), null, keys);
   }
 });
 

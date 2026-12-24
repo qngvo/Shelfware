@@ -155,7 +155,7 @@ Three marks per cell: **mouse, keyboard, right-click**. ● works · ◐ partial
 | Ctrl+Shift+> and < for size; Ctrl+L, E, R for alignment | missing | P1 | Commands + Text | 6 |
 | Line spacing, vertical position, strikethrough | missing | P1 | Text | 6 |
 | Font, size and color for several objects | missing | P1 | Commands | 6 |
-| Type inside a shape | missing | P1 | Object data | 7 |
+| Type inside a shape | missing | P1 | Object data | after P0 (user, 2026-12-24) |
 | Find and replace in the full deck, tables too (code names, dates) | missing | P1 | Commands | after P0 |
 | Links | missing | P2 | Text | |
 | A letter key on a selected text box does nothing (decision B, section 9) | differs | | | |
@@ -250,7 +250,7 @@ Rule: first stop the harm, then the most frequent work, then what depends on it.
 | **4. Groups** (built 2026-12-23) | Ctrl+G, and PowerPoint opens a real group | G1 | Object data, Export | M |
 | **5. Zoom** (built 2026-12-23) | Ctrl+scroll to a footnote and back | V1, V2 | View | S |
 | **6. Words in a text box** (built 2026-12-24) | Make one figure bold or blue | X1 | Text | S |
-| **7. Bullets** | Enter for the next bullet, Tab for a level; a list is one box | X2 | Paragraph data: import, editor, export, saved decks | L |
+| **7. Bullets** (built 2026-12-24, without typing in shapes) | Enter for the next bullet, Tab for a level; a list is one box | X2 | Paragraph data: import, editor, export, saved decks | L |
 
 - **Fixed order:** 1 → 2 → 3 → 4. Groups need steps 2 and 3. **Free:** 5 and 6 can move up at any time.
 - **Why bullets are last:** they are as frequent as anything here, but they change how text is stored in every saved deck. That is safer on a stable editor.

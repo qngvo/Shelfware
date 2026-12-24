@@ -381,7 +381,8 @@ test("a double-click on a text in a group opens it, and the group grows with the
   const [[, , , height]] = await frames("group-frame");
   assert.ok(Math.abs(height - (growth.y + growth.h - 2)) < 0.1, `${height}`);
   assert.equal((await elements()).filter((el) => el.groups).length, 3);
-  await press("Escape", "Control+z");
+  // As in PowerPoint, typing goes back in pieces: the five words, and the five times that Enter was pressed
+  await press("Escape", ...Array.from({ length: 10 }, () => "Control+z"));
   assert.equal(await undoButton().isDisabled(), true);
 });
 

@@ -52,6 +52,32 @@ test('a size step goes from the size that each letter has', () => {
   assert.deepEqual(sizes(applyTextEdit(mixed, { sizeBy: -1 })), [17, 10]);
 });
 
+test('bullets and levels change the paragraphs that are touched, and the buttons know', () => {
+  const list = box([{ text: 'One' }, { text: '', breakLine: true }, { text: 'Two' }]);
+  const second = textBox(applyTextEdit(list, { bullets: 'number' }, { from: 4, to: 4 }));
+  assert.deepEqual([second.paragraph, second.runs[1].paragraph], [undefined, { bullet: { numbers: '1', hangPt: 27 }, leftPt: 27 }]);
+  assert.deepEqual([lookOfText(second).bullets, lookOfText(second, { from: 4, to: 4 }).bullets], [null, 'number']);
+  const all = textBox(applyTextEdit(second, { bullets: 'number' }));
+  assert.equal(lookOfText(all).bullets, 'number');
+  assert.equal(lookOfObjects([all, list])?.bullets, null);
+  assert.equal(textBox(applyTextEdit(all, { level: 1 }, { from: 0, to: 0 })).paragraph?.level, 1);
+  assert.equal(applyTextEdit(list, { level: 1 }), list, 'text without a bullet has no level');
+  assert.equal(applyTextEdit(table, { bullets: 'sign' }), table, 'cells have no bullets');
+});
+
+test('bold, size and color leave the bullets as they are', () => {
+  const look = { bullet: { sign: '•', hangPt: 22.5 }, leftPt: 22.5 };
+  const list = box([{ text: 'One' }, { text: '', breakLine: true, paragraph: look }, { text: 'Two' }], { paragraph: look });
+  const changed = textBox(applyTextEdit(list, { look: { bold: true, fontSizePt: 28 } }, { from: 1, to: 6 }));
+  assert.deepEqual([changed.paragraph, changed.runs.find((run) => run.breakLine)?.paragraph], [look, look]);
+});
+
+test('a line spacing of one paragraph grows with its letters, and one for the box counts for all', () => {
+  const list = box([{ text: 'One' }, { text: '', breakLine: true, paragraph: { lineSpacingPt: 20 } }, { text: 'Two' }], { lineSpacingPt: 30, fontSizePt: 20 });
+  assert.deepEqual(textBox(applyTextEdit(list, { look: { fontSizePt: 40 } })).runs[1].paragraph, { lineSpacingPt: 40 });
+  assert.equal(textBox(applyTextEdit(list, { lineSpacing: 1 })).runs[1].paragraph, undefined);
+});
+
 test('font sizes go through the steps of PowerPoint, and stay in the limits', () => {
   assert.deepEqual([10, 10.5, 11, 12, 13, 18, 20, 96].map((size) => nextFontSize(size, 1)), [10.5, 11, 12, 14, 14, 20, 24, 115]);
   assert.deepEqual([10.5, 11, 13, 14, 115].map((size) => nextFontSize(size, -1)), [10, 10.5, 12, 12, 96]);
@@ -100,7 +126,7 @@ test('all cells of a table change, and other objects stay the very same', () => 
 test('the look: sizes, fonts and colors only if they are the same, bold as in the first letter', () => {
   const mixed = box([{ text: 'Net', bold: true }, { text: ' ' }, { text: 'debt', fontSizePt: 24, color: 'FF0000' }]);
   assert.deepEqual(lookOfText(mixed), {
-    bold: true, italic: false, underline: false, strike: false, fontFace: 'Arial', fontSizePt: undefined, color: undefined, align: 'left', valign: 'top', lineSpacing: 1, lineSpacingPt: undefined,
+    bold: true, italic: false, underline: false, strike: false, fontFace: 'Arial', fontSizePt: undefined, color: undefined, bullets: null, align: 'left', valign: 'top', lineSpacing: 1, lineSpacingPt: undefined,
   });
   const words = lookOfText(mixed, { from: 4, to: 8 });
   assert.deepEqual([words.bold, words.fontSizePt, words.color], [false, 24, 'FF0000']);

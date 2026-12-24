@@ -28,6 +28,7 @@ import { figuresOnElement, missingFigures } from './printedNumbers.ts';
 import { drawsWithScript, visibleFigures } from './sourceText.ts';
 import { processInlineSvgVisual } from './svgEngine.ts';
 import { plainText } from './editText.ts';
+import { ordinalOf, readList, readLoneItem, type ListBox, type ListScale } from './readList.ts';
 import { findDivTables } from './divTable.ts';
 import { extractTableElement, type TableLayout } from './tableExtractor.ts';
 import {
@@ -44,6 +45,7 @@ import {
 import type {
   AspectRatioKey,
   BorderStyle,
+  Bullet,
   ConversionOptions,
   ExtractionWarning,
   ImageElement,
@@ -53,7 +55,6 @@ import type {
   SlideElement,
   SplitMode,
   TextElement,
-  TextRun,
 } from './types.ts';
 
 export interface ExtractionResult {
@@ -644,7 +645,30 @@ export async function extractSlidesFromHtml(
         return extracted;
       };
 
-      const walk = (node: Element, parentZ: number, insideTable = false, insideList = false) => {
+      const listScale: ListScale = {
+        win, viewportW, slideWidthIn: widthIn, scaleText: options.scaleText * fitScale,
+        lettersPt: (px) => round2(pxToPt(px, viewportW, widthIn, options.scaleText * fitScale)),
+        roomPt: (px) => round2(toInW(px) * 72),
+      };
+      const listBox = (list: ListBox, z: number): TextElement => {
+        const width = toInW(list.right - list.left);
+        // The letters are a little wider or narrower in PowerPoint. Lines that fit must not wrap there
+        const spare = list.isOneLinePerItem ? Math.max(0.24, width * 0.14) : 0.08;
+        return {
+          id: nextId('txt'),
+          kind: 'text',
+          ...expandSingleLineBounds(toInX(list.left), width, spare, 'left', widthIn),
+          y: round3(clamp(toInY(list.top), 0, heightIn)),
+          h: round3(Math.max(0.18, toInH(list.bottom - list.top))),
+          zIndex: z + 0.05,
+          valign: 'top',
+          label: plainText(list.text.runs).replace(/\s+/g, ' ').slice(0, 32) || 'List',
+          sourceTag: 'li',
+          ...list.text,
+        };
+      };
+
+      const walk = (node: Element, parentZ: number, insideTable = false) => {
         const tag = node.tagName.toLowerCase();
         if (SKIP_TAGS.has(tag)) return;
         if (node.matches('aside.notes')) return;
@@ -653,6 +677,7 @@ export async function extractSlidesFromHtml(
         const cs = win.getComputedStyle(node);
         const rect = node.getBoundingClientRect();
         const isZeroBox = rect.width < 1 && rect.height < 1;
+        const isListTag = tag === 'ul' || tag === 'ol';
         const parsedZ = cs.zIndex && cs.zIndex !== 'auto' ? parseInt(cs.zIndex, 10) : NaN;
         const effectiveZ = Number.isFinite(parsedZ) ? parsedZ * 100 + order : parentZ + order * 0.001;
         order += 1;
@@ -916,65 +941,67 @@ export async function extractSlidesFromHtml(
           }
         }
 
-        // List items <li> -> native bullet / numbered text box
+        // A list is one text box with bullets. If it is not surely a plain list, each item is a box of its own
+        if (isListTag && !isZeroBox && !insideTable && inDivTable.size === 0) {
+          const list = readList(node, listScale);
+          if (list) {
+            pushElement(listBox(list, effectiveZ));
+            return;
+          }
+        }
         if (tag === 'li' && !isZeroBox) {
-          const parentTag = node.parentElement?.tagName.toLowerCase();
-          const bulletMode: 'bullet' | 'number' = parentTag === 'ol' ? 'number' : 'bullet';
-          // Gather inline runs excluding nested ul/ol
-          const colorParsed = readTextColor(cs) || { hex: '0F172A', alpha: 1 };
-          const fontPx = parseFloat(cs.fontSize) || 16;
-          const baseProps = {
-            bold: isFontBold(cs.fontWeight),
-            italic: cs.fontStyle === 'italic',
-            underline: (cs.textDecorationLine || '').includes('underline'),
-            strike: (cs.textDecorationLine || '').includes('line-through'),
-            color: colorParsed.hex,
-            fontSizePt: pxToPt(fontPx, viewportW, widthIn, options.scaleText * fitScale),
-            fontFace: mapFontFamily(cs.fontFamily),
-            textTransform: cs.textTransform || 'none',
-          };
-          const runs: TextRun[] = [];
-          const nestedLists: Element[] = [];
-          for (const child of Array.from(node.childNodes)) {
-            if (child.nodeType === Node.ELEMENT_NODE) {
-              const cTag = (child as Element).tagName.toLowerCase();
-              if (cTag === 'ul' || cTag === 'ol') {
-                nestedLists.push(child as Element);
-                continue;
-              }
-            }
-            runs.push(...extractInlineRuns(win, child, baseProps, viewportW, widthIn, options.scaleText * fitScale));
-          }
-          const cleanRuns = trimEdgeWhitespaceRuns(runs);
-          if (cleanRuns.length > 0) {
-            const lhPx = parseFloat(cs.lineHeight);
-            const padL = parseFloat(cs.paddingLeft) || 0;
-            const padR = parseFloat(cs.paddingRight) || 0;
-            const textEl: TextElement = {
-              id: nextId('txt'),
-              kind: 'text',
-              x: round3(clamp(toInX(rect.left + padL), 0, widthIn)),
-              y: round3(clamp(toInY(rect.top), 0, heightIn)),
-              w: round3(Math.max(0.25, toInW(rect.width - padL - padR))),
-              h: round3(Math.max(0.18, toInH(rect.height))),
-              zIndex: effectiveZ + 0.05,
-              runs: cleanRuns,
-              align: cs.textAlign === 'center' || cs.textAlign === 'right' || cs.textAlign === 'justify' ? cs.textAlign : 'left',
-              valign: 'top',
-              fontFace: baseProps.fontFace,
-              fontSizePt: baseProps.fontSizePt,
-              color: baseProps.color,
-              bold: baseProps.bold,
-              italic: baseProps.italic,
-              lineSpacingPt: Number.isFinite(lhPx) ? round2(pxToPt(lhPx, viewportW, widthIn, options.scaleText * fitScale)) : undefined,
-              bullet: cs.listStyleType === 'none' ? undefined : bulletMode,
-              isList: true,
-              label: cleanRuns.map((r) => r.text).join('').slice(0, 32) || 'List item',
-              sourceTag: 'li',
+          const own = readLoneItem(node, listScale);
+          if (own) {
+            pushElement(listBox(own, effectiveZ));
+          } else {
+            // Gather inline runs excluding nested ul/ol
+            const colorParsed = readTextColor(cs) || { hex: '0F172A', alpha: 1 };
+            const fontPx = parseFloat(cs.fontSize) || 16;
+            const baseProps = {
+              bold: isFontBold(cs.fontWeight),
+              italic: cs.fontStyle === 'italic',
+              underline: (cs.textDecorationLine || '').includes('underline'),
+              strike: (cs.textDecorationLine || '').includes('line-through'),
+              color: colorParsed.hex,
+              fontSizePt: listScale.lettersPt(fontPx),
+              fontFace: mapFontFamily(cs.fontFamily),
+              textTransform: cs.textTransform || 'none',
             };
-            pushElement(textEl);
+            const runs = [...node.childNodes]
+              .filter((child) => !/^(ul|ol)$/i.test(child.nodeName))
+              .flatMap((child) => extractInlineRuns(win, child, baseProps, viewportW, widthIn, options.scaleText * fitScale));
+            const cleanRuns = trimEdgeWhitespaceRuns(runs).map((run) => (run.breakLine ? { ...run, paragraph: 'same' as const } : run));
+            if (cleanRuns.length > 0) {
+              const lhPx = parseFloat(cs.lineHeight);
+              const padL = parseFloat(cs.paddingLeft) || 0;
+              const padR = parseFloat(cs.paddingRight) || 0;
+              const isNumber = node.parentElement?.tagName === 'OL';
+              const hangPt = isNumber ? 16 : 14;
+              const bullet: Bullet = isNumber ? { numbers: '1', startAt: ordinalOf(node), hangPt } : { sign: '•', hangPt };
+              pushElement({
+                id: nextId('txt'),
+                kind: 'text',
+                x: round3(clamp(toInX(rect.left + padL), 0, widthIn)),
+                y: round3(clamp(toInY(rect.top), 0, heightIn)),
+                w: round3(Math.max(0.25, toInW(rect.width - padL - padR))),
+                h: round3(Math.max(0.18, toInH(rect.height))),
+                zIndex: effectiveZ + 0.05,
+                runs: cleanRuns,
+                paragraph: cs.listStyleType === 'none' ? undefined : { bullet, leftPt: hangPt },
+                align: cs.textAlign === 'center' || cs.textAlign === 'right' || cs.textAlign === 'justify' ? cs.textAlign : 'left',
+                valign: 'top',
+                fontFace: baseProps.fontFace,
+                fontSizePt: baseProps.fontSizePt,
+                color: baseProps.color,
+                bold: baseProps.bold,
+                italic: baseProps.italic,
+                lineSpacingPt: Number.isFinite(lhPx) ? listScale.lettersPt(lhPx) : undefined,
+                label: cleanRuns.map((r) => r.text).join('').slice(0, 32) || 'List item',
+                sourceTag: 'li',
+              });
+            }
           }
-          nestedLists.forEach((nl) => walk(nl, effectiveZ + 1, insideTable, true));
+          [...node.children].filter((el) => /^(ul|ol)$/i.test(el.tagName)).forEach((nested) => walk(nested, effectiveZ + 1, insideTable));
           return;
         }
 
@@ -985,8 +1012,7 @@ export async function extractSlidesFromHtml(
           node !== slideNode &&
           !isZeroBox &&
           !isMultiChildLayoutContainer &&
-          tag !== 'ul' &&
-          tag !== 'ol' &&
+          !isListTag &&
           hasOnlyInlineChildren(node) &&
           (node.textContent || '').trim().length > 0;
 
@@ -1176,11 +1202,11 @@ export async function extractSlidesFromHtml(
         // Recurse into child elements
         for (const child of Array.from(node.children)) {
           if (inDivTable.has(child)) continue;
-          walk(child, effectiveZ, insideTable, insideList || tag === 'ul' || tag === 'ol');
+          walk(child, effectiveZ, insideTable);
         }
       };
 
-      walk(slideNode, 0, false, false);
+      walk(slideNode, 0);
       await Promise.all(svgJobs);
 
       // Sort by painting z-order

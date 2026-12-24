@@ -10,3 +10,11 @@ test('the colors used most in the deck come first, each one once', () => {
   assert.deepEqual(colors.slice(0, 2), ['1D4ED8', 'F59E0B']);
   assert.equal(new Set(colors).size, colors.length);
 });
+
+test('the color of a bullet is a color of the deck', () => {
+  const list: SlideData['elements'][number] = {
+    id: 'list', kind: 'text', x: 1, y: 1, w: 4, h: 1, zIndex: 1, align: 'left', valign: 'top', fontFace: 'Arial', fontSizePt: 14, color: '111111',
+    paragraph: { bullet: { sign: '•', hangPt: 14, color: '0E5A47' }, leftPt: 14 }, runs: [{ text: 'One' }],
+  };
+  assert.ok(deckColors([{ id: 's', index: 0, title: '', background: { color: 'FFFFFF' }, elements: [list] }]).includes('0E5A47'));
+});
