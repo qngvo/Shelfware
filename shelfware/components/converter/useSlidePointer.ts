@@ -14,6 +14,7 @@ import {
 import { selectByClick, wholeGroups } from '@/lib/converter/groups';
 import { itemsTouched, minScaleOf, moveTogether, resizeBox, resizeByKey, scaleTogether, staysOnSlide, type VisibleBox } from '@/lib/converter/transform';
 import type { AspectPreset, SlideData, SlideElement } from '@/lib/converter/types';
+import { PX_PER_IN } from '@/lib/converter/zoom';
 import { visibleText } from './measureText';
 import { scrollAreaOf, visibleBox } from './scrollArea';
 import { trackPointer, type PointerEnd, type PointerNow } from './trackPointer';
@@ -93,6 +94,12 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     return rect && rect.width > 0 && rect.height > 0
       ? { left: rect.left, top: rect.top, perX: size.w / rect.width, perY: size.h / rect.height }
       : { left: 0, top: 0, perX: 0, perY: 0 };
+  };
+
+  /** How large the slide is on the screen. 1 is 100%. */
+  const zoomNow = () => {
+    const { perX } = measureSlide();
+    return perX > 0 ? 1 / (perX * PX_PER_IN) : 1;
   };
 
   /** The objects as the user sees them. A text without a box around it is only its letters. */
@@ -240,7 +247,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     const { items, shown, hasPicture } = objectsToChange(selectedIds);
     const frame = computeSelectionBounds(shown);
     if (!isOn || !frame) return;
-    const bounds = scaleTogether(items, frame, resizeByKey(frame, key, isFine, { minScale: minScaleOf(shown), keepRatio: hasPicture }));
+    const bounds = scaleTogether(items, frame, resizeByKey(frame, key, isFine, { minScale: minScaleOf(shown), keepRatio: hasPicture, zoom: zoomNow() }));
     if (shown.some((item) => staysOnSlide(item, size) && !staysOnSlide(bounds.get(item.id) ?? item, size))) return;
     setResized({ ids: selectedIds, step, fromMiddle: true });
     onCommit(bounds, step);
@@ -283,5 +290,5 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     );
   };
 
-  return { live, selecting, resized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, placeAt, neighborsOf };
+  return { live, selecting, resized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, zoomNow, placeAt, neighborsOf };
 }

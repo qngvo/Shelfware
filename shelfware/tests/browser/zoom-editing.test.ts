@@ -137,6 +137,40 @@ test("zoom does nothing while something is dragged", async () => {
   assert.equal(await level(), 100);
 });
 
+// ---------------------------------------------------------------- arrow keys
+
+test("the arrow keys move and resize in smaller steps when zoomed in, and look the same on the screen", async () => {
+  const steps: Record<number, number[]> = { 25: [0.05, 0.01, 0.1, 0.02], 100: [0.05, 0.01, 0.1, 0.02], 200: [0.025, 0.005, 0.05, 0.01], 400: [0.013, 0.003, 0.026, 0.006] };
+  for (const [percent, [move, fine, resize, fineResize]] of Object.entries(steps)) {
+    await open(deck);
+    await onSlide("Card").click();
+    await zoomTo(Number(percent));
+    const { x: left } = await find("Card");
+    await press("ArrowRight");
+    near((await find("Card")).x - left, move, 0.0001, `arrow at ${percent}%`);
+    await press("Control+ArrowRight");
+    near((await find("Card")).x - left, move + fine, 0.0001, `Ctrl and arrow at ${percent}%`);
+    await press("Shift+ArrowRight");
+    near(await width("Card"), 2 + resize, 0.0001, `Shift and arrow at ${percent}%`);
+    await press("Control+Shift+ArrowRight");
+    near(await width("Card"), 2 + resize + fineResize, 0.0001, `Ctrl, Shift and arrow at ${percent}%`);
+  }
+});
+
+test("at 400%, several objects keep the space between them, and a held key is one step for Undo", async () => {
+  await onSlide("Card").click();
+  await onSlide("Title").click({ modifiers: ["Shift"] });
+  const places = async () => [await find("Card"), await find("Title")].map(({ x, y }) => [x, y]);
+  const before = await places();
+  await zoomTo(400);
+  for (let i = 0; i < 15; i++) await press("ArrowRight");
+  const now = await places();
+  near(now[0][0] - before[0][0], 15 * 0.013, 0.0001, "the way");
+  near(now[1][0] - now[0][0], before[1][0] - before[0][0], 0.0001, "the space between");
+  await undoButton().click();
+  assert.deepEqual(await places(), before);
+});
+
 // ---------------------------------------------------------------- snapping
 
 /** Scrolls so that the middle of an object is in the middle of the view. */

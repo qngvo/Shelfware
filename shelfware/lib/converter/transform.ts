@@ -44,9 +44,18 @@ export function moveTogether(
   );
 }
 
-/** The step of an arrow key. */
-export function nudgeBy(key: string, isFine: boolean): { dx: number; dy: number } {
-  const step = isFine ? FINE_NUDGE_IN : NUDGE_IN;
+/**
+ * The step of a key at this zoom. Zoomed in, it is less of the slide and looks the same on the screen, or an object
+ * would jump. It is a full number of `unitIn`: places have three decimals, and a rest would change the space
+ * between objects bit by bit.
+ */
+function keyStep(stepIn: number, zoom: number, unitIn: number): number {
+  return round3(Math.max(1, Math.round(stepIn / Math.max(1, zoom) / unitIn)) * unitIn);
+}
+
+/** The step of an arrow key. `zoom`: 1 is 100%. */
+export function nudgeBy(key: string, isFine: boolean, zoom = 1): { dx: number; dy: number } {
+  const step = keyStep(isFine ? FINE_NUDGE_IN : NUDGE_IN, zoom, 0.001);
   return {
     dx: key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0,
     dy: key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0,
@@ -95,13 +104,14 @@ export function resizeByKey(
   start: ElementBounds,
   key: string,
   isFine: boolean,
-  { minScale, keepRatio }: Pick<ResizeRules, 'minScale' | 'keepRatio'>
+  { minScale, keepRatio, zoom = 1 }: Pick<ResizeRules, 'minScale' | 'keepRatio'> & { zoom?: number }
 ): ElementBounds {
   const isWide = key === 'ArrowLeft' || key === 'ArrowRight';
   const size = isWide ? start.w : start.h;
   // A flat line has no height to change
   if (size <= 0) return start;
-  const by = (isFine ? FINE_KEY_RESIZE_IN : KEY_RESIZE_IN) * (key === 'ArrowRight' || key === 'ArrowUp' ? 1 : -1);
+  // Half of it goes to each side
+  const by = keyStep(isFine ? FINE_KEY_RESIZE_IN : KEY_RESIZE_IN, zoom, 0.002) * (key === 'ArrowRight' || key === 'ArrowUp' ? 1 : -1);
   const part = by / size;
   const change = (length: number, isChanged: boolean) => (isChanged ? (length * part) / 2 : 0);
   return resizeBox(start, 'se', change(start.w, isWide || Boolean(keepRatio)), change(start.h, !isWide || Boolean(keepRatio)), {

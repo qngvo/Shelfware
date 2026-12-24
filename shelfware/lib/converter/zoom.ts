@@ -2,7 +2,9 @@ import { clamp } from './convertUtils.ts';
 
 /** The rules for zoom and for scrolling the slide. All in pixels of the screen. Zoom never changes the slide itself. */
 
-/** 1 is the real size: 96 pixels for one inch. */
+/** At a zoom of 100%, as in PowerPoint. */
+export const PX_PER_IN = 96;
+/** 1 is the real size. */
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 4;
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];

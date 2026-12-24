@@ -117,6 +117,7 @@ import {
 } from '@/lib/converter/slideObjects';
 import { analyzeSlideWithVisionQa } from '@/lib/converter/slideSnapshot';
 import { moveTogether, nudgeBy } from '@/lib/converter/transform';
+import { PX_PER_IN } from '@/lib/converter/zoom';
 import {
   DEFAULT_OPTIONS,
   generateRecordId,
@@ -144,8 +145,6 @@ type PreviewMode = 'pptx' | 'compare' | 'html';
 const EXPORT_SETTINGS_STORAGE_KEY = 'shelfware_export_settings_v1';
 const PANEL_WIDTHS_STORAGE_KEY = 'shelfware_panel_widths_v1';
 const DRAFT_SAVE_DELAY_MS = 400;
-/** At a zoom of 100%, as in PowerPoint. */
-const PX_PER_IN = 96;
 
 /** The icons in the right-click menu. */
 const COMMAND_ICONS: Partial<Record<Command, LucideIcon>> = {
@@ -996,7 +995,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
         return true;
       case 'move':
       case 'moveFine': {
-        const { dx, dy } = nudgeBy(key, command === 'moveFine');
+        const { dx, dy } = nudgeBy(key, command === 'moveFine', slideViewRef.current?.zoomNow());
         handleApplyBatchBounds(moveTogether(selectedObjects, dx, dy, slideSize), held('move'));
         showSelection();
         return true;

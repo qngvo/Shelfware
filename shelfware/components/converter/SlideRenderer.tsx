@@ -39,6 +39,8 @@ export interface SlideView {
   /** The place and size that a text box needs for its text. It wraps at `maxWidthIn`. */
   measureText: (id: string, maxWidthIn: number) => Partial<TextElement> | null;
   resizeWithKey: (key: string, isFine: boolean, step: string) => void;
+  /** How large the slide is on the screen. 1 is 100%. */
+  zoomNow: () => number;
   focusObject: (id: string) => void;
   /** Where the selected objects are on the screen. A text counts by its letters: its box can be much wider. */
   selectionOnScreen: () => Box | null;
@@ -163,7 +165,7 @@ export function SlideRenderer({
     return () => ro.disconnect();
   }, [preset.viewportW, stageWidth]);
 
-  const { live, selecting, resized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, placeAt, neighborsOf } = useSlidePointer({
+  const { live, selecting, resized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, zoomNow, placeAt, neighborsOf } = useSlidePointer({
     slide,
     preset,
     slideRef: containerRef,
@@ -326,6 +328,7 @@ export function SlideRenderer({
       return start && content instanceof HTMLElement ? fitBoxToText(start, content, start.x + maxWidthIn) : null;
     },
     resizeWithKey,
+    zoomNow,
     focusObject: (id) => containerRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus(),
     selectionOnScreen,
     showSelection: () => {

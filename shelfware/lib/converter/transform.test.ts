@@ -46,6 +46,13 @@ test('an arrow key moves a small step, or a fine one', () => {
   assert.deepEqual(nudgeBy('ArrowUp', true), { dx: 0, dy: -0.01 });
 });
 
+test('zoomed in, an arrow key moves less of the slide, so it looks the same on the screen', () => {
+  assert.equal(nudgeBy('ArrowRight', false, 2).dx, 0.025);
+  assert.equal(nudgeBy('ArrowRight', false, 4).dx, 0.013);
+  assert.equal(nudgeBy('ArrowRight', true, 4).dx, 0.003);
+  for (const zoom of [0.25, 0.7, 1]) assert.equal(nudgeBy('ArrowRight', false, zoom).dx, 0.05, `never more than before, at ${zoom}`);
+});
+
 const start = { x: 2, y: 2, w: 4, h: 2 };
 const free = { minScale: { x: 0.02, y: 0.04 } };
 
@@ -80,6 +87,20 @@ test('an arrow key resizes from the middle: right is wider, up is taller', () =>
   assert.deepEqual(resizeByKey(start, 'ArrowLeft', false, free), { x: 2.05, y: 2, w: 3.9, h: 2 });
   assert.deepEqual(resizeByKey(start, 'ArrowUp', false, free), { x: 2, y: 1.95, w: 4, h: 2.1 });
   assert.deepEqual(resizeByKey(start, 'ArrowDown', true, free), { x: 2, y: 2.01, w: 4, h: 1.98 });
+});
+
+test('zoomed in, an arrow key resizes less, and there and back is the same place again', () => {
+  assert.deepEqual(resizeByKey(start, 'ArrowRight', false, { ...free, zoom: 2 }), { x: 1.975, y: 2, w: 4.05, h: 2 });
+  assert.deepEqual(resizeByKey(start, 'ArrowRight', false, { ...free, zoom: 0.5 }), { x: 1.95, y: 2, w: 4.1, h: 2 });
+  for (const zoom of [1.1, 1.5, 3, 4]) {
+    for (const isFine of [false, true]) {
+      let box = start;
+      for (let i = 0; i < 20; i++) box = resizeByKey(box, 'ArrowRight', isFine, { ...free, zoom });
+      assert.ok(Math.abs(box.x + box.w / 2 - 4) < 0.0001, `the middle stays, at ${zoom}`);
+      for (let i = 0; i < 20; i++) box = resizeByKey(box, 'ArrowLeft', isFine, { ...free, zoom });
+      assert.deepEqual(box, start, `at ${zoom}`);
+    }
+  }
 });
 
 test('an arrow key keeps the proportions of a picture, larger and smaller', () => {
