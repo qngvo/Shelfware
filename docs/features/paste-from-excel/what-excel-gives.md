@@ -4,7 +4,7 @@
 
 ## What a web page gets from copied cells
 
-Four things: plain text (tabs between cells), HTML, rich text (RTF), and a picture of the cells. All hold **only the number as Excel shows it**. The full number is not in the text or in the HTML (looked for and not found). Excel also puts formats with the full values on the clipboard, but Chrome does not pass them to a web page.
+Four things: plain text (tabs between cells), HTML, rich text (RTF), and a picture of the cells. All hold **only the number as Excel shows it**. The full number is not in the text, the HTML or the rich text (looked for and not found). It is on the clipboard in a format of its own (`XML Spreadsheet`), but Chrome does not pass that one to a web page.
 
 | Cell in Excel | Plain text | HTML |
 |---|---|---|
@@ -16,6 +16,7 @@ Four things: plain text (tabs between cells), HTML, rich text (RTF), and a pictu
 | 123456789012 with no format | `1.23457E+11` | not looked at |
 | −12.5 with the format "red, no minus sign" | **`12.5`** | `12.5` in red, format code `0.0;[Red]0.0` |
 | −7.5 with a format that drops the minus sign | **`7.5`** | `7.5`, format code `0.0;0.0` |
+| One column, or one cell | **no tab at all**, only line ends | a table |
 | Error | `#DIV/0!` | `#DIV/0!` |
 | Number hidden by format `;;;` | empty | empty |
 | Two lines in one cell | in quotes: `"FY24⏎actual"` | with a line break |
@@ -38,6 +39,7 @@ So neither of the two can be trusted alone. The text has the right numbers. The 
 
 ## What Shelfware does today
 
-- Cells from Excel on the slide: refused, with a message.
+- Cells from Excel on the slide: refused, with a message. Not so for one column: it has no tab, so by the code it lands as loose text (read in the code, not tried).
+- Several cells pasted while typing in a text box: they land as loose text (read in the code, not tried).
 - Cells from Excel on selected table cells: refused, with the same message.
 - Ctrl+C or Ctrl+X on selected table cells: takes nothing, and says so.
