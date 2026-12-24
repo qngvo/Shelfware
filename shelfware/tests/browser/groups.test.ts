@@ -197,10 +197,11 @@ test("a table cannot be in a group, and the app says so from the keys, the menu 
   await nothingGrouped();
 });
 
-test("while the original HTML is shown, Ctrl+G changes nothing behind it", async () => {
+test("while the original HTML is shown, neither Ctrl+G nor the button changes anything behind it", async () => {
   await pickCard();
   await page.getByText("Original", { exact: true }).click();
   await press("Control+g");
+  await panelButton("Group").click();
   assert.equal(await undoButton().isDisabled(), true);
 });
 

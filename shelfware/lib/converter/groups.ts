@@ -79,7 +79,12 @@ export function selectInList(elements: SlideElement[], ids: string[], id: string
 export function selectedUnits(elements: SlideElement[], ids: string[]): SlideElement[][] {
   const chosen = elements.filter((el) => ids.includes(el.id));
   if (groupEntered(elements, ids)) return chosen.map((el) => [el]);
-  return [...Map.groupBy(chosen, (el) => outerGroup(el) ?? el.id).values()];
+  const units = new Map<string, SlideElement[]>();
+  for (const el of chosen) {
+    const name = outerGroup(el) ?? el.id;
+    units.set(name, [...(units.get(name) ?? []), el]);
+  }
+  return [...units.values()];
 }
 
 /** As in PowerPoint, some objects of a group cannot become a group in it. */

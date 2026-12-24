@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Building (steps 1, 2 and 3 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** steps 1, 2 and 3 merged
+**Status:** Waiting for merge (step 4; steps 1, 2 and 3 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** `feature/groups`
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -38,6 +38,13 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — Pictures: PNG and GIF stay as they are, all others are drawn again. PNG and GIF of more than 4000 pixels too. PowerPoint ignores the note "turn me" in a phone photo, so the photo would lie on its side in the file (checked in desktop PowerPoint). Engineering.
 - 2026-12-23 — Tab goes to the next object only when one is selected. Else it goes through the buttons of the page, for people who use no mouse. In the last cell of a table, Tab stays there. Engineering.
 - 2026-12-23 — A chart on the slide has no white background any more, and the hole of a doughnut is open: the file never had them. With layer order it began to matter, because the slide hid what PowerPoint shows. Engineering.
+- 2026-12-23 — A group has no record of its own: each object names the groups it is in, from the outermost to the innermost. So a group cannot exist without objects, its frame is always right, and a deck saved before needs no change. Engineering.
+- 2026-12-23 — Groups follow desktop PowerPoint, which was asked for each case: groups inside groups are possible and Ungroup opens only the outer one; a group with one object left is no group any more; a new group lies where its topmost object was; an object in a group changes its order only inside the group; a copy with Ctrl+D stays in the group; a part of a group cannot be grouped again; a group is aligned as one object. Engineering.
+- 2026-12-23 — Hidden objects stay in their group and go along with it, but set no frame and no limit: nobody can see them, and the file does not have them. PowerPoint counts them in the frame. Engineering.
+- 2026-12-23 — A second click goes straight to the object, also through inner groups. A part of a group is never selected together with something else: then the whole group is. Engineering.
+- 2026-12-23 — A selected group has the blue frame of a selected object, once around all of it. While the user works inside, the dashed frame that several objects have goes around the group. Engineering.
+- 2026-12-23 — Group and Ungroup are shown only where one of them does something. If a table is selected too, nothing is grouped and a message says why. Engineering.
+- 2026-12-23 — One object of a group, pasted with Ctrl+V, is on its own. Not checked in PowerPoint. Engineering.
 
 ## Progress
 - 2026-12-23 — Gap analysis written — proof: each interaction tried in the running app with real mouse and keyboard events (Chrome), for every object type. 24 gaps are P0; 6 of them are faults in tools that exist.
@@ -47,20 +54,23 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — The selection box takes what it touches — proof: 3 tests of the full app and 2 for the rule, seen failing first; all 285 checks pass; tried on the KPI slide in the running app.
 - 2026-12-23 — Step 3 built: gaps C1, C2, C3, N1, G2, M1, V3 closed. With it: text from outside, Tab, F2, resize with Shift+arrow, copy to a second tab — proof: 57 tests of the full app (`tests/browser/copy-paste-order.test.ts`), 49 of them seen failing first, 8 guard what already worked; new tests for the rules; `npm run check` in parts, all 371 pass; tried in the running app with its real look, also at phone size.
 - 2026-12-23 — Pasted logo, dropped phone photo, new text box, pasted text, copied card, copied table and changed layer order look the same in desktop PowerPoint. Found on the way and fixed: white behind charts (see Decisions), and a line break from PowerPoint, pasted while typing, that made the exported file invalid.
-- Unproven: Safari, Firefox, Mac, real client decks.
+- 2026-12-23 — Step 4 built: gap G1 closed. A KPI card moves, resizes, copies and changes its order as one, and one number in it can still be corrected — proof: 28 tests of the full app (`tests/browser/groups.test.ts`), 26 of them seen failing first, 2 guard what already worked; tests for the rules and for the file; `npm run check` in parts, all 447 pass; tried in the running app with its real look, with mouse and finger.
+- 2026-12-23 — Desktop PowerPoint opens the file without a repair, sees each group, moves it as one and ungroups it. The slide looks the same before and after. Tried with groups in groups, over the left and top edge, with a chart, flat lines, a gradient with a border, and hidden objects. Slide and PowerPoint compared side by side: the same.
+- Unproven: Safari, Firefox, Mac, real client decks. For groups also: a change by the AI to objects in a group (the rule behind it is tested, the chat was not).
 
 ## Known and open
 - A font list that is opened with the mouse and closed without a choice keeps the arrow keys until the next click.
 
 
 ## Open questions
-- Cards arrive from the HTML as groups (spec, section 9, C)? After step 4. — user.
+- Cards arrive from the HTML as groups (spec, section 9, C)? Groups work now, so this can be decided. — user.
+- May this line go into `.claude/rules/deck.md`? "**Groups live in `groups.ts`.** An object names its groups in `groups`. Code that turns an object into another kind keeps them with `placeOf`, copies go through `copyOf`, and what a click selects comes from `selectByClick`." — user.
 
 ## Next step
-Step 4: groups (spec, section 8). Start with its plan.
+The user's yes to merge step 4, and the answer to the open question above. Then step 5: zoom (spec, section 8). Start with its plan.
 
 ## Where it lives
-- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`
-- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `slideObjects.ts` (layer order, copies, new objects), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `shelfware/components/converter/useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts`, `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
-- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `shelfware/tests/browser/app.test.ts`, `several-objects.test.ts` and `copy-paste-order.test.ts` (these three run the full app)
+- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`
+- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `groups.ts` (who belongs together, what a click selects), `slideObjects.ts` (layer order, copies, new objects, group and ungroup), `pptxGroups.ts` (groups in the file), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `shelfware/components/converter/useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts`, `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
+- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `groups.test.ts`, `pptxGroups.test.ts`, `shelfware/tests/browser/app.test.ts`, `several-objects.test.ts`, `copy-paste-order.test.ts` and `groups.test.ts` (these four run the full app)
 - Patterns set here: `.claude/rules/deck.md`

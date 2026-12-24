@@ -2128,7 +2128,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         onDistributeSelected={handleDistributeSelected}
                         onAutoAlignAndDistribute={handleAutoAlignAndDistribute}
                         onChangeOrder={changeSelectedOrder}
-                        onGroup={changeGroups}
+                        onGroup={(command) => void run(command)}
                       />
                     ) : (
                       <EditorChatPanel
