@@ -97,6 +97,8 @@ import {
   wholeGroups,
 } from '@/lib/converter/groups';
 import { pasteText as pasteIntoText } from '@/lib/converter/paragraphs';
+import { pasteNote, REFUSED, type PasteNote } from '@/lib/converter/pasteNote';
+import type { CellBlock } from '@/lib/converter/readCells';
 import { COMMANDS, commandFor, focusOf, keysOf, type Command } from '@/lib/converter/shortcuts';
 import {
   addOnTop,
@@ -292,6 +294,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
   const [exportError, setExportError] = useState<string | null>(null);
   /** Why a command did nothing, such as Paste with nothing to paste. Goes away on its own. */
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** What came in with the last paste of cells. `about`: the object that has them. Without it, there is nothing to say. */
+  const [pasted, setPasted] = useState<(PasteNote & { about: string }) | null>(null);
 
   const [savedDecks, setSavedDecks] = useState<SavedDeckRecord[]>([]);
   const [activeDeckId, setActiveDeckId] = useState<string | null>(initial.activeDeckId);
@@ -577,6 +581,11 @@ function Converter({ initial }: { initial: StoredDraft }) {
     const t = window.setTimeout(() => setRefusal(null), 7000);
     return () => window.clearTimeout(t);
   }, [refusal]);
+  useEffect(() => {
+    if (!pasted || pasted.isRisk) return;
+    const t = window.setTimeout(() => setPasted(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [pasted]);
 
   const activeSlide = slides[activeSlideIndex] || null;
   const summary = useMemo(() => computeDeckSummary(slides), [slides]);
@@ -600,6 +609,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
       const next = go(slideHistory);
       if (next === slideHistory) return;
       qaRunIdRef.current += 1;
+      setPasted(null);
       setSlideHistory(next);
       const { slideIndex, elementIds } = placeOfChange(slideHistory.present, next.present, activeSlideIndex);
       setActiveSlideIndex(slideIndex);
@@ -877,6 +887,19 @@ function Converter({ initial }: { initial: StoredDraft }) {
       const others = elements.filter((el) => el.id !== box.id);
       return addOnTop(others, freePlace([placed], others.filter((el) => !el.hidden), slideSize));
     }, step);
+    return box.id;
+  };
+
+  const pasteCells = (block: CellBlock) => {
+    setRefusal(null);
+    // One number alone is no table
+    if (block.cells.length === 1) {
+      const id = pasteText(plainText(block.cells[0].runs));
+      const note = pasteNote(block);
+      setPasted(note.isRisk ? { ...note, about: id } : null);
+      return;
+    }
+    setRefusal(REFUSED.mismatch);
   };
 
   const addPictures = async (files: File[], middle?: { x: number; y: number } | null) => {
@@ -895,6 +918,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     onCut: handleDeleteSelected,
     onPaste: (objects) => addObjects(copyOf(objects)),
     onPasteText: pasteText,
+    onPasteCells: pasteCells,
     // The browser calls every screenshot "image.png"
     onPastePictures: (files) => void addPictures(files.map((file) => (file.name === 'image.png' ? new File([file], '', { type: file.type }) : file))),
     onRefuse: setRefusal,
@@ -1375,6 +1399,9 @@ function Converter({ initial }: { initial: StoredDraft }) {
     </div>
   );
 
+  const pastedNote = pasted && slides.some((slide) => slide.elements.some((el) => el.id === pasted.about)) ? pasted : null;
+  const problem = exportError || parseError || refusal || (pastedNote?.isRisk && pastedNote.text);
+
   return (
     <div
       className="flex min-h-screen flex-col overflow-x-hidden bg-[#f4f6f9] text-slate-900 lg:h-screen lg:overflow-hidden"
@@ -1487,22 +1514,22 @@ function Converter({ initial }: { initial: StoredDraft }) {
       </header>
 
       {/* Inline feedback banner for export or errors */}
-      {(exportNotice || exportError || parseError || refusal) && (
+      {(problem || pastedNote || exportNotice) && (
         <div
-          role={exportError || parseError || refusal ? 'alert' : 'status'}
+          role={problem ? 'alert' : 'status'}
           className={`flex items-center justify-between gap-4 border-b px-5 py-2 text-xs font-medium ${
-            exportError || parseError || refusal
+            problem
               ? 'border-red-200 bg-red-50 text-red-800'
               : 'border-emerald-200 bg-emerald-50 text-emerald-900'
           }`}
         >
           <div className="flex items-center gap-2">
-            {exportError || parseError || refusal ? (
+            {problem ? (
               <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />
             ) : (
               <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
             )}
-            <span>{exportError || parseError || refusal || exportNotice}</span>
+            <span className="whitespace-pre-line">{problem || pastedNote?.text || exportNotice}</span>
           </div>
           <button
             type="button"
@@ -1510,6 +1537,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
               setExportError(null);
               setParseError(null);
               setRefusal(null);
+              setPasted(null);
               setExportNotice(null);
             }}
             className="text-current underline whitespace-nowrap"

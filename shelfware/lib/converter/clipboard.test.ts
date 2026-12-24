@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
 import { TICKET_TYPE, readClipboard, wordsOf } from './clipboard.ts';
 import type { SlideElement, TextElement } from './types.ts';
+
+globalThis.DOMParser = new JSDOM().window.DOMParser;
 
 const clipboard = (content: Record<string, string>, files: Array<{ name: string; type: string }> = []) =>
   ({ getData: (type: string) => content[type] ?? '', files: files as unknown as FileList });
@@ -22,11 +25,22 @@ test('only signs that a file can hold come in', () => {
   assert.deepEqual(readClipboard(clipboard({ 'text/plain': '\u0000Net\u000bdebt\r\n2.4x\u0007\r\n\r\n' })), { kind: 'text', text: 'Net\ndebt\n2.4x' });
 });
 
-test('cells are seen as a table, one single cell is text', () => {
+test('cells from Excel are read, and nothing comes in when they cannot be trusted', () => {
   const html = '<table><tr><td>Revenue</td><td>57.9</td></tr></table>';
-  assert.deepEqual(readClipboard(clipboard({ 'text/plain': 'Revenue\t57.9\r\n', 'text/html': html })), { kind: 'table' });
-  assert.deepEqual(readClipboard(clipboard({ 'text/plain': '57.9\r\n', 'text/html': '<table><td>57.9</td></table>' })), { kind: 'text', text: '57.9' });
+  const png = { name: 'image.png', type: 'image/png' };
+  const cells = readClipboard(clipboard({ 'text/plain': 'Revenue\t57.9\r\n', 'text/html': html }, [png]));
+  assert.ok(cells?.kind === 'cells');
+  assert.deepEqual([cells.block.rows, cells.block.cols], [1, 2]);
+  const one = readClipboard(clipboard({ 'text/plain': '57.9\r\n', 'text/html': '<table><td>57.9</td></table>' }));
+  assert.ok(one?.kind === 'cells' && one.block.cells.length === 1);
+  assert.deepEqual(readClipboard(clipboard({ 'text/plain': 'Revenue\t61.1\r\n', 'text/html': html }, [png])), { kind: 'refused', why: 'mismatch' });
   assert.deepEqual(readClipboard(clipboard({ 'text/plain': '1.\tBackground' })), { kind: 'text', text: '1.\tBackground' });
+});
+
+test('empty cells do not come in as the white picture that Excel sends with them', () => {
+  const png = { name: 'image.png', type: 'image/png' };
+  const empty = clipboard({ 'text/plain': '\r\n\r\n', 'text/html': '<table><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table>' }, [png]);
+  assert.deepEqual(readClipboard(empty), { kind: 'refused', why: 'empty' });
 });
 
 test('other programs get the words of the text boxes, from back to front', () => {

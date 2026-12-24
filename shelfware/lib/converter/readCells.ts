@@ -136,7 +136,8 @@ function splitText(text: string, wanted: Array<Array<string | null>>): string[][
 
 type Look = Record<string, string>;
 
-const isFigure = (word: string) => {
+/** A number with what stands around it, such as (3.0), $18.4M, 7.5x or Dec-26. Not a word with a number in it. */
+export const isFigure = (word: string): boolean => {
   const letters = word.match(/\p{L}+/gu) ?? [];
   return /[\d\u2013\u2014-]/.test(word) && letters.length <= 2 && letters.every((group) => group.length <= 3);
 };

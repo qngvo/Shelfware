@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { readClipboard, TICKET_TYPE, wordsOf } from '@/lib/converter/clipboard';
+import { REFUSED } from '@/lib/converter/pasteNote';
+import type { CellBlock } from '@/lib/converter/readCells';
 import { focusOf } from '@/lib/converter/shortcuts';
 import { getActiveRepository } from '@/lib/converter/storageRepository';
 import type { SlideElement } from '@/lib/converter/types';
@@ -12,6 +14,8 @@ interface ObjectClipboardOptions {
   onCut: () => void;
   onPaste: (objects: SlideElement[]) => void;
   onPasteText: (text: string) => void;
+  /** Cells from Excel. */
+  onPasteCells: (block: CellBlock) => void;
   onPastePictures: (files: File[]) => void;
   /** Nothing happened. Tells the user why. */
   onRefuse: (message: string) => void;
@@ -24,7 +28,7 @@ const isWithWords = () => ['text', 'typing', 'choice'].includes(focusOf(document
  * Copy, cut and paste of objects. It uses the events of the browser and not `navigator.clipboard`, which would ask
  * the user for permission. Gives back the same three actions for the menu.
  */
-export function useObjectClipboard({ isOn, objects, onCut, onPaste, onPasteText, onPastePictures, onRefuse }: ObjectClipboardOptions) {
+export function useObjectClipboard({ isOn, objects, onCut, onPaste, onPasteText, onPasteCells, onPastePictures, onRefuse }: ObjectClipboardOptions) {
   /** The last copy of this tab. `isLatest`: nothing else can have come into the clipboard since then. */
   const copied = useRef<{ ticket: string; objects: SlideElement[]; isLatest: boolean } | null>(null);
   const forgetLatest = () => {
@@ -55,9 +59,9 @@ export function useObjectClipboard({ isOn, objects, onCut, onPaste, onPasteText,
       e.preventDefault();
       if (content.kind === 'text') onPasteText(content.text);
       else if (content.kind === 'pictures') onPastePictures(content.files);
-      else if (content.kind === 'table') {
-        onRefuse('Cells from another program cannot be pasted as a table yet. A screenshot of them can be pasted as a picture.');
-      } else if (content.ticket === copied.current?.ticket) onPaste(copied.current.objects);
+      else if (content.kind === 'cells') onPasteCells(content.block);
+      else if (content.kind === 'refused') onRefuse(REFUSED[content.why]);
+      else if (content.ticket === copied.current?.ticket) onPaste(copied.current.objects);
       else {
         void getActiveRepository()
           .loadCopied(content.ticket)

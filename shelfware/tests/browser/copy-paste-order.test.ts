@@ -534,10 +534,10 @@ test("a long text wraps and stays on the slide", async () => {
   assert.ok(x >= 0 && y >= 0 && x + w <= 13.34 && y + h <= 7.5 && w > 5 && h > 0.9, `${[x, y, w, h]}`);
 });
 
-test("cells from Excel are not pasted as loose numbers", async () => {
+test("cells whose text and HTML differ are not pasted as loose numbers", async () => {
   await copyOutside({ plain: "Revenue\t57.9\r\nEBITDA\t13.9\r\n", html: "<table><tr><td>Revenue</td><td>57.9</td></tr></table>", png: { width: 100, height: 40 } });
   await press("Control+v");
-  assert.match((await message()) ?? "", /cannot be pasted as a table yet/);
+  assert.match((await message()) ?? "", /could not be read with certainty/);
   assert.equal((await elements()).length, 5);
 });
 

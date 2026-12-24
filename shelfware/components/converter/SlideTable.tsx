@@ -517,7 +517,7 @@ export function SlideTable({
     const onClipboard = (e: ClipboardEvent) => {
       if (document.activeElement?.closest('input, textarea, select, [contenteditable], [data-right-click-menu]')) return;
       const isPaste = e.type === 'paste';
-      if (isPaste ? !e.clipboardData || readClipboard(e.clipboardData)?.kind !== 'text' : String(window.getSelection())) return;
+      if (isPaste ? !e.clipboardData || !['text', 'cells'].includes(readClipboard(e.clipboardData)?.kind ?? '') : String(window.getSelection())) return;
       e.preventDefault();
       e.stopPropagation();
       onRefuse?.(
