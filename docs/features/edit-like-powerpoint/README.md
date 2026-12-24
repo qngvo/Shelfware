@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Building (steps 1 to 4 of 7 are merged, step 5 waits for merge) · **Updated:** 2026-12-23 · **Branch:** `feature/zoom` (step 5)
+**Status:** Building (steps 1 to 5 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** steps 1 to 5 merged
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -78,7 +78,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 
 
 ## Next step
-Merge step 5 after the user's yes. Then step 6: words in a text box (spec, section 8). Start with its plan.
+Step 6: words in a text box (spec, section 8). Start with its plan.
 
 ## Where it lives
 - Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`
