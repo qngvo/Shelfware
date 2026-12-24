@@ -1,4 +1,5 @@
 import {
+  createContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -28,6 +29,9 @@ import {
 import { isDragging, trackPointer } from './trackPointer';
 
 export type ZoomCommand = Extract<Command, 'zoomIn' | 'zoomOut' | 'zoomFit'>;
+
+/** How wide the stage draws the slide now. What is in it needs this in the same drawing, not one later. */
+export const StageWidth = createContext(0);
 
 export interface StageView {
   /** `around`: what is selected, on the screen. It stays in view. Without it, the middle of the view stays. */
@@ -67,8 +71,8 @@ export function SlideStage({ ref, full, isZoomable, head, children, onPointerDow
   /** null: Fit. */
   const [zoom, setZoom] = useState<number | null>(null);
   const layout = useMemo(() => layoutStage(room, full, zoom), [room, full, zoom]);
-  /** Several turns of the wheel can come before the next drawing. `place`: the point of the slide at the top left of the area. */
-  const now = useRef<{ scale: number; place: Point }>({ scale: 1, place: { x: 0, y: 0 } });
+  /** `place`: the point of the slide at the top left of the area. */
+  const now = useRef({ scale: 1, place: { x: 0, y: 0 }, at: layout.at });
 
   useLayoutEffect(() => {
     const [roomEl, headEl] = [roomRef.current, headRef.current];
@@ -95,8 +99,8 @@ export function SlideStage({ ref, full, isZoomable, head, children, onPointerDow
   const readPlace = () => {
     const area = areaRef.current;
     if (!area) return;
-    const reached = { x: area.scrollLeft - layout.at.x, y: area.scrollTop - layout.at.y };
-    const { place } = now.current;
+    const { place, at } = now.current;
+    const reached = { x: area.scrollLeft - at.x, y: area.scrollTop - at.y };
     // The browser scrolls full pixels. Smaller differences are kept, or they would add up
     now.current.place = {
       x: Math.abs(reached.x - place.x) >= 1 ? reached.x : place.x,
@@ -107,17 +111,19 @@ export function SlideStage({ ref, full, isZoomable, head, children, onPointerDow
     const area = areaRef.current;
     if (!area) return;
     now.current.scale = layout.scale;
+    now.current.at = layout.at;
     area.scrollLeft = layout.at.x + now.current.place.x;
     area.scrollTop = layout.at.y + now.current.place.y;
     readPlace();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- scrolls only when the layout changes
   }, [layout, isZoomable]);
 
   /** `point`: what stays where it is, from the top left of the area. */
   const zoomTo = (next: number | null, point: Point) => {
     const scale = next ?? layoutStage(room, full, null).scale;
-    now.current = { scale, place: keepPoint(now.current.place, point, scale / now.current.scale) };
-    setZoom(next);
+    now.current.place = keepPoint(now.current.place, point, scale / now.current.scale);
+    now.current.scale = scale;
+    // At once: with the next turn of the wheel in the same frame, the slide would still draw itself in the last size
+    flushSync(() => setZoom(next));
   };
 
   // ---------------------------------------------------------------- moving the slide with the mouse
@@ -198,8 +204,9 @@ export function SlideStage({ ref, full, isZoomable, head, children, onPointerDow
         { left: point.x - half.x, top: point.y - half.y, right: point.x + half.x, bottom: point.y + half.y },
         { left: 0, top: 0, right: area.clientWidth, bottom: area.clientHeight }
       );
-      const { place } = now.current;
-      now.current.place = { x: place.x + by.x, y: place.y + by.y };
+      area.scrollBy(by.x, by.y);
+      // The browser tells about it later, and the next key can come first
+      readPlace();
     },
     zoomWithWheel: (e) => {
       const area = areaRef.current;
@@ -240,10 +247,10 @@ export function SlideStage({ ref, full, isZoomable, head, children, onPointerDow
   );
   return (
     <div ref={roomRef} className={PLACE} style={{ position: 'relative', display: 'flow-root', overflow: 'clip' }}>
-      {/* As tall as the slide at Fit. Where the page scrolls, on a phone, this gives the area its height at every zoom */}
+      {/* As tall as the slide at Fit, and a pixel for rounding. Where the page scrolls, on a phone, this gives the area its height at every zoom */}
       <div
         aria-hidden="true"
-        style={{ visibility: 'hidden', aspectRatio: `${full.w} / ${full.h}`, marginTop: room.head, marginBottom: Math.max(0, CONTROL_ROOM_PX - room.pad) }}
+        style={{ visibility: 'hidden', aspectRatio: `${full.w} / ${full.h}`, marginTop: room.head, marginBottom: Math.max(0, CONTROL_ROOM_PX - room.pad) + 1 }}
       />
       <div
         ref={areaRef}
@@ -268,7 +275,7 @@ export function SlideStage({ ref, full, isZoomable, head, children, onPointerDow
           </div>
           <div style={{ width: sheet.w, height: sheet.h, display: 'grid', placeItems: 'center' }}>
             {/* Not before the room is known, or the slide would first be drawn in a wrong size */}
-            <div style={{ width: slide.w }}>{room !== NO_ROOM && children}</div>
+            <div style={{ width: slide.w }}>{room !== NO_ROOM && <StageWidth value={slide.w}>{children}</StageWidth>}</div>
           </div>
         </div>
       </div>

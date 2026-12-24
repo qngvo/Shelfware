@@ -197,6 +197,16 @@ test("the place and size at a drag can be read at every zoom", async () => {
       during: async () => near((await boxOf(page.getByTestId("live-bounds-readout"))).height, 20, 5, `height at ${percent}%`),
     });
   }
+  // The table is much wider than the view
+  await onSlide("Table").click();
+  await zoomTo(400);
+  await scrollTo(0, await stage().evaluate((el) => el.scrollTop));
+  await dragBy(centerOf(await boxOf(page.getByRole("button", { name: "Select or move the table" }))), 20, 0, {
+    during: async () => {
+      const [label, view] = [await boxOf(page.getByTestId("live-bounds-readout")), await boxOf(stage())];
+      assert.ok(label.left >= view.left && label.right <= view.right && label.bottom <= view.bottom, JSON.stringify([label, view]));
+    },
+  });
 });
 
 test("the right-click menu opens at the mouse, and is about the place on the slide", async () => {
@@ -392,4 +402,37 @@ test("on a phone the slide is zoomed inside its own area, which does not get tal
   const [x] = await placeAt(...(await middle()));
   assert.ok(x > 0 && x < 13.4);
   assert.equal(await width("Card"), 2);
+});
+
+test("a swipe on an object scrolls and selects nothing. A tap selects it, and then the finger moves it", async () => {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: string, points: Array<{ x: number; y: number }>) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: points });
+  const swipe = async ([x, y]: [number, number], dx: number, dy: number) => {
+    await touch("touchStart", [{ x, y }]);
+    for (let i = 1; i <= 8; i++) {
+      await touch("touchMove", [{ x: x + (dx * i) / 8, y: y + (dy * i) / 8 }]);
+      await page.waitForTimeout(16);
+    }
+    await touch("touchEnd", []);
+    await page.waitForTimeout(300);
+    await settled();
+  };
+  await onSlide("Card").click();
+  await zoomTo(300);
+  await press("Escape");
+  const card = async () => centerOf(await boxOf(onSlide("Card")));
+  const before = await slideBox();
+  await swipe(await card(), -80, 0);
+  assert.ok(before.left - (await slideBox()).left > 40, "the slide scrolled");
+  assert.deepEqual(await selected(), []);
+
+  const [x, y] = await card();
+  await touch("touchStart", [{ x, y }]);
+  await touch("touchEnd", []);
+  await page.waitForTimeout(100);
+  assert.deepEqual(await selected(), ["Card"]);
+  await swipe(await card(), 60, 90);
+  near((await find("Card")).y, 1 + 90 / 288, 0.13, "moved by the finger");
+  assert.ok(await isInView("Card"));
+  await cdp.detach();
 });

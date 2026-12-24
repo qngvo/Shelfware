@@ -1,5 +1,5 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { useContext, useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
+import { createPortal } from 'react-dom';
 import { ASPECT_PRESETS, rgbToCss, round2 } from '@/lib/converter/convertUtils';
 import {
   computeSelectionBounds,
@@ -14,11 +14,12 @@ import { previewFontStack } from '@/lib/converter/fonts';
 import { groupEntered, selectByClick, selectedUnits } from '@/lib/converter/groups';
 import { focusOf } from '@/lib/converter/shortcuts';
 import { drawOrder } from '@/lib/converter/slideObjects';
-import type { Box } from '@/lib/converter/zoom';
+import { CONTROL_ROOM_PX, type Box } from '@/lib/converter/zoom';
 import { ChartPreview } from './ChartPreview';
 import { RightClickMenu, type MenuItem } from './RightClickMenu';
-import { showInArea } from './scrollArea';
+import { scrollAreaOf, showInArea, visibleBox } from './scrollArea';
 import { SlideTable } from './SlideTable';
+import { StageWidth } from './SlideStage';
 import { SlideTextEditor } from './SlideTextEditor';
 import { useSlidePointer } from './useSlidePointer';
 import type {
@@ -39,7 +40,7 @@ export interface SlideView {
   measureText: (id: string, maxWidthIn: number) => Partial<TextElement> | null;
   resizeWithKey: (key: string, isFine: boolean, step: string) => void;
   focusObject: (id: string) => void;
-  /** Where the frame around the selected objects is on the screen. */
+  /** Where the selected objects are on the screen. A text counts by its letters: its box can be much wider. */
   selectionOnScreen: () => Box | null;
   /** Scrolls until the selected objects can be seen. */
   showSelection: () => void;
@@ -137,7 +138,10 @@ export function SlideRenderer({
   const preset = ASPECT_PRESETS[aspectRatio] || ASPECT_PRESETS['16:9'];
   const containerRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
+  /** The place and size of what is dragged. */
+  const readoutRef = useRef<HTMLSpanElement>(null);
   const [scale, setScale] = useState(0.5);
+  const stageWidth = useContext(StageWidth);
   const [typing, setTyping] = useState<TypingSession | null>(null);
   const [isTableBusy, setIsTableBusy] = useState(false);
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; subject: MenuSubject; place: { x: number; y: number } | null } | null>(null);
@@ -154,13 +158,12 @@ export function SlideRenderer({
       if (w > 0) setScale(w / preset.viewportW);
     };
     update();
-    // At once: with a new zoom, the slide must not be drawn in its old size first
-    const ro = new ResizeObserver(() => flushSync(update));
+    const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [preset.viewportW]);
+  }, [preset.viewportW, stageWidth]);
 
-  const { live, selecting, resized, startMove, startResize, startSelecting, resizeWithKey, placeAt, neighborsOf } = useSlidePointer({
+  const { live, selecting, resized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, placeAt, neighborsOf } = useSlidePointer({
     slide,
     preset,
     slideRef: containerRef,
@@ -222,6 +225,14 @@ export function SlideRenderer({
         borderRadius: radius > 0 ? `${radius + gap}px` : '',
       });
     }
+    // Under the object, but never out of view: zoomed in, an object can be larger than what is shown
+    const label = readoutRef.current;
+    const object = label?.parentElement?.getBoundingClientRect();
+    if (!label || !object || !containerRef.current) return;
+    const view = visibleBox(scrollAreaOf(containerRef.current));
+    const [from, to] = [Math.max(object.left, view.left), Math.min(object.right, view.right)];
+    label.style.left = `${(from + to - label.offsetWidth) / 2 - object.left}px`;
+    label.style.top = `${Math.min(object.bottom + 10, view.bottom - CONTROL_ROOM_PX - label.offsetHeight) - object.top}px`;
   });
 
   const beginTyping = (start: TextElement, at: Pick<TypingSession, 'id' | 'point'>) => {
@@ -294,8 +305,9 @@ export function SlideRenderer({
 
   const selectionOnScreen = (): Box | null => {
     const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect || !selectionFrame) return null;
-    const { x, y, w, h } = selectionFrame;
+    const frame = computeSelectionBounds(visibleBoxes().filter((box) => selectedElementIds.includes(box.id)));
+    if (!rect || !frame) return null;
+    const { x, y, w, h } = frame;
     const [perX, perY] = [rect.width / preset.widthIn, rect.height / preset.heightIn];
     return { left: rect.left + x * perX, top: rect.top + y * perY, right: rect.left + (x + w) * perX, bottom: rect.top + (y + h) * perY };
   };
@@ -826,9 +838,10 @@ export function SlideRenderer({
 
               {live && (
                 <span
+                  ref={readoutRef}
                   data-testid="live-bounds-readout"
-                  className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[3px] bg-slate-900 px-1.5 py-px font-mono text-[11px] text-white shadow-md tabular-nums"
-                  style={{ bottom: -28 }}
+                  className="whitespace-nowrap rounded-[3px] bg-slate-900 px-1.5 py-px font-mono text-[11px] text-white shadow-md tabular-nums"
+                  style={{ position: 'absolute' }}
                 >
                   {round2(b.x)}&quot;, {round2(b.y)}&quot; · {round2(b.w)} × {round2(b.h)}&quot;
                 </span>

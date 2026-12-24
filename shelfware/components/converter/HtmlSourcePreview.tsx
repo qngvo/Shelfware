@@ -1,7 +1,7 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ASPECT_PRESETS, computeSlideFitTransform, stripScriptsFromHtml } from '@/lib/converter/convertUtils';
 import type { AspectRatioKey } from '@/lib/converter/types';
+import { StageWidth } from './SlideStage';
 
 interface HtmlSourcePreviewProps {
   rawHtml: string;
@@ -25,6 +25,7 @@ export function HtmlSourcePreview({
   const containerRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(0.5);
+  const stageWidth = useContext(StageWidth);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -34,11 +35,10 @@ export function HtmlSourcePreview({
       if (w > 0) setScale(w / preset.viewportW);
     };
     update();
-    // At once, or a new zoom would first show the old size
-    const ro = new ResizeObserver(() => flushSync(update));
+    const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [preset.viewportW]);
+  }, [preset.viewportW, stageWidth]);
 
   const applySlideFit = useCallback(() => {
     const iframe = iframeRef.current;

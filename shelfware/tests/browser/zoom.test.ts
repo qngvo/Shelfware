@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  at, boxOf, canvas, deck, dragBy, find, isInView, level, middle, near, onSlide, open, page, placeAt, press, scrollTo, selected, settled, shape, slide, slideBox, slides, stage, undoButton, wasLeftToBrowser, wheelAt, zoomButton, zoomTo,
+  at, boxOf, canvas, deck, dragBy, find, isInView, level, middle, near, onSlide, open, page, placeAt, press, scrollTo, selected, settled, shape, slide, slideBox, slides, stage, text, undoButton, wasLeftToBrowser, wheelAt, zoomButton, zoomTo,
 } from "./zoomed-app.ts";
 
 /** Zoom and moving around, in the full app with a real mouse and keyboard. */
@@ -143,6 +143,31 @@ test("with the keys, what is selected stays in view. Else the middle does", asyn
   await onSlide("Far").click();
   await zoomTo(400);
   assert.ok(await isInView("Far"));
+});
+
+test("a text counts by its letters: zoomed in, they are in view and not the empty part of its box", async () => {
+  await open([slide("Results", [text("Card", 0.5, 3, 12, 0.4)])]);
+  await onSlide("Card").click();
+  await zoomTo(400);
+  const letters = await boxOf(onSlide("Card").locator("[data-run]"));
+  const view = await boxOf(stage());
+  assert.ok(letters.left >= view.left && letters.right <= view.right && letters.top >= view.top && letters.bottom <= view.bottom, JSON.stringify([letters, view]));
+});
+
+test("a fast wheel: the slide and what is on it are drawn in one size, in every frame", async () => {
+  const mouse = await at(6, 3);
+  const broken = await page.evaluate(async ([clientX, clientY]) => {
+    const problems: string[] = [];
+    const onError = (e: ErrorEvent) => void problems.push(e.message);
+    window.addEventListener("error", onError);
+    for (let i = 0; i < 20; i++) {
+      window.dispatchEvent(new WheelEvent("wheel", { clientX, clientY, deltaY: i < 10 ? -8 : 8, ctrlKey: true, bubbles: true, cancelable: true }));
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+    window.removeEventListener("error", onError);
+    return problems;
+  }, mouse);
+  assert.deepEqual(broken, []);
 });
 
 test("zoom changes nothing in the deck and is no step for Undo", async () => {

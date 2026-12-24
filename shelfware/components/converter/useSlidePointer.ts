@@ -170,6 +170,8 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     const isCtrl = e.ctrlKey || e.metaKey;
     if (isCtrl && !onCopy) return;
     const isSelected = selectedIds.includes(el.id);
+    // A finger that starts here can be a swipe that scrolls. Only a tap selects, and that arrives as a click
+    if (e.pointerType === 'touch' && !isSelected) return;
     const isAdded = !isSelected && (e.shiftKey || isCtrl);
     // A press on a selected group can be the start of a drag, so only a click goes into the group
     const ids = isSelected ? selectedIds : selectByClick(slide.elements, selectedIds, el.id, isAdded);
@@ -281,5 +283,5 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     );
   };
 
-  return { live, selecting, resized, startMove, startResize, startSelecting, resizeWithKey, placeAt, neighborsOf };
+  return { live, selecting, resized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, placeAt, neighborsOf };
 }
