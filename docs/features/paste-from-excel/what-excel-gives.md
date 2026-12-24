@@ -19,6 +19,7 @@ Four things: plain text (tabs between cells), HTML, rich text (RTF), and a pictu
 | One column, or one cell | **no tab at all**, only line ends | a table |
 | Error | `#DIV/0!` | `#DIV/0!` |
 | Number hidden by format `;;;` | empty | empty |
+| Only empty cells | line ends, **without tabs** | a table. With it comes a white picture |
 | Two lines in one cell | in quotes: `"FY24⏎actual"` | with a line break |
 | Text that starts with a quote, such as `"Adjusted" EBITDA` | as it is, so it looks like the case above | as it is |
 | Small footnote mark: EBITDA¹ | **`EBITDA1`** | `EBITDA<sup>1</sup>` |
@@ -30,11 +31,14 @@ Four things: plain text (tabs between cells), HTML, rich text (RTF), and a pictu
 
 So neither of the two can be trusted alone. The text has the right numbers. The HTML has the merged cells, the footnote marks and the warnings about minus signs. Where they do not have the same cells, something was read wrongly.
 
+The real output for these cases is in `excel-samples.json`, as Chrome gave it to a page.
+
 ## What PowerPoint does
 
 - Cells pasted with one cell selected: they go in from that cell to the right and down.
 - The block runs over the edge of the table: PowerPoint **adds rows and columns** (3 × 3 into the last cell of a 4 × 4 table gives 6 × 6).
 - Cells pasted with nothing selected: a new table with the numbers as shown (`11.7` for 11.678).
+- A new table can have 75 rows and 75 columns. PowerPoint refuses 76.
 - Not measured: a block of cells selected before pasting.
 
 ## What Shelfware does today
