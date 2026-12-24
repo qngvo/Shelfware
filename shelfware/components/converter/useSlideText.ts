@@ -73,8 +73,8 @@ function changedPart(before: string, after: string): TextPart {
 }
 
 /** Another text in a box. All else of the box stays as it is now. */
-const withText = (el: SlideElement, { runs, paragraph, lineSpacingPt }: TextElement): SlideElement =>
-  el.kind === 'text' ? { ...el, runs, paragraph, lineSpacingPt, label: plainText(runs) === plainText(el.runs) ? el.label : labelOf(runs) } : el;
+const withText = (el: SlideElement, { runs, paragraph, lineSpacingPt, levelPt }: TextElement): SlideElement =>
+  el.kind === 'text' ? { ...el, runs, paragraph, lineSpacingPt, levelPt, label: plainText(runs) === plainText(el.runs) ? el.label : labelOf(runs) } : el;
 
 const lookOfLetters = ({ bold, italic, underline, strike, fontFace, fontSizePt, color }: TextState): Partial<TextRun> => ({
   bold, italic, underline, strike, fontFace, fontSizePt, color,

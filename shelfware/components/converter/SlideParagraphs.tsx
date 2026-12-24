@@ -1,10 +1,7 @@
 import type { CSSProperties } from 'react';
 import { previewFontStack } from '@/lib/converter/fonts';
-import { paragraphsOf } from '@/lib/converter/paragraphs';
+import { paragraphsOf, signFont } from '@/lib/converter/paragraphs';
 import type { TextElement, TextRun } from '@/lib/converter/types';
-
-/** Fonts that have the signs. PowerPoint gets the same names. */
-const SIGN_FONTS = "Arial, 'Segoe UI Symbol', sans-serif";
 
 interface SlideParagraphsProps {
   el: TextElement;
@@ -22,12 +19,15 @@ export function SlideParagraphs({ el, ptToPx, isTyping }: SlideParagraphsProps) 
     const isEmpty = from === to;
     const first = runs.find(({ run }) => !run.breakLine)?.run ?? { text: '' };
     const { bullet, leftPt = 0 } = look;
-    const signStyle = bullet && {
+    const signStyle = {
+      '--text-left': `${ptToPx(leftPt)}px`,
+      ...(bullet && {
       '--sign-room': `${ptToPx(bullet.hangPt)}px`,
       '--sign-color': `#${bullet.color ?? first.color ?? el.color}`,
       '--sign-size': `${ptToPx(first.fontSizePt ?? el.fontSizePt)}px`,
-      '--sign-font': 'sign' in bullet ? SIGN_FONTS : previewFontStack(first.fontFace ?? el.fontFace),
+      '--sign-font': 'sign' in bullet ? `'${signFont(bullet.sign)}', 'Segoe UI Symbol', sans-serif` : previewFontStack(first.fontFace ?? el.fontFace),
       '--sign-weight': (first.bold ?? el.bold) ? 700 : 400,
+      }),
     };
     return (
       <div
@@ -36,7 +36,7 @@ export function SlideParagraphs({ el, ptToPx, isTyping }: SlideParagraphsProps) 
         data-sign={sign && (isTyping || !isEmpty) ? sign : undefined}
         data-empty={isEmpty || undefined}
         style={{
-          paddingLeft: leftPt ? `${ptToPx(leftPt)}px` : undefined,
+          paddingLeft: leftPt ? 'var(--text-left)' : undefined,
           marginTop: i > 0 && look.spaceBeforePt ? `${ptToPx(look.spaceBeforePt)}px` : undefined,
           lineHeight: look.lineSpacingPt ? `${ptToPx(look.lineSpacingPt)}px` : undefined,
           ...(signStyle as CSSProperties),

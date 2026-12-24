@@ -105,6 +105,9 @@ export interface TextRun {
 /** 1. 2. 3. or a. b. c. and so on. */
 export type NumberStyle = '1' | 'a' | 'A' | 'i' | 'I';
 
+/** The kinds of bullets that a user can choose. */
+export type BulletType = { sign: string } | { numbers: NumberStyle };
+
 /** What stands in front of a paragraph: a sign, or its number in the list. */
 export type Bullet = {
   /** The room for it, left of the text. */
@@ -130,6 +133,8 @@ export interface TextElement extends BaseElement {
   runs: TextRun[];
   /** The look of the first paragraph. Every other one has it on the break before it. */
   paragraph?: ParagraphLook;
+  /** How much further in the next level is. The user sets it by dragging a bullet. */
+  levelPt?: number;
   align: 'left' | 'center' | 'right' | 'justify';
   valign: 'top' | 'middle' | 'bottom';
   fontFace: string;

@@ -1,5 +1,5 @@
 import type PptxGenJS from 'pptxgenjs';
-import { paragraphsOf, type Paragraph } from './paragraphs.ts';
+import { paragraphsOf, signFont, type Paragraph } from './paragraphs.ts';
 import type { Bullet, NumberStyle, TextElement, TextRun } from './types.ts';
 
 /**
@@ -13,8 +13,6 @@ const emu = (pt: number) => Math.round(pt * EMU_PER_PT);
 const NUMBERS: Record<NumberStyle, string> = {
   '1': 'arabicPeriod', a: 'alphaLcPeriod', A: 'alphaUcPeriod', i: 'romanLcPeriod', I: 'romanUcPeriod',
 };
-/** Signs that Arial has. The slide uses the same two fonts. */
-const IN_ARIAL = /^[•◦▪–—›»·]$/;
 
 /** The words for the library. A new line in a paragraph is a soft break, and each paragraph ends with a hard one. */
 export function textItems(el: TextElement, itemOf: (run: TextRun) => PptxGenJS.TextProps): PptxGenJS.TextProps[] {
@@ -49,7 +47,7 @@ function bulletXml(bullet: Bullet): string {
     const { numbers, startAt = 1 } = bullet;
     return `${color}<a:buAutoNum type="${NUMBERS[numbers]}"${startAt === 1 ? '' : ` startAt="${startAt}"`}/>`;
   }
-  return `${color}<a:buFont typeface="${IN_ARIAL.test(bullet.sign) ? 'Arial' : 'Segoe UI Symbol'}"/><a:buChar char="${escaped(bullet.sign)}"/>`;
+  return `${color}<a:buFont typeface="${signFont(bullet.sign)}"/><a:buChar char="${escaped(bullet.sign)}"/>`;
 }
 
 function lookXml(own: string, { look }: Paragraph): string {

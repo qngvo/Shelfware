@@ -1,4 +1,5 @@
-import type { Bullet, NumberStyle, ParagraphLook, TextElement, TextRun } from './types.ts';
+import { round2 } from './convertUtils.ts';
+import type { Bullet, BulletType, NumberStyle, ParagraphLook, TextElement, TextRun } from './types.ts';
 
 /**
  * Paragraphs of a text box: bullets, levels, and the changes that make, join or cut paragraphs. The text itself is one
@@ -103,6 +104,18 @@ export function bulletsOf(el: Text, part?: TextPart): BulletKind | null {
   return kinds.every((kind) => kind === kinds[0]) ? (kinds[0] ?? null) : null;
 }
 
+/** The type that all of these paragraphs have, as its first sign: "✓", or "a.". null: not all, or not the same. */
+export function bulletTypeOf(el: Text, part?: TextPart): string | null {
+  const types = paragraphsIn(el, part).map(({ look: { bullet } }) => (bullet ? signOfType(bullet) : null));
+  return types.every((type) => type === types[0]) ? (types[0] ?? null) : null;
+}
+export const signOfType = (type: BulletType): string => ('sign' in type ? type.sign : numberText(1, type.numbers));
+
+/** Signs that Arial has in the look we want. */
+const IN_ARIAL = /^[•◦▪–—›»·]$/;
+/** The slide and the PowerPoint file take the same font for a sign, or an arrow would look different there. */
+export const signFont = (sign: string) => (IN_ARIAL.test(sign) ? 'Arial' : 'Segoe UI Symbol');
+
 // ---------------------------------------------------------------- the look of paragraphs
 
 const tidy = (look: ParagraphLook): ParagraphLook | undefined => {
@@ -156,9 +169,58 @@ export function setBullets(el: TextElement, kind: BulletKind | null, part?: Text
   }, part);
 }
 
+/** Gives paragraphs one type of bullet. A list keeps its color, its room for the sign, and where it starts to count. */
+export function setBulletType(el: TextElement, type: BulletType, part?: TextPart): TextElement {
+  const kind = 'sign' in type ? 'sign' : 'number';
+  return changeLooks(setBullets(el, kind, part), (look) => {
+    if (!look.bullet) return look;
+    const { hangPt, color } = look.bullet;
+    const startAt = 'startAt' in look.bullet && look.bullet.startAt ? { startAt: look.bullet.startAt } : {};
+    const own = 'sign' in type ? { sign: type.sign } : { numbers: type.numbers, ...startAt };
+    return { ...look, bullet: { ...own, hangPt, ...(color ? { color } : {}) } };
+  }, part);
+}
+
+/** How much further in a level is: as the user set it, or as the levels in the box are, or as in PowerPoint. */
+function stepOf(el: TextElement, all: Paragraph[]): number {
+  if (el.levelPt) return el.levelPt;
+  const bullets = all.filter(({ look }) => look.bullet).map(({ look }) => ({ level: look.level ?? 0, leftPt: look.leftPt ?? 0 }));
+  for (const deeper of bullets) {
+    const above = bullets.find(({ level }) => level === deeper.level - 1);
+    if (above && deeper.leftPt > above.leftPt) return deeper.leftPt - above.leftPt;
+  }
+  return LEVEL_PT;
+}
+
+/** The words of the deepest bullet keep this much room. */
+const ROOM_FOR_WORDS_PT = 36;
+/** A box that gets wider with its text can also take a wide indent. */
+const WIDEST_PT = 432;
+
+/**
+ * Moves all bullets of a level to the left or right, and the deeper ones with them. Sign and words stay together. The
+ * next Tab in this box uses the new space.
+ */
+export function moveLevel(el: TextElement, level: number, byPt: number): TextElement {
+  const bullets = paragraphsOf(el).flatMap(({ look }) => (look.bullet ? [{ level: look.level ?? 0, leftPt: look.leftPt ?? 0, hangPt: look.bullet.hangPt }] : []));
+  const moved = bullets.filter((each) => each.level >= level);
+  const own = moved.filter((each) => each.level === level);
+  if (own.length === 0) return el;
+  const above = bullets.filter((each) => each.level < level).sort((a, b) => b.level - a.level)[0];
+  const signAt = Math.min(...own.map((each) => each.leftPt - each.hangPt));
+  const least = Math.min(0, (above ? above.leftPt - above.hangPt : 0) - signAt);
+  const widest = el.noWrap ? WIDEST_PT : el.w * 72 - ROOM_FOR_WORDS_PT;
+  const most = Math.max(0, widest - Math.max(...moved.map((each) => each.leftPt)));
+  const by = Math.min(most, Math.max(least, byPt));
+  const next = changeLooks(el, (look) => (look.bullet && (look.level ?? 0) >= level ? { ...look, leftPt: round2((look.leftPt ?? 0) + by) } : look));
+  if (next === el || above?.level !== level - 1) return next;
+  return { ...next, levelPt: round2(own[0].leftPt + by - above.leftPt) };
+}
+
 /** Moves bullets one level in or out. Text without a bullet stays where it is. */
 export function changeLevel(el: TextElement, by: 1 | -1, part?: TextPart): TextElement {
   const all = paragraphsOf(el);
+  const step = stepOf(el, all);
   return changeLooks(el, (look) => {
     const level = (look.level ?? 0) + by;
     const kind = kindOf(look);
@@ -168,7 +230,7 @@ export function changeLevel(el: TextElement, by: 1 | -1, part?: TextPart): TextE
     const bullet = { ...look.bullet };
     // A deeper level counts for itself
     if ('startAt' in bullet) delete bullet.startAt;
-    return { ...look, level, bullet, leftPt: Math.max(bullet.hangPt, (look.leftPt ?? 0) + by * LEVEL_PT) };
+    return { ...look, level, bullet, leftPt: Math.max(bullet.hangPt, (look.leftPt ?? 0) + by * step) };
   }, part);
 }
 

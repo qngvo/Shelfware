@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { List, ListOrdered, MoveVertical, Strikethrough } from 'lucide-react';
+import { MoveVertical, Strikethrough } from 'lucide-react';
+import type { BulletKind } from '@/lib/converter/paragraphs';
 import type { TextEdit, TextState } from '@/lib/converter/textLook';
 import type { Box } from '@/lib/converter/zoom';
+import { BulletTools } from './BulletTools';
 import { AlignTools, BarButton, BarLine, BarMenu, BarNumber, FloatingBar, TextTools } from './FloatingBar';
 import { ICON, ITEM } from './RightClickMenu';
 
@@ -25,7 +27,7 @@ interface TextToolbarProps {
 
 /** The tools for a text box, for the words that are selected in it, or for all text in several objects. */
 export function TextToolbar({ look, deckColors, getBox, getArea, onEdit }: TextToolbarProps) {
-  const [menu, setMenu] = useState<'font' | 'color' | 'valign' | 'spacing' | null>(null);
+  const [menu, setMenu] = useState<'font' | 'color' | 'valign' | 'spacing' | BulletKind | null>(null);
   return (
     <FloatingBar label="Text tools" gap={12} getBox={getBox} getArea={getArea}>
       <TextTools
@@ -82,8 +84,7 @@ export function TextToolbar({ look, deckColors, getBox, getArea, onEdit }: TextT
         ))}
       </BarMenu>
       <BarLine />
-      <BarButton label="Bullets" Icon={List} onClick={() => onEdit({ bullets: look.bullets === 'sign' ? null : 'sign' })} isOn={look.bullets === 'sign'} />
-      <BarButton label="Numbers" Icon={ListOrdered} onClick={() => onEdit({ bullets: look.bullets === 'number' ? null : 'number' })} isOn={look.bullets === 'number'} />
+      <BulletTools look={look} onEdit={onEdit} menu={menu === 'sign' || menu === 'number' ? menu : null} onMenu={setMenu} />
     </FloatingBar>
   );
 }

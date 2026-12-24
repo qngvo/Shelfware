@@ -28,6 +28,7 @@ import { visibleBox } from './scrollArea';
 
 const BUTTON =
   'inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-md px-1.5 text-slate-700 transition-colors hover:bg-slate-100 aria-pressed:bg-blue-100 aria-pressed:text-blue-700 aria-expanded:bg-slate-100';
+const SLIM_BUTTON = 'inline-flex h-7 w-4 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 aria-expanded:bg-slate-100';
 
 interface FloatingBarProps {
   label: string;
@@ -131,12 +132,14 @@ interface BarMenuProps {
   onToggle: () => void;
   children: ReactNode;
   side?: 'left' | 'right';
+  /** Only an arrow, beside a button that it belongs to. */
+  isSlim?: boolean;
 }
 
-export function BarMenu({ label, face, isOpen, onToggle, children, side = 'left' }: BarMenuProps) {
+export function BarMenu({ label, face, isOpen, onToggle, children, side = 'left', isSlim }: BarMenuProps) {
   return (
     <div style={{ position: 'relative' }}>
-      <button type="button" className={BUTTON} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={isOpen} onClick={onToggle}>
+      <button type="button" className={isSlim ? SLIM_BUTTON : BUTTON} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={isOpen} onClick={onToggle}>
         {face}
       </button>
       {isOpen && (

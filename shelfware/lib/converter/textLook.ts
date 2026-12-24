@@ -1,8 +1,8 @@
 import { limitFontSize, changeText as changeTableText, setAlign, wholeTable, type TextLook } from './editTable.ts';
 import { formatRuns } from './editText.ts';
-import { bulletsOf, changeLevel, changeLooks, setBullets, type BulletKind, type TextPart } from './paragraphs.ts';
+import { bulletsOf, bulletTypeOf, changeLevel, changeLooks, moveLevel, setBullets, setBulletType, type BulletKind, type TextPart } from './paragraphs.ts';
 import type { Command } from './shortcuts.ts';
-import type { SlideElement, TextElement, TextRun } from './types.ts';
+import type { BulletType, SlideElement, TextElement, TextRun } from './types.ts';
 
 /** How text looks, and how the user changes it. The keys, the toolbar and the side panel all make a `TextEdit`. */
 
@@ -10,7 +10,7 @@ export type { TextPart };
 
 type Align = 'left' | 'center' | 'right';
 
-/** One change. The first three are for letters, the next two for paragraphs, the others for the full box. */
+/** One change. The first three are for letters, the next four for paragraphs, the others for the full box. */
 export type TextEdit =
   | { look: TextLook }
   /** Points up or down. */
@@ -19,8 +19,11 @@ export type TextEdit =
   | { sizeStep: 1 | -1 }
   /** null takes them away. */
   | { bullets: BulletKind | null }
+  | { bulletType: BulletType }
   /** Bullets one level in or out. */
   | { level: 1 | -1 }
+  /** All bullets of a level to the left or right, wherever they are in the box. */
+  | { moveLevel: { level: number; byPt: number } }
   | { align: Align }
   | { valign: TextElement['valign'] }
   /** 1 is single spacing. */
@@ -38,6 +41,8 @@ export interface TextState {
   color?: string;
   /** What all paragraphs have. null: none, or not the same. */
   bullets?: BulletKind | null;
+  /** The type that all of them have, such as "✓" or "a.". null: none, or not the same. */
+  bulletType?: string | null;
   align?: TextElement['align'];
   valign?: TextElement['valign'];
   /** 1 is single spacing. A text box without a spacing of its own is single. */
@@ -99,14 +104,16 @@ export function changeOfRun(edit: TextEdit): ((run: TextRun, base: { fontSizePt:
 }
 
 /** What a change works on. */
-export const scopeOf = (edit: TextEdit) => (changeOfRun(edit) ? 'letters' : 'bullets' in edit || 'level' in edit ? 'paragraphs' : 'box');
+export const scopeOf = (edit: TextEdit) => (changeOfRun(edit) ? 'letters' : ['bullets', 'bulletType', 'level', 'moveLevel'].some((name) => name in edit) ? 'paragraphs' : 'box');
 
 function changeTextBox(el: TextElement, edit: TextEdit, part?: TextPart): TextElement {
   if ('align' in edit) return { ...el, align: edit.align };
   if ('valign' in edit) return { ...el, valign: edit.valign };
   if ('lineSpacing' in edit) return changeLooks({ ...el, lineSpacingPt: spacingFor(el, edit.lineSpacing) }, (look) => ({ ...look, lineSpacingPt: undefined }));
   if ('bullets' in edit) return setBullets(el, edit.bullets, part);
+  if ('bulletType' in edit) return setBulletType(el, edit.bulletType, part);
   if ('level' in edit) return changeLevel(el, edit.level, part);
+  if ('moveLevel' in edit) return moveLevel(el, edit.moveLevel.level, edit.moveLevel.byPt);
   const change = changeOfRun(edit)!;
   const next = { ...el };
   if (part) next.runs = formatRuns(el.runs, part.from, part.to, (run) => change(run, el));
@@ -151,7 +158,7 @@ function runsIn(runs: TextRun[], part?: TextPart): TextRun[] {
   return inside.length > 0 ? inside : runs.slice(0, 1);
 }
 
-function stateOf(letters: Array<ReturnType<typeof lookOfRun>>): Omit<TextState, 'bullets' | 'align' | 'valign' | 'lineSpacing' | 'lineSpacingPt'> {
+function stateOf(letters: Array<ReturnType<typeof lookOfRun>>): Omit<TextState, 'bullets' | 'bulletType' | 'align' | 'valign' | 'lineSpacing' | 'lineSpacingPt'> {
   const [{ bold, italic, underline, strike }] = letters;
   return {
     bold, italic, underline, strike,
@@ -171,6 +178,7 @@ export function lookOfText(el: TextElement, part?: TextPart): TextState {
   return {
     ...stateOf(lettersOf(el, part)),
     bullets: bulletsOf(el, part),
+    bulletType: bulletTypeOf(el, part),
     align: el.align,
     valign: el.valign,
     lineSpacing: el.lineSpacingPt ? round2(el.lineSpacingPt / (biggest(el) * 1.2)) : 1,
@@ -191,6 +199,7 @@ export function lookOfObjects(elements: SlideElement[]): TextState | null {
   return {
     ...stateOf(letters),
     bullets: inCommon(boxes.map((el) => bulletsOf(el))) ?? null,
+    bulletType: inCommon(boxes.map((el) => bulletTypeOf(el))) ?? null,
     align: inCommon([...boxes, ...cells].map((each) => each.align)),
     valign: inCommon([...boxes, ...cells].map((each) => each.valign)),
     lineSpacing: inCommon(boxes.map((el) => lookOfText(el).lineSpacing)),

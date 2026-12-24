@@ -1,4 +1,4 @@
-import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
+import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { ASPECT_PRESETS, rgbToCss, round2 } from '@/lib/converter/convertUtils';
 import {
@@ -6,6 +6,7 @@ import {
   SNAP_PX,
   snapEdge,
   type ElementBounds,
+  type ElementBoundsEntry,
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
@@ -24,6 +25,7 @@ import { SlideTable } from './SlideTable';
 import { StageWidth } from './SlideStage';
 import { SlideTextEditor } from './SlideTextEditor';
 import { TextToolbar } from './TextToolbar';
+import { useBulletDrag } from './useBulletDrag';
 import { useSlideText } from './useSlideText';
 import { useSlidePointer } from './useSlidePointer';
 import type {
@@ -231,6 +233,22 @@ export function SlideRenderer({
   /** From inches to pixels of the screen, for the tools that are drawn over the slide. */
   const onScreenX = (inches: number) => inToPxX(inches) * scale;
   const onScreenY = (inches: number) => inToPxY(inches) * scale;
+
+  /** Measures what is around an object. The answer snaps a line or a bullet in it to that. All in inches on the slide. */
+  const getSnap = (id: string, more: ElementBoundsEntry[] = []) => {
+    const neighbors = [...neighborsOf([id]), ...more];
+    const thresholdIn = (SNAP_PX * unit * preset.widthIn) / preset.viewportW;
+    return (axis: 'x' | 'y', position: number, cross: { from: number; to: number }) =>
+      snapEdge(axis, position, cross, neighbors, preset.widthIn, preset.heightIn, { onlyObjects: true, thresholdIn });
+  };
+  const startBulletDrag = useBulletDrag({
+    slideRef: containerRef,
+    slideWidthIn: preset.widthIn,
+    ptToPx,
+    getSnap,
+    onGuides: setLineGuides,
+    onEdit: (id, edit) => words.change(edit, undefined, [id]),
+  });
 
   /** Each selected object has a frame, and with the wireframe all others too. */
   const framed = sorted
@@ -693,11 +711,7 @@ export function SlideRenderer({
                 menuSlot={menu?.subject === 'cells' && selectedEl?.id === el.id ? rowsSlot : null}
                 onCloseMenu={closeMenu}
                 onRefuse={onRefuse}
-                getSnap={() => {
-                  const neighbors = neighborsOf([el.id]);
-                  const thresholdIn = (SNAP_PX * unit * preset.widthIn) / preset.viewportW;
-                  return (axis, position, cross) => snapEdge(axis, position, cross, neighbors, preset.widthIn, preset.heightIn, { onlyObjects: true, thresholdIn });
-                }}
+                getSnap={() => getSnap(el.id)}
                 onGuides={setLineGuides}
               />
             );
@@ -707,13 +721,24 @@ export function SlideRenderer({
           const displayAlign = el.align === 'justify' ? 'justify' : el.align;
           const justifyContent =
             el.valign === 'middle' ? 'center' : el.valign === 'bottom' ? 'flex-end' : 'flex-start';
+          // Centered text has no left edge to set
+          const canMoveBullets = Boolean(onEdit) && (session || (selectedEl?.id === el.id && !isCopy)) && (el.align === 'left' || el.align === 'justify');
           const text = <SlideParagraphs el={session ? session.start : el} ptToPx={ptToPx} isTyping={Boolean(session)} />;
 
           return (
             <div
               key={el.id}
               data-text={el.id}
+              data-bullets-move={canMoveBullets || undefined}
               {...interactiveProps}
+              // Before the text or the box gets the press. A click that follows works as on every other place of the box
+              onPointerDownCapture={(e) => {
+                if (!canMoveBullets || !startBulletDrag(e, el)) return;
+                beforePress.current = selectedElementIds;
+                e.stopPropagation();
+                // The text that the user types in keeps its cursor
+                if (session) e.preventDefault();
+              }}
               className={
                 interactive
                   ? `${onCommitBounds && isSelected ? 'cursor-move' : 'cursor-pointer'} focus:outline-none`
@@ -738,6 +763,7 @@ export function SlideRenderer({
                 backgroundColor: el.fill ? rgbToCss(el.fill) : undefined,
                 wordBreak: 'normal',
                 overflowWrap: el.noWrap ? 'normal' : 'break-word',
+                ...({ '--screen-px': `${unit}px` } as CSSProperties),
               }}
             >
               <div style={{ whiteSpace: el.noWrap ? 'pre' : 'pre-wrap' }}>

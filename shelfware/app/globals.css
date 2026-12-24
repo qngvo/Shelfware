@@ -95,3 +95,20 @@
 [data-sign][data-empty]::before {
   opacity: 0.4;
 }
+
+/* Where the mouse can take a bullet and drag it to the left or right. Never smaller than 14 pixels of the screen. */
+[data-bullets-move] [data-paragraph] {
+  position: relative;
+}
+
+[data-bullets-move] [data-sign]::after {
+  --grab: max(var(--sign-room), 14 * var(--screen-px));
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(var(--text-left) - var(--grab) - 2 * var(--screen-px));
+  width: var(--grab);
+  height: 1lh;
+  cursor: ew-resize;
+  touch-action: none;
+}

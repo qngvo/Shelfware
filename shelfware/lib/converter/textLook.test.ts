@@ -65,6 +65,15 @@ test('bullets and levels change the paragraphs that are touched, and the buttons
   assert.equal(applyTextEdit(table, { bullets: 'sign' }), table, 'cells have no bullets');
 });
 
+test('a type of bullet and the space of a level are changes too', () => {
+  const list = textBox(applyTextEdit(box([{ text: 'One' }, { text: '', breakLine: true }, { text: 'Two' }]), { bulletType: { sign: '✓' } }));
+  assert.deepEqual([lookOfText(list).bullets, lookOfText(list).bulletType], ['sign', '✓']);
+  const deeper = textBox(applyTextEdit(list, { level: 1 }, { from: 4, to: 4 }));
+  const moved = textBox(applyTextEdit(deeper, { moveLevel: { level: 1, byPt: 10 } }, { from: 0, to: 0 }));
+  assert.deepEqual(moved.runs[1].paragraph, { bullet: { sign: '✓', hangPt: 22.5 }, level: 1, leftPt: 68.5 }, 'wherever the cursor is');
+  assert.equal(applyTextEdit(table, { bulletType: { sign: '✓' } }), table);
+});
+
 test('bold, size and color leave the bullets as they are', () => {
   const look = { bullet: { sign: '•', hangPt: 22.5 }, leftPt: 22.5 };
   const list = box([{ text: 'One' }, { text: '', breakLine: true, paragraph: look }, { text: 'Two' }], { paragraph: look });
@@ -126,7 +135,7 @@ test('all cells of a table change, and other objects stay the very same', () => 
 test('the look: sizes, fonts and colors only if they are the same, bold as in the first letter', () => {
   const mixed = box([{ text: 'Net', bold: true }, { text: ' ' }, { text: 'debt', fontSizePt: 24, color: 'FF0000' }]);
   assert.deepEqual(lookOfText(mixed), {
-    bold: true, italic: false, underline: false, strike: false, fontFace: 'Arial', fontSizePt: undefined, color: undefined, bullets: null, align: 'left', valign: 'top', lineSpacing: 1, lineSpacingPt: undefined,
+    bold: true, italic: false, underline: false, strike: false, fontFace: 'Arial', fontSizePt: undefined, color: undefined, bullets: null, bulletType: null, align: 'left', valign: 'top', lineSpacing: 1, lineSpacingPt: undefined,
   });
   const words = lookOfText(mixed, { from: 4, to: 8 });
   assert.deepEqual([words.bold, words.fontSizePt, words.color], [false, 24, 'FF0000']);
