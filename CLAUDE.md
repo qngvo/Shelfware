@@ -73,6 +73,7 @@ Bedrock truths:
 
 - A CIM is a long, high-stakes document (often 40–80 pages, usually PowerPoint or Word, plus Excel backup) that several people build under deadline. The costly failure is not a missing feature; it is a wrong number reaching a buyer. With AI, the new risk is a number or claim that is not in the source material.
 - Bankers already work in PowerPoint, Word and Excel and are not likely to leave them. Shelfware must fit around those files, not replace them. Output that bankers can open and edit in PowerPoint is a must-have.
+- HTML is a much better way to build slides and deck, and it is native to AI. Hence, the idea to build with HTML and convert to Powerpoint.
 - Deal materials are confidential client information. Access control and data safety are core features, not polish.
 - I cannot read code, so a change I cannot see or understand is a change I cannot judge. Every change must be explained in plain language, with its result.
 
