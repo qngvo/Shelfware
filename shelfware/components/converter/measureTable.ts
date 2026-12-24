@@ -17,6 +17,9 @@ export function neededRowHeights(table: HTMLTableElement, pxPerIn: number): numb
   return needed;
 }
 
+/** The browser rounds the width of text. This is one pixel of the slide, and not of the screen, so that zoom changes nothing. */
+const SPARE_IN = 1 / 96;
+
 /** The width of each column at its longest word, or with all of its text on the lines the user made. */
 export function neededColumnWidths(table: HTMLTableElement, pxPerIn: number, fit: 'word' | 'text'): number[] {
   const copy = table.cloneNode(true) as HTMLTableElement;
@@ -28,7 +31,7 @@ export function neededColumnWidths(table: HTMLTableElement, pxPerIn: number, fit
   const probe = copy.insertRow();
   columns.forEach(() => (probe.insertCell().style.padding = '0'));
   table.parentElement?.append(copy);
-  const widths = [...probe.cells].map((cell) => (cell.getBoundingClientRect().width + 1) / pxPerIn);
+  const widths = [...probe.cells].map((cell) => cell.getBoundingClientRect().width / pxPerIn + SPARE_IN);
   copy.remove();
   return widths;
 }

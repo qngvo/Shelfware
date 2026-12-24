@@ -77,8 +77,8 @@ export function TableFrame({
             top: rows[range.top],
             width: columns[range.right + 1] - columns[range.left],
             height: rows[range.bottom + 1] - rows[range.top],
-            outline: `${2 * unit}px solid ${BLUE}`,
-            outlineOffset: -unit,
+            // Half of the line outside, half inside. No border: the browser would make it at least one pixel of the slide wide
+            boxShadow: `0 0 0 ${unit}px ${BLUE}, inset 0 0 0 ${unit}px ${BLUE}`,
             backgroundColor: isTyping ? undefined : 'rgba(29, 78, 216, 0.1)',
           }}
         />
@@ -143,7 +143,7 @@ export function TableFrame({
           alignItems: 'center',
           justifyContent: 'center',
           borderRadius: 4 * unit,
-          border: `${unit}px solid ${BLUE}`,
+          boxShadow: `inset 0 0 0 ${unit}px ${BLUE}`,
           backgroundColor: range ? '#ffffff' : BLUE,
           color: range ? BLUE : '#ffffff',
         }}

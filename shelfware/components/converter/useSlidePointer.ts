@@ -3,6 +3,7 @@ import {
   computeSelectionBounds,
   computeSnapGuides,
   newStep,
+  SNAP_PX,
   snapInRatio,
   snapResize,
   type ElementBounds,
@@ -14,6 +15,7 @@ import { selectByClick, wholeGroups } from '@/lib/converter/groups';
 import { itemsTouched, minScaleOf, moveTogether, resizeBox, resizeByKey, scaleTogether, staysOnSlide, type VisibleBox } from '@/lib/converter/transform';
 import type { AspectPreset, SlideData, SlideElement } from '@/lib/converter/types';
 import { visibleText } from './measureText';
+import { scrollAreaOf, visibleBox } from './scrollArea';
 import { trackPointer, type PointerEnd, type PointerNow } from './trackPointer';
 
 interface SlidePointerOptions {
@@ -111,8 +113,12 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
       };
     });
   };
+  /** The part of the screen where the slide can be seen. Zoomed in, it goes on under the panels. */
+  const viewOfSlide = () => visibleBox(slideRef.current && scrollAreaOf(slideRef.current));
   /** Where a point on the screen is on the slide, in inches. null: beside the slide. */
   const placeAt = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const view = viewOfSlide();
+    if (clientX < view.left || clientX > view.right || clientY < view.top || clientY > view.bottom) return null;
     const { left, top, perX, perY } = measureSlide();
     const place = { x: (clientX - left) * perX, y: (clientY - top) * perY };
     return place.x >= 0 && place.y >= 0 && place.x <= size.w && place.y <= size.h ? place : null;
@@ -122,7 +128,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
   const follow = (e: PointerEvent, onMove: (now: PointerNow) => void, onEnd: (how: PointerEnd) => void, startPx?: number) => {
     stopRef.current?.();
     window.getSelection()?.removeAllRanges();
-    stopRef.current = trackPointer(e, onMove, onEnd, { startPx });
+    stopRef.current = trackPointer(e, onMove, onEnd, { startPx, surface: slideRef.current });
   };
 
   /** Shows a change while the pointer is down. Keeps it when the pointer goes up, and forgets it on Esc. */
@@ -191,7 +197,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
         const { bounds, guides } = now.altKey
           ? { bounds: place, guides: [] }
           : // A copy also lines up with its original
-            computeSnapGuides(place, isCopy ? boxes : neighbors, size.w, size.h, undefined, line);
+            computeSnapGuides(place, isCopy ? boxes : neighbors, size.w, size.h, SNAP_PX * perX, line);
         const byX = line === 'y' ? 0 : bounds.x - frame.x;
         const byY = line === 'x' ? 0 : bounds.y - frame.y;
         return { bounds: moveTogether(items, byX, byY, size), guides, isCopy };
@@ -219,7 +225,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
         const wanted = resizeBox(frame, handle, now.dx * perX, now.dy * perY, { minScale, keepRatio, fromCenter: now.modKey });
         const snap = keepRatio ? snapInRatio : snapResize;
         const { bounds: box, guides } =
-          now.altKey || now.modKey ? { bounds: wanted, guides: [] } : snap(wanted, handle, neighbors, size.w, size.h);
+          now.altKey || now.modKey ? { bounds: wanted, guides: [] } : snap(wanted, handle, neighbors, size.w, size.h, SNAP_PX * perX);
         const bounds = scaleTogether(items, frame, box);
         const isLost = shown.some((item) => staysOnSlide(item, size) && !staysOnSlide(bounds.get(item.id) ?? item, size));
         return isLost ? null : { bounds, guides };
@@ -249,19 +255,24 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     let ids: string[] = before;
     let boxes: VisibleBox[] | null = null;
     const { left, top, perX, perY } = measureSlide();
+    // The corner where the box starts: it stays on the slide, also when that scrolls
+    const start = { x: (e.clientX - left) * perX, y: (e.clientY - top) * perY };
+    const { clientX, clientY } = e;
     follow(
       e,
       (now) => {
         boxes ??= visibleBoxes();
-        const box = {
-          left: Math.min(e.clientX, now.clientX),
-          top: Math.min(e.clientY, now.clientY),
-          width: Math.abs(now.dx),
-          height: Math.abs(now.dy),
-        };
-        const touched = itemsTouched({ x: (box.left - left) * perX, y: (box.top - top) * perY, w: box.width * perX, h: box.height * perY }, boxes);
+        const [w, h] = [now.dx * perX, now.dy * perY];
+        const touched = itemsTouched({ x: Math.min(start.x, start.x + w), y: Math.min(start.y, start.y + h), w: Math.abs(w), h: Math.abs(h) }, boxes);
         ids = touched.length > 0 ? wholeGroups(slideNow.current.elements, [...before, ...touched]) : before;
-        setSelecting({ ...box, ids });
+        const here = measureSlide();
+        const from = { x: here.left + clientX - left, y: here.top + clientY - top };
+        const view = viewOfSlide();
+        // Drawn only where the slide can be seen, not over the panels
+        const within = (at: number, first: number, last: number) => Math.max(first, Math.min(last, at));
+        const [x1, x2] = [from.x, now.clientX].map((x) => within(x, view.left, view.right)).sort((a, b) => a - b);
+        const [y1, y2] = [from.y, now.clientY].map((y) => within(y, view.top, view.bottom)).sort((a, b) => a - b);
+        setSelecting({ left: x1, top: y1, width: x2 - x1, height: y2 - y1, ids });
       },
       (how) => {
         setSelecting(null);

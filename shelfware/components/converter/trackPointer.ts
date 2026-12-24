@@ -117,6 +117,8 @@ export function trackPointer(
   };
   const handleUp = (e: PointerEvent) => {
     if (e.pointerId !== start.pointerId) return;
+    // The slide can have scrolled since the last move
+    if (hasMoved && surface && e.type === 'pointerup' && !isOver) tell();
     stop();
     if (hasMoved) ignoreNextClick();
     finish(e.type === 'pointercancel' ? 'cancelled' : hasMoved ? 'done' : 'click');

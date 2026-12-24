@@ -274,13 +274,13 @@ test("a selected group has one frame, and inside it the frame is dashed", async 
   await click("ARR");
   assert.deepEqual(await frames("group-frame"), [[2, 2, 3, 1.5]]);
   assert.equal(await page.getByTestId("multi-selection-outline").count(), 0);
-  assert.equal(await onSlide("ARR").evaluate((el) => getComputedStyle(el).outlineStyle), "none");
+  assert.equal(await page.locator("[data-frame-of=ARR]").count(), 0);
   assert.equal(await page.getByRole("button", { name: /^Resize the group/ }).count(), 8);
   await click("ARR");
   assert.deepEqual(await frames("group-frame"), []);
   // A little outside the group, as the dashed frame of several objects
   assert.deepEqual(await frames("entered-group-frame"), [[2, 2, 3.1, 1.6]]);
-  assert.equal(await onSlide("ARR").evaluate((el) => getComputedStyle(el).outlineStyle), "solid");
+  assert.equal(await page.locator("[data-frame-of=ARR]").count(), 1);
 });
 
 test("the layers panel selects single objects, also in a group", async () => {

@@ -587,6 +587,14 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setSlideHistory((prev) => pushHistory(prev, tidySlides(updater(prev.present)), undoGroup));
   }, []);
 
+  /** Zoomed in, an object can be out of view. After the next drawing, the slide scrolls to what is selected. */
+  const isShowNeeded = useRef(false);
+  useLayoutEffect(() => {
+    if (!isShowNeeded.current) return;
+    isShowNeeded.current = false;
+    slideViewRef.current?.showSelection();
+  });
+
   /** Undo or Redo. Shows what it changed: the user must never lose or get something on a slide they do not see. */
   const goThroughHistory = useCallback(
     (go: typeof undoHistory) => {
@@ -597,6 +605,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
       const { slideIndex, elementIds } = placeOfChange(slideHistory.present, next.present, activeSlideIndex);
       setActiveSlideIndex(slideIndex);
       setSelectedElementIds(fitSelection(next.present[slideIndex]?.elements ?? [], elementIds));
+      isShowNeeded.current = true;
     },
     [slideHistory, activeSlideIndex]
   );
@@ -637,6 +646,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
       setSelectedElementIds((prev) =>
         id === null || !activeSlide ? [] : selectInList(activeSlide.elements, prev, id, Boolean(opts?.additive))
       );
+      isShowNeeded.current = true;
     },
     [activeSlide]
   );
@@ -647,7 +657,12 @@ function Converter({ initial }: { initial: StoredDraft }) {
   const inspectorTimerRef = useRef<number | undefined>(undefined);
   const openInspectorSoon = () => {
     window.clearTimeout(inspectorTimerRef.current);
-    inspectorTimerRef.current = window.setTimeout(() => setShowInspector(true), 500);
+    if (showInspector) return;
+    inspectorTimerRef.current = window.setTimeout(() => {
+      setShowInspector(true);
+      // The panel takes room from the slide, maybe just where the object is
+      isShowNeeded.current = true;
+    }, 500);
   };
 
   const handleApplyBatchBounds = useCallback(
@@ -804,7 +819,9 @@ function Converter({ initial }: { initial: StoredDraft }) {
       (elements) => addOnTop(elements, freePlace(objects, elements.filter((el) => !el.hidden), slideSize)),
       step
     );
-    if (isStillShown()) setSelectedElementIds(objects.map((el) => el.id));
+    if (!isStillShown()) return;
+    setSelectedElementIds(objects.map((el) => el.id));
+    isShowNeeded.current = true;
   };
 
   /** The last copies, and where their originals were: Ctrl+D again keeps the same distance, as in PowerPoint. */
@@ -825,6 +842,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     const isAgain = last?.ids.length === selectedObjects.length && selectedObjects.every((el) => last.ids.includes(el.id));
     const by = now && last && isAgain ? { x: now.x - last.from.x, y: now.y - last.from.y } : { x: ASIDE_IN, y: ASIDE_IN };
     copySelected(moveTogether(selectedObjects, by.x, by.y, slideSize));
+    isShowNeeded.current = true;
   };
 
   /** Without a place, a new text box goes to an empty spot. The user can type in it at once. */
@@ -981,11 +999,13 @@ function Converter({ initial }: { initial: StoredDraft }) {
       case 'moveFine': {
         const { dx, dy } = nudgeBy(key, command === 'moveFine');
         handleApplyBatchBounds(moveTogether(selectedObjects, dx, dy, slideSize), held('move'));
+        isShowNeeded.current = true;
         return true;
       }
       case 'resize':
       case 'resizeFine':
         slideViewRef.current?.resizeWithKey(key, command === 'resizeFine', held('resize'));
+        isShowNeeded.current = true;
         return true;
       case 'nextObject':
       case 'previousObject': {
@@ -994,6 +1014,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
         if (!next || !shown) return false;
         setSelectedElementIds(next);
         slideViewRef.current?.focusObject(shown.id);
+        isShowNeeded.current = true;
         return true;
       }
       case 'editText':
@@ -2032,7 +2053,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
               ) : (
                 <div
                   data-testid="pptx-slide-canvas"
-                  className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md"
+                  className="overflow-clip rounded-lg border border-slate-200 bg-white shadow-md"
                 >
                   <SlideRenderer
                     ref={slideViewRef}

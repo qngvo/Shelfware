@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ASPECT_PRESETS, computeSlideFitTransform, stripScriptsFromHtml } from '@/lib/converter/convertUtils';
 import type { AspectRatioKey } from '@/lib/converter/types';
@@ -26,7 +26,7 @@ export function HtmlSourcePreview({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(0.5);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const update = () => {

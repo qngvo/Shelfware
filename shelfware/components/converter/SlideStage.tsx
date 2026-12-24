@@ -88,7 +88,8 @@ export function SlideStage({ ref, full, isZoomable, head, children, onPointerDow
     observer.observe(roomEl);
     observer.observe(headEl);
     return () => observer.disconnect();
-  }, [isZoomable]);
+    // On a phone the height of the area depends on the line above the slide, so a new line is measured once more
+  }, [isZoomable, room.head]);
 
   /** Where the slide really is. The area can only scroll as far as there is something to see. */
   const readPlace = () => {
@@ -266,7 +267,8 @@ export function SlideStage({ ref, full, isZoomable, head, children, onPointerDow
             {head}
           </div>
           <div style={{ width: sheet.w, height: sheet.h, display: 'grid', placeItems: 'center' }}>
-            <div style={{ width: slide.w }}>{children}</div>
+            {/* Not before the room is known, or the slide would first be drawn in a wrong size */}
+            <div style={{ width: slide.w }}>{room !== NO_ROOM && children}</div>
           </div>
         </div>
       </div>

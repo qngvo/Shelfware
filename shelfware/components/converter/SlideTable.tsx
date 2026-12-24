@@ -36,6 +36,7 @@ import { previewFontStack } from '@/lib/converter/fonts';
 import type { AspectPreset, BorderStyle, TableCellData, TableElement, TextRun } from '@/lib/converter/types';
 import { drawnRowHeights, neededColumnWidths, neededRowHeights } from './measureTable';
 import { KEEP_IN_MENU } from './RightClickMenu';
+import { showInArea } from './scrollArea';
 import { SlideTextEditor } from './SlideTextEditor';
 import { TableFrame } from './TableFrame';
 import { RowsMenu, TableToolbar, type MenuName, type TableCommands } from './TableToolbar';
@@ -55,7 +56,6 @@ interface SlideTableProps {
   isOneOfSeveral: boolean;
   /** The user resizes or moves it now. */
   isMoving: boolean;
-  outline?: string;
   /** Selects and moves the table, as for every object on the slide. */
   frameProps: HTMLAttributes<HTMLDivElement>;
   className: string;
@@ -136,7 +136,6 @@ export function SlideTable({
   isSelected,
   isOneOfSeveral,
   isMoving,
-  outline,
   frameProps,
   className,
   deckColors,
@@ -350,6 +349,9 @@ export function SlideTable({
     deleteColumns: range.left === 0 && range.right === lastCol ? undefined : () => changeGrid((now) => deleteColumns(now, range.left, range.right)),
   };
 
+  /** The slide that the table lies on. */
+  const slideOnScreen = () => tableRef.current?.closest('[data-slide-surface]');
+
   /** Shows the table while a line is dragged, and changes it once at the end. `lineIn`: where the line is on the slide. */
   const dragLine = (
     e: PointerEvent,
@@ -384,7 +386,8 @@ export function SlideTable({
         if (!changed || how === 'cancelled') return;
         const { colWidthsIn, rowHeightsIn, w, h } = changed;
         edit((now) => ({ ...now, colWidthsIn, rowHeightsIn, w, h }));
-      }
+      },
+      { surface: slideOnScreen() }
     );
   };
 
@@ -404,12 +407,13 @@ export function SlideTable({
     const here = { row: top, col: left };
     const anchor = e.shiftKey && selection ? selection.anchor : here;
     setSelection({ anchor, focus: here });
-    trackPointer(e, (now) => {
+    const pick = (now: { clientX: number; clientY: number }) => {
       const over = document.elementFromPoint(now.clientX, now.clientY)?.closest<HTMLElement>('td[data-cell]');
       if (!over?.dataset.cell || !tableRef.current?.contains(over)) return;
       const [row, col] = over.dataset.cell.split(',').map(Number);
       setSelection({ anchor, focus: { row, col } });
-    });
+    };
+    trackPointer(e, pick, undefined, { surface: slideOnScreen() });
   };
 
   const clickCell = (e: MouseEvent, place: PlacedCell) => {
@@ -429,10 +433,11 @@ export function SlideTable({
     const pick = (to: number) => setSelection({ strip, anchor: from, focus: { row: to, col: to } });
     pick(at);
     const strips = e.currentTarget.parentElement;
-    trackPointer(e, (now) => {
+    const follow = (now: { clientX: number; clientY: number }) => {
       const over = document.elementFromPoint(now.clientX, now.clientY)?.closest<HTMLElement>(`[data-strip=${strip}]`);
       if (over && strips?.contains(over)) pick(Number(over.dataset.at));
-    });
+    };
+    trackPointer(e, follow, undefined, { surface: slideOnScreen() });
   };
 
   /** The slide opens the menu. The table only makes sure that the menu is about the cell under the mouse. */
@@ -452,6 +457,13 @@ export function SlideTable({
     setMenu(null);
     const [from, to] = strip === 'row' ? [range.top, range.bottom] : [range.left, range.right];
     if (selection?.strip !== strip || at < from || at > to) setSelection({ strip, anchor: { row: at, col: at }, focus: { row: at, col: at } });
+  };
+
+  /** Zoomed in, the next cell can be out of view. */
+  const showCell = (row: number, col: number) => {
+    const place = cellAt(table, row, col);
+    const cell = place && tableRef.current?.querySelector(`td[data-cell="${place.top},${place.left}"]`);
+    if (cell) showInArea(cell, cell.getBoundingClientRect());
   };
 
   /** Returns true if the key was for the table. */
@@ -478,11 +490,15 @@ export function SlideTable({
       const { row, col } = step[e.key];
       const to = { row: Math.max(0, Math.min(lastRow, row)), col: Math.max(0, Math.min(lastCol, col)) };
       setSelection({ anchor: e.shiftKey && selection ? selection.anchor : to, focus: to });
+      showCell(to.row, to.col);
       return true;
     }
     if (e.key === 'Tab' && !isOnButton) {
       const next = nextTo(focus.row, focus.index, e.shiftKey ? -1 : 1);
-      if (next) selectCell(next);
+      if (next) {
+        selectCell(next);
+        showCell(next.top, next.left);
+      }
       // At the last cell too, or the key would go on to the next object
       return true;
     }
@@ -638,8 +654,6 @@ export function SlideTable({
         top: downToPx(shown.y),
         width: Math.max(2, inToPx(shown.w)),
         minHeight: Math.max(2, downToPx(shown.h)),
-        outline,
-        outlineOffset: isSelected ? '2px' : '0px',
       }}
     >
       <table ref={tableRef} style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>

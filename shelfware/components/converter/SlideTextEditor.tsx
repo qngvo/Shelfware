@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { selectPart } from '@/lib/converter/editText';
+import { showInArea } from './scrollArea';
 
 interface SlideTextEditorProps {
   /** The text as it looks before editing. */
@@ -30,6 +31,20 @@ function selectWordAt(editor: HTMLElement, point: { x: number; y: number }): boo
   return true;
 }
 
+/** Scrolls to the cursor. While the user types, the browser does that itself. */
+function showCursor(editor: HTMLElement) {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return;
+  const range = selection.getRangeAt(0).cloneRange();
+  // At the end of the text the browser gives no place for a cursor, but for the last letter it does
+  if (range.collapsed) range.selectNodeContents(editor);
+  const lines = range.getClientRects();
+  const last = lines[lines.length - 1];
+  if (!last) return showInArea(editor, editor.getBoundingClientRect());
+  const isAll = !selection.isCollapsed;
+  showInArea(editor, isAll ? range.getBoundingClientRect() : { left: last.right - 1, top: last.top, right: last.right, bottom: last.bottom });
+}
+
 /** A tool for this text, such as the font size field. Using it does not end the typing. */
 const isTool = (target: Element | null) => Boolean(target?.closest('[data-keeps-typing]'));
 
@@ -50,6 +65,7 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
     const selection = window.getSelection();
     selection?.selectAllChildren(editor);
     if (select !== 'all') selection?.collapseToEnd();
+    showCursor(editor);
   }, [atStart]);
 
   return (

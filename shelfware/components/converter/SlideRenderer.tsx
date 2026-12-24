@@ -1,8 +1,9 @@
-import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { ASPECT_PRESETS, rgbToCss, round2 } from '@/lib/converter/convertUtils';
 import {
   computeSelectionBounds,
+  SNAP_PX,
   snapEdge,
   type ElementBounds,
   type ResizeHandle,
@@ -16,6 +17,7 @@ import { drawOrder } from '@/lib/converter/slideObjects';
 import type { Box } from '@/lib/converter/zoom';
 import { ChartPreview } from './ChartPreview';
 import { RightClickMenu, type MenuItem } from './RightClickMenu';
+import { showInArea } from './scrollArea';
 import { SlideTable } from './SlideTable';
 import { SlideTextEditor } from './SlideTextEditor';
 import { useSlidePointer } from './useSlidePointer';
@@ -39,6 +41,8 @@ export interface SlideView {
   focusObject: (id: string) => void;
   /** Where the frame around the selected objects is on the screen. */
   selectionOnScreen: () => Box | null;
+  /** Scrolls until the selected objects can be seen. */
+  showSelection: () => void;
   /** null: beside the slide. */
   placeAt: (clientX: number, clientY: number) => { x: number; y: number } | null;
 }
@@ -96,6 +100,11 @@ const BOX_HANDLES: Array<{ id: ResizeHandle; xPct: number; yPct: number; cursor:
 /** How far beside a line the mouse still hits it, in pixels of the screen. */
 const LINE_HIT_PX = 4;
 
+/** The frame around what is selected: its line, and the gap to the object, in pixels of the screen. */
+const FRAME_PX = 1.5;
+/** A shadow and no border: the browser would round the width of a border to full pixels. */
+const FRAME_LINE = `0 0 0 ${FRAME_PX}px #1d4ed8`;
+
 const BOX_COLORS: Record<SlideElement['kind'], string> = {
   text: '#1d4ed8',
   shape: '#0f766e',
@@ -127,6 +136,7 @@ export function SlideRenderer({
 }: SlideRendererProps) {
   const preset = ASPECT_PRESETS[aspectRatio] || ASPECT_PRESETS['16:9'];
   const containerRef = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
   const [typing, setTyping] = useState<TypingSession | null>(null);
   const [isTableBusy, setIsTableBusy] = useState(false);
@@ -136,7 +146,7 @@ export function SlideRenderer({
   /** Guides for a line inside a table that the user drags. */
   const [lineGuides, setLineGuides] = useState<SnapGuide[]>([]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const update = () => {
@@ -185,6 +195,34 @@ export function SlideRenderer({
   const inToPxX = (inches: number) => (inches / preset.widthIn) * preset.viewportW;
   const inToPxY = (inches: number) => (inches / preset.heightIn) * preset.viewportH;
   const ptToPx = (pt: number) => (pt * (preset.viewportW / preset.widthIn)) / 72;
+  /** One pixel of the screen, for the few tools that are drawn in the slide. */
+  const unit = 1 / Math.max(0.25, scale);
+  /** From inches to pixels of the screen, for the tools that are drawn over the slide. */
+  const onScreenX = (inches: number) => inToPxX(inches) * scale;
+  const onScreenY = (inches: number) => inToPxY(inches) * scale;
+
+  /** Each selected object has a frame, and with the wireframe all others too. */
+  const framed = sorted
+    .map((el) => ({ el, isSelected: interactive && selectedIdSet.has(el.id) && !isInGroupFrame(el) }))
+    .filter(({ isSelected }) => isSelected || showBoxes);
+  // Around the object as it is drawn: a text can be taller than its box
+  useLayoutEffect(() => {
+    const slideBox = containerRef.current?.getBoundingClientRect();
+    for (const frame of toolsRef.current?.querySelectorAll<HTMLElement>('[data-frame-of]') ?? []) {
+      const object = containerRef.current?.querySelector(`[data-drawn="${CSS.escape(frame.dataset.frameOf ?? '')}"]`);
+      if (!object || !slideBox) continue;
+      const box = object.getBoundingClientRect();
+      const gap = frame.dataset.gap ? FRAME_PX : 0;
+      const radius = parseFloat(getComputedStyle(object).borderTopLeftRadius) * scale;
+      Object.assign(frame.style, {
+        left: `${box.left - slideBox.left - gap}px`,
+        top: `${box.top - slideBox.top - gap}px`,
+        width: `${box.width + 2 * gap}px`,
+        height: `${box.height + 2 * gap}px`,
+        borderRadius: radius > 0 ? `${radius + gap}px` : '',
+      });
+    }
+  });
 
   const beginTyping = (start: TextElement, at: Pick<TypingSession, 'id' | 'point'>) => {
     if (!interactive || !onEdit) return;
@@ -278,14 +316,22 @@ export function SlideRenderer({
     resizeWithKey,
     focusObject: (id) => containerRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus(),
     selectionOnScreen,
+    showSelection: () => {
+      const box = selectionOnScreen();
+      if (box && containerRef.current) showInArea(containerRef.current, box);
+    },
     placeAt,
   }));
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full overflow-hidden select-none ${className}`}
+      data-slide-surface
+      className={`w-full select-none ${className}`}
       style={{
+        position: 'relative',
+        // Not hidden: a hidden part can still scroll, and an object over the edge would then shift the slide in its frame
+        overflow: 'clip',
         aspectRatio: `${preset.viewportW} / ${preset.viewportH}`,
         backgroundColor: `#${slide.background.color || 'FFFFFF'}`,
       }}
@@ -324,16 +370,16 @@ export function SlideRenderer({
           const isSelected = interactive && selectedIdSet.has(el.id);
           const isCopy = copies.includes(el);
           const session = interactive && typing?.start.id === el.id ? typing : null;
-          const outlineColor = BOX_COLORS[el.kind];
 
           // While the user types, the keys and clicks belong to the text, not to the box around it
           const interactiveProps = session
-            ? { onPointerDown: (e: PointerEvent) => e.stopPropagation() }
+            ? { 'data-drawn': el.id, onPointerDown: (e: PointerEvent) => e.stopPropagation() }
             : !interactive
               ? {}
               : isCopy
-              ? { 'data-copy': el.kind }
+              ? { 'data-drawn': el.id, 'data-copy': el.kind }
               : {
+                  'data-drawn': el.id,
                   role: 'button' as const,
                   tabIndex: 0,
                   'data-object': el.kind,
@@ -366,12 +412,6 @@ export function SlideRenderer({
                     if (e.key === ' ') clickOn(e, el);
                   },
                 };
-
-          const selectionOutline = isSelected && !isInGroupFrame(el)
-            ? `2px solid #1d4ed8`
-            : showBoxes
-              ? `1px dashed ${outlineColor}`
-              : undefined;
 
           if (el.kind === 'shape') {
             const minSide = Math.min(width, height);
@@ -406,8 +446,6 @@ export function SlideRenderer({
                   boxShadow: el.shadow
                     ? `${el.shadow.offsetPt * Math.cos((el.shadow.angleDeg * Math.PI) / 180)}px ${el.shadow.offsetPt * Math.sin((el.shadow.angleDeg * Math.PI) / 180)}px ${el.shadow.blurPt * 1.4}px rgba(${parseInt(el.shadow.color.slice(0, 2), 16)},${parseInt(el.shadow.color.slice(2, 4), 16)},${parseInt(el.shadow.color.slice(4, 6), 16)},${el.shadow.opacity})`
                     : undefined,
-                  outline: selectionOutline,
-                  outlineOffset: isSelected ? '2px' : '0px',
                 }}
               />
             );
@@ -416,7 +454,7 @@ export function SlideRenderer({
           if (el.kind === 'line') {
             const strokePx = Math.max(1, ptToPx(el.widthPt));
             // A line is thin. The mouse can hit it a little beside it too
-            const hitPx = LINE_HIT_PX / Math.max(0.25, scale);
+            const hitPx = LINE_HIT_PX * unit;
             const isHoriz = el.orientation === 'horizontal';
             const isVert = el.orientation === 'vertical';
             const colorCss = rgbToCss({ hex: el.color, alpha: el.alpha });
@@ -436,8 +474,6 @@ export function SlideRenderer({
                     width: isHoriz ? Math.max(4, width) : strokePx,
                     height: isHoriz ? strokePx : Math.max(4, height),
                     backgroundColor: colorCss,
-                    outline: selectionOutline,
-                    outlineOffset: '2px',
                   }}
                 >
                   {interactive && <span style={{ position: 'absolute', inset: -hitPx }} />}
@@ -467,7 +503,6 @@ export function SlideRenderer({
                   top: top - pad,
                   width: boxW + pad * 2,
                   height: boxH + pad * 2,
-                  outline: selectionOutline,
                   // Only the line itself takes the mouse, not the empty corners of its box
                   pointerEvents: 'none',
                 }}
@@ -516,13 +551,14 @@ export function SlideRenderer({
                   top,
                   width,
                   height,
-                  outline: selectionOutline,
-                  outlineOffset: isSelected ? '2px' : '0px',
                 }}
               >
                 <ChartPreview chart={{ ...el, ...eff }} />
                 {isSelected && interactive && (
-                  <span className="pointer-events-none absolute top-1 left-1 whitespace-nowrap rounded bg-sky-700 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-xs">
+                  <span
+                    className="pointer-events-none absolute whitespace-nowrap rounded bg-sky-700 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-xs"
+                    style={{ top: 3 * unit, left: 3 * unit, transform: `scale(${0.72 * unit})`, transformOrigin: 'top left' }}
+                  >
                     Native chart · editable
                   </span>
                 )}
@@ -575,8 +611,6 @@ export function SlideRenderer({
                   top,
                   width,
                   height,
-                  outline: selectionOutline,
-                  outlineOffset: isSelected ? '2px' : '0px',
                   borderRadius: el.rectRadius
                     ? el.rectRadius >= 0.45
                       ? '9999px'
@@ -610,7 +644,6 @@ export function SlideRenderer({
                 isSelected={selectedEl?.id === el.id}
                 isOneOfSeveral={selectedElements.length > 1 && isSelected}
                 isMoving={Boolean(live?.bounds.has(el.id))}
-                outline={selectionOutline}
                 frameProps={interactiveProps}
                 className={interactive ? 'cursor-pointer focus:outline-none' : 'pointer-events-none'}
                 deckColors={deckColors}
@@ -625,7 +658,8 @@ export function SlideRenderer({
                 onRefuse={onRefuse}
                 getSnap={() => {
                   const neighbors = neighborsOf([el.id]);
-                  return (axis, position, cross) => snapEdge(axis, position, cross, neighbors, preset.widthIn, preset.heightIn, { onlyObjects: true });
+                  const thresholdIn = (SNAP_PX * unit * preset.widthIn) / preset.viewportW;
+                  return (axis, position, cross) => snapEdge(axis, position, cross, neighbors, preset.widthIn, preset.heightIn, { onlyObjects: true, thresholdIn });
                 }}
                 onGuides={setLineGuides}
               />
@@ -689,8 +723,6 @@ export function SlideRenderer({
                 fontWeight: el.bold ? 700 : 400,
                 fontStyle: el.italic ? 'italic' : 'normal',
                 lineHeight: el.lineSpacingPt ? `${ptToPx(el.lineSpacingPt)}px` : 1.25,
-                outline: selectionOutline,
-                outlineOffset: isSelected ? '2px' : '0px',
                 backgroundColor: el.fill ? rgbToCss(el.fill) : undefined,
                 wordBreak: 'normal',
                 overflowWrap: el.noWrap ? 'normal' : 'break-word',
@@ -724,18 +756,34 @@ export function SlideRenderer({
             </div>
           );
         })}
+      </div>
 
+      {/* The tools lie over the slide and are not scaled with it, so they keep their size at every zoom */}
+      <div ref={toolsRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+        {framed.map(({ el, isSelected }) => (
+          <div
+            key={el.id}
+            data-testid="object-frame"
+            data-frame-of={el.id}
+            data-gap={isSelected || undefined}
+            style={{
+              position: 'absolute',
+              boxSizing: 'border-box',
+              boxShadow: isSelected ? FRAME_LINE : undefined,
+              border: isSelected ? undefined : `1px dashed ${BOX_COLORS[el.kind]}`,
+            }}
+          />
+        ))}
         {/* Selection Resize Handles Overlay (only when interactive + editable) */}
         {interactive && onCommitBounds && selectionFrame && !selecting && !typing && !isTableBusy && (() => {
           const b = selectionFrame;
-          const left = inToPxX(b.x);
-          const top = inToPxY(b.y);
+          const left = onScreenX(b.x);
+          const top = onScreenY(b.y);
           const line = selectedEl?.kind === 'line' ? selectedEl : null;
           const isLine = line !== null;
           const name = selectedEl ? selectedEl.label || selectedEl.kind : units.length === 1 ? 'the group' : 'the selection';
-          const width = Math.max(isLine ? 4 : 6, inToPxX(b.w));
-          const height = Math.max(isLine ? 4 : 6, inToPxY(b.h));
-          const handleSizePx = Math.round(9 / Math.max(0.25, scale));
+          const width = Math.max(isLine ? 4 : 6, onScreenX(b.w));
+          const height = Math.max(isLine ? 4 : 6, onScreenY(b.h));
           const handles = line
             ? line.orientation === 'vertical'
               ? BOX_HANDLES.filter((h) => h.id === 'n' || h.id === 's')
@@ -745,13 +793,13 @@ export function SlideRenderer({
           return (
             <div
               data-testid="selection-handles-overlay"
-              className="pointer-events-none absolute"
               style={{
+                position: 'absolute',
                 left,
                 top: line?.orientation === 'horizontal' ? top - 2 : top,
                 width,
                 height: line?.orientation === 'horizontal' ? 4 : height,
-                zIndex: 9999,
+                zIndex: 3,
               }}
             >
               {live?.mode !== 'move' && handles.map((h) => (
@@ -762,10 +810,12 @@ export function SlideRenderer({
                   aria-label={`Resize ${name} ${h.label}`}
                   onPointerDown={(e) => startResize(e, h.id)}
                   onClick={(e) => e.stopPropagation()}
-                  className="pointer-events-auto absolute rounded-[2px] border border-blue-700 bg-white shadow-xs hover:bg-blue-50 focus:outline-none"
+                  className="rounded-[1.5px] border border-blue-700 bg-white shadow-xs hover:bg-blue-50 focus:outline-none"
                   style={{
-                    width: `${handleSizePx}px`,
-                    height: `${handleSizePx}px`,
+                    position: 'absolute',
+                    pointerEvents: 'auto',
+                    width: 9,
+                    height: 9,
                     left: `${h.xPct}%`,
                     top: `${h.yPct}%`,
                     transform: 'translate(-50%, -50%)',
@@ -777,11 +827,8 @@ export function SlideRenderer({
               {live && (
                 <span
                   data-testid="live-bounds-readout"
-                  className="pointer-events-none absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-slate-900 px-2 py-0.5 font-mono text-white shadow-md tabular-nums"
-                  style={{
-                    bottom: `-${Math.round(28 / Math.max(0.25, scale))}px`,
-                    fontSize: `${Math.round(11 / Math.max(0.25, scale))}px`,
-                  }}
+                  className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[3px] bg-slate-900 px-1.5 py-px font-mono text-[11px] text-white shadow-md tabular-nums"
+                  style={{ bottom: -28 }}
                 >
                   {round2(b.x)}&quot;, {round2(b.y)}&quot; · {round2(b.w)} × {round2(b.h)}&quot;
                 </span>
@@ -796,15 +843,14 @@ export function SlideRenderer({
             <div
               key={unit[0].id}
               data-testid="group-frame"
-              className="pointer-events-none absolute"
               style={{
-                left: inToPxX(frame.x),
-                top: inToPxY(frame.y),
-                width: inToPxX(frame.w),
-                height: inToPxY(frame.h),
-                outline: '2px solid #1d4ed8',
-                outlineOffset: '2px',
-                zIndex: 9998,
+                position: 'absolute',
+                left: onScreenX(frame.x) - FRAME_PX,
+                top: onScreenY(frame.y) - FRAME_PX,
+                width: onScreenX(frame.w) + 2 * FRAME_PX,
+                height: onScreenY(frame.h) + 2 * FRAME_PX,
+                boxShadow: FRAME_LINE,
+                zIndex: 2,
               }}
             />
           );
@@ -818,31 +864,30 @@ export function SlideRenderer({
             <div
               key={name}
               data-testid={name}
-              className="pointer-events-none absolute"
               style={{
-                left: inToPxX(union.x) - 4,
-                top: inToPxY(union.y) - 4,
-                width: inToPxX(union.w) + 8,
-                height: inToPxY(union.h) + 8,
-                border: `${Math.max(1, Math.round(1.5 / Math.max(0.25, scale)))}px dashed #1d4ed8`,
-                borderRadius: '4px',
-                zIndex: 9998,
+                position: 'absolute',
+                left: onScreenX(union.x) - 3,
+                top: onScreenY(union.y) - 3,
+                width: onScreenX(union.w) + 6,
+                height: onScreenY(union.h) + 6,
+                border: '1.5px dashed #1d4ed8',
+                borderRadius: 3,
+                zIndex: 2,
               }}
             />
           )
         )}
         {/* Smart Alignment Snap Guides Overlay */}
         {interactive && guides.length > 0 && (() => {
-          const strokePx = 1.5 / Math.max(0.25, scale);
-          const dashUnit = 5 / Math.max(0.25, scale);
-          const tickPx = 4 / Math.max(0.25, scale);
+          const strokePx = 1.5;
+          const dashUnit = 5;
+          const tickPx = 4;
           return (
             <svg
               data-testid="snap-guides-overlay"
-              width={preset.viewportW}
-              height={preset.viewportH}
-              className="pointer-events-none absolute top-0 left-0"
-              style={{ zIndex: 9997, overflow: 'visible' }}
+              width={preset.viewportW * scale}
+              height={preset.viewportH * scale}
+              style={{ position: 'absolute', left: 0, top: 0, zIndex: 1, overflow: 'visible' }}
               aria-hidden="true"
             >
               {guides.map((g) => {
@@ -851,9 +896,9 @@ export function SlideRenderer({
                 const dash = isSlide ? `${dashUnit} ${dashUnit * 0.75}` : undefined;
                 const key = `${g.axis}-${g.position}-${g.kind}`;
                 if (g.axis === 'x') {
-                  const x = inToPxX(g.position);
-                  const y1 = inToPxY(g.from);
-                  const y2 = inToPxY(g.to);
+                  const x = onScreenX(g.position);
+                  const y1 = onScreenY(g.from);
+                  const y2 = onScreenY(g.to);
                   return (
                     <g key={key} data-snap-axis="x" data-snap-kind={g.kind}>
                       <line
@@ -874,9 +919,9 @@ export function SlideRenderer({
                     </g>
                   );
                 }
-                const y = inToPxY(g.position);
-                const x1 = inToPxX(g.from);
-                const x2 = inToPxX(g.to);
+                const y = onScreenY(g.position);
+                const x1 = onScreenX(g.from);
+                const x2 = onScreenX(g.to);
                 return (
                   <g key={key} data-snap-axis="y" data-snap-kind={g.kind}>
                     <line

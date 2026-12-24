@@ -35,6 +35,7 @@ import { limitFontSize, type BorderChoice, type SharedLook, type TextLook } from
 import { FONT_GROUPS, previewFontStack } from '@/lib/converter/fonts';
 import type { BorderStyle, TableCellData } from '@/lib/converter/types';
 import { ICON, ITEM, MENU } from './RightClickMenu';
+import { scrollAreaOf, visibleBox } from './scrollArea';
 
 export type MenuName = 'font' | 'color' | 'fill' | 'borders' | 'valign' | 'rows';
 
@@ -87,28 +88,18 @@ const BORDERS: Array<{ value: BorderChoice; label: string; Icon: LucideIcon }> =
 ];
 const THICKNESS = [0.5, 1, 1.5, 2.25, 3];
 
-/** The part of the screen where the slide can be seen: the area around it scrolls. */
-function visibleArea(el: HTMLElement): { top: number; bottom: number } {
-  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) {
-      const { top, bottom } = parent.getBoundingClientRect();
-      return { top: Math.max(0, top), bottom: Math.min(window.innerHeight, bottom) };
-    }
-  }
-  return { top: 0, bottom: window.innerHeight };
-}
-
 /** Above the table. Below it when there is no room above, and else at the top of what can be seen. */
 function placeFor(table: HTMLElement, bar: HTMLElement): { left: number; top: number; isVisible: boolean } {
   const rect = table.getBoundingClientRect();
-  const area = visibleArea(table);
+  const area = visibleBox(scrollAreaOf(table));
   const above = rect.top - bar.offsetHeight - 22;
   const below = rect.bottom + 14;
   const top = above >= area.top + 4 ? above : below + bar.offsetHeight <= area.bottom - 4 ? below : area.top + 4;
   return {
-    left: Math.round(Math.max(8, Math.min(rect.left, window.innerWidth - bar.offsetWidth - 8))),
+    // Zoomed in, the table can start under the slide list
+    left: Math.round(Math.max(8, Math.min(Math.max(rect.left, area.left + 8), window.innerWidth - bar.offsetWidth - 8))),
     top: Math.round(top),
-    isVisible: rect.bottom > area.top && rect.top < area.bottom,
+    isVisible: rect.bottom > area.top && rect.top < area.bottom && rect.right > area.left && rect.left < area.right,
   };
 }
 
