@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Waiting for merge (step 7; steps 1 to 6 of 7 are merged) · **Updated:** 2026-12-24 · **Branch:** `feature/bullets`
+**Status:** Done (all 7 steps are merged) · **Updated:** 2026-12-24 · **Branch:** merged
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -112,7 +112,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - Dragging selected words over several bullets to another place copies them; the old ones stay.
 
 ## Next step
-The user's yes to merge step 7, with the types of bullets and the dragging. After that the P0 list is done. The spec puts paste from Excel next, with its own design.
+The P0 list is done. The spec puts paste from Excel next, with its own design. The user decides if and when.
 
 ## Where it lives
 - Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`, `2026-12-24-step-6-plan.md`, `2026-12-24-step-7-plan.md`
