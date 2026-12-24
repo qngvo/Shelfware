@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Building (steps 1 and 2 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** steps 1 and 2 merged
+**Status:** Waiting for merge (step 3 of 7; steps 1 and 2 are merged) · **Updated:** 2026-12-23 · **Branch:** `feature/copy-paste-order`
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -26,25 +26,42 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — While the "Original" view is open, no key changes the slide behind it. Before, Delete there removed a selected object that nobody could see. Engineering.
 - 2026-12-23 — A selection box takes every object it touches, also only in part. User. This reverses "only what is fully inside" above, and is different from PowerPoint on purpose. A text still counts by its letters, and a diagonal line only where it is drawn.
 
+- 2026-12-23 — Copied objects stay in this browser, in the same storage as the decks. The clipboard gets a ticket and the words of the text boxes. So no web page can slip in a false object, no client data other than those words lands in the clipboard history of Windows, and copying to a second Shelfware tab works. Engineering.
+- 2026-12-23 — Paste in the menu brings only what was copied in this tab. If another program was used since then, it asks for Ctrl+V: a web page may open the clipboard only with the keys. It never pastes something old. Engineering.
+- 2026-12-23 — With cells of a table selected, Ctrl+C and Ctrl+X take nothing, clear nothing, and say so. In the menu the commands read "Copy table", "Delete table". Text from outside does not land on top of the table. Copying cells comes with paste from Excel. Engineering.
+- 2026-12-23 — Cells from Excel or Word are not pasted, with a message: as loose text, the numbers would lose their columns. Engineering.
+- 2026-12-23 — A copy keeps its place on another slide. Where the same object lies already, it goes 0.2" to the right and down. Ctrl+D again repeats the last distance, as in PowerPoint. Engineering.
+- 2026-12-23 — Ctrl+drag copies if Ctrl is held when the mouse lets go. It starts after 8 pixels, so a shaky Ctrl+click leaves no hidden copy. A copy never lies exactly on its original. Engineering.
+- 2026-12-23 — One step forward or back passes one object that can be seen. Engineering.
+- 2026-12-23 — Shift+arrow resizes from the middle, 0.1" for each key (with Ctrl 0.02"); an arrow moves 0.05" (with Ctrl 0.01"). A picture keeps its proportions. PowerPoint resizes from the middle too ([Indezine](https://www.indezine.com/products/powerpoint/learn/shapes/shift-key-fun.html)); the size of its steps was not checked. Engineering.
+- 2026-12-23 — A new text box opens for typing at once and goes away without an Undo step if nothing is typed. From the button it goes to an empty spot near the middle, from the menu to the mouse. Engineering.
+- 2026-12-23 — Pictures: PNG and GIF stay as they are, all others are drawn again. PNG and GIF of more than 4000 pixels too. PowerPoint ignores the note "turn me" in a phone photo, so the photo would lie on its side in the file (checked in desktop PowerPoint). Engineering.
+- 2026-12-23 — Tab goes to the next object only when one is selected. Else it goes through the buttons of the page, for people who use no mouse. In the last cell of a table, Tab stays there. Engineering.
+- 2026-12-23 — A chart on the slide has no white background any more, and the hole of a doughnut is open: the file never had them. With layer order it began to matter, because the slide hid what PowerPoint shows. Engineering.
+
 ## Progress
 - 2026-12-23 — Gap analysis written — proof: each interaction tried in the running app with real mouse and keyboard events (Chrome), for every object type. 24 gaps are P0; 6 of them are faults in tools that exist.
 - 2026-12-23 — Step 1 built: gaps B1, B2, B4, B6, U1, U2 closed — proof: 30 tests of the full app (`tests/browser/app.test.ts`), 26 of them seen failing on the old behavior first, 4 guard what already worked; 11 tests for the rules; `npm run check` in parts, all 242 pass; the six gaps tried again in the running app.
 - 2026-12-23 — Step 2 built: gaps B3, B5, S1, S2, T1, T2 closed. With it: straight moves with Shift, Ctrl keeps the middle, Esc cancels a drag, thin lines are easy to hit, a click beside the slide clears the selection — proof: 27 tests of the full app (`tests/browser/several-objects.test.ts`), 26 of them seen failing on the old app, 1 guards what already worked; 13 tests for the rules; `npm run check` in parts, all 283 pass; tried in the running app with mouse and finger; a full slide of 21 objects moves without a delay.
 - 2026-12-23 — A moved card, a resized chart panel, objects over the left and right edge, and a table over the left edge look the same in desktop PowerPoint. Found on the way: the export library wrote a broken place for a table over the left or top edge. Fixed, with a test for every object type.
 - 2026-12-23 — The selection box takes what it touches — proof: 3 tests of the full app and 2 for the rule, seen failing first; all 285 checks pass; tried on the KPI slide in the running app.
+- 2026-12-23 — Step 3 built: gaps C1, C2, C3, N1, G2, M1, V3 closed. With it: text from outside, Tab, F2, resize with Shift+arrow, copy to a second tab — proof: 57 tests of the full app (`tests/browser/copy-paste-order.test.ts`), 49 of them seen failing first, 8 guard what already worked; new tests for the rules; `npm run check` in parts, all 371 pass; tried in the running app with its real look, also at phone size.
+- 2026-12-23 — Pasted logo, dropped phone photo, new text box, pasted text, copied card, copied table and changed layer order look the same in desktop PowerPoint. Found on the way and fixed: white behind charts (see Decisions), and a line break from PowerPoint, pasted while typing, that made the exported file invalid.
 - Unproven: Safari, Firefox, Mac, real client decks.
 
 ## Known and open
 - A font list that is opened with the mouse and closed without a choice keeps the arrow keys until the next click.
 
+- A chart on the slide keeps its own proportions, so in a wide box it is narrower than in PowerPoint. The place of its columns is then different from the file. Older than this feature.
+
 ## Open questions
 - Cards arrive from the HTML as groups (spec, section 9, C)? After step 4. — user.
 
 ## Next step
-Step 3: copy, paste, order, right-click (spec, section 8). Start with its plan.
+The user says yes to the merge of step 3. Then step 4: groups (spec, section 8). Start with its plan.
 
 ## Where it lives
-- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`
-- Code: `shelfware/lib/converter/shortcuts.ts` (all keys, except those of table cells), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `shelfware/components/converter/useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts`, `NumberField.tsx`, `ConverterApp.tsx`
-- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `shelfware/tests/browser/app.test.ts` and `several-objects.test.ts` (both run the full app)
+- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`
+- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `slideObjects.ts` (layer order, copies, new objects), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `shelfware/components/converter/useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts`, `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
+- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `shelfware/tests/browser/app.test.ts`, `several-objects.test.ts` and `copy-paste-order.test.ts` (these three run the full app)
 - Patterns set here: `.claude/rules/deck.md`

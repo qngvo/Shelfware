@@ -246,7 +246,7 @@ Rule: first stop the harm, then the most frequent work, then what depends on it.
 |---|---|---|---|---|
 | **1. Fix what is broken** (built 2026-12-23) | Type a font size, drag a picture, trust Ctrl+Z everywhere, press Ctrl+S | B1, B2, B4, B6, U1, U2 | History; start of Commands | S |
 | **2. Several objects at once** (built 2026-12-23) | Drag a box around a card and move, nudge or resize it as one. Logos keep their shape | B3, B5, S1, S2, T1, T2 | Pointer, Transform math | M |
-| **3. Copy, paste, order, right-click** | Copy objects to another slide, paste a logo, add a text box, bring to front, all from a right-click menu | C1, C2, C3, G2, M1, N1, V3 | Commands, Clipboard | M |
+| **3. Copy, paste, order, right-click** (built 2026-12-23) | Copy objects to another slide, paste a logo, add a text box, bring to front, all from a right-click menu | C1, C2, C3, G2, M1, N1, V3 | Commands, Clipboard | M |
 | **4. Groups** | Ctrl+G, and PowerPoint opens a real group | G1 | Object data, Export | M |
 | **5. Zoom** | Ctrl+scroll to a footnote and back | V1, V2 | View | S |
 | **6. Words in a text box** | Make one figure bold or blue | X1 | Text | S |

@@ -12,7 +12,10 @@ paths:
 - **Never invent a number.** A chart value comes from a number printed in the source, or from the user. Do not measure, interpolate or round. If one is missing, leave the chart blank with a warning.
 - **Never lose something in silence.** If a part of the source cannot be carried over, add a warning to the conversion notes.
 - **Never lose an edit.** Converting again replaces all edits. Do it only when the file or a conversion option changed, and keep Undo working.
-- **A new key is a line in `shortcuts.ts`.** Do not listen for keys anywhere else; only the cells of a table have their own keys, in `SlideTable.tsx`. Text that is being typed keeps its keys.
+- **A new command is a line in `COMMANDS` in `shortcuts.ts`**, with its name and keys, and a case in `run` in `ConverterApp.tsx`. The keyboard, the right-click menu and the buttons read that list. Do not listen for keys anywhere else; only the cells of a table have their own keys, in `SlideTable.tsx`. Text that is being typed keeps its keys.
+- **One right-click menu.** Every place uses `RightClickMenu.tsx`. A right-click first selects what is under the mouse.
+- **Layer order is `drawOrder`** in `slideObjects.ts`: the slide, the layers panel and the file must never sort in their own way. New objects go through `addOnTop` and get a new id.
+- **The clipboard has one door:** `clipboard.ts`. Only plain text, pictures and our own ticket come in, never foreign HTML. All text from outside goes through `cleanText`: some signs make the PowerPoint file invalid.
 - **All dragging goes through `trackPointer.ts`**, and on objects through `useSlidePointer.ts`. The rules for places and sizes are plain functions in `transform.ts`: many boxes in, many boxes out. Never write one for a single object.
 - **One action is one Undo step.** Something that fires many times (a held key, a color window, typing in a field) names its step with `stepFor`. An action that changes nothing gives the same slides back.
 - **A number field is a `NumberField`** with the object in its `key`. A number never counts before the user is done typing it.
