@@ -74,7 +74,7 @@ test("one Undo takes back everything typed in one go", async () => {
   await page.getByText("24%").dblclick();
   await page.keyboard.type("a long new text");
   await page.keyboard.press("Escape");
-  assert.equal(await page.getByRole("textbox").count(), 0, "Escape ends the editing");
+  assert.equal(await page.getByRole("textbox", { name: "Slide text" }).count(), 0, "Escape ends the editing");
   await page.evaluate(() => window.openedSlide.undo());
   assert.deepEqual(await elements(), slide.elements);
 });

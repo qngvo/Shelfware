@@ -6,6 +6,7 @@
 export type Command =
   | 'save' | 'undo' | 'redo'
   | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete'
+  | 'bold' | 'italic' | 'underline' | 'largerText' | 'smallerText' | 'alignLeft' | 'alignCenter' | 'alignRight'
   | 'editText' | 'group' | 'ungroup' | 'toFront' | 'forward' | 'backward' | 'toBack'
   | 'addText' | 'addPicture' | 'selectAll'
   | 'move' | 'moveFine' | 'resize' | 'resizeFine' | 'clear'
@@ -14,16 +15,18 @@ export type Command =
 
 /**
  * Who gets the keys.
- * - `text`: the user types. The keys belong to the text.
+ * - `text`: the user types in a field. The keys belong to the text.
+ * - `typing`: the user types on the slide. The same, but keys for the look of the text are ours.
  * - `choice`: a list, or a number field with a finished number. It needs its arrow keys, but has nothing to undo itself.
  * - `control`: a button or a color. It needs only Tab, Enter and Space.
  * - `slide`: everything else.
  */
-export type Focus = 'slide' | 'control' | 'choice' | 'text';
+export type Focus = 'slide' | 'control' | 'choice' | 'text' | 'typing';
 
-const EVERYWHERE: Focus[] = ['slide', 'control', 'choice', 'text'];
+const EVERYWHERE: Focus[] = ['slide', 'control', 'choice', 'text', 'typing'];
 const NOT_IN_TEXT: Focus[] = ['slide', 'control', 'choice'];
 const SLIDE: Focus[] = ['slide', 'control'];
+const ON_SLIDE: Focus[] = ['slide', 'control', 'typing'];
 
 interface CommandInfo {
   /** The name in the menu and on buttons. */
@@ -44,6 +47,14 @@ export const COMMANDS: Record<Command, CommandInfo> = {
   paste: { label: 'Paste', keys: ['Ctrl+V'], isClipboard: true },
   duplicate: { label: 'Duplicate', keys: ['Ctrl+D'] },
   delete: { label: 'Delete', keys: ['Delete', 'Backspace'] },
+  bold: { label: 'Bold', keys: ['Ctrl+B'], worksIn: ON_SLIDE },
+  italic: { label: 'Italic', keys: ['Ctrl+I'], worksIn: ON_SLIDE },
+  underline: { label: 'Underline', keys: ['Ctrl+U'], worksIn: ON_SLIDE },
+  largerText: { label: 'Larger text', keys: ['Ctrl+Shift+>'], worksIn: ON_SLIDE },
+  smallerText: { label: 'Smaller text', keys: ['Ctrl+Shift+<'], worksIn: ON_SLIDE },
+  alignLeft: { label: 'Align left', keys: ['Ctrl+L'], worksIn: ON_SLIDE },
+  alignCenter: { label: 'Align center', keys: ['Ctrl+E'], worksIn: ON_SLIDE },
+  alignRight: { label: 'Align right', keys: ['Ctrl+R'], worksIn: ON_SLIDE },
   editText: { label: 'Edit text', keys: ['F2', 'Enter'], worksIn: ['slide'] },
   group: { label: 'Group', keys: ['Ctrl+G'] },
   ungroup: { label: 'Ungroup', keys: ['Ctrl+Shift+G'] },
@@ -75,7 +86,7 @@ export const COMMANDS: Record<Command, CommandInfo> = {
 type Keys = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
 /** With Shift, these keys write another letter. */
-const PLACES: Record<string, string> = { ']': 'BracketRight', '[': 'BracketLeft' };
+const PLACES: Record<string, string> = { ']': 'BracketRight', '[': 'BracketLeft', '>': 'Period', '<': 'Comma' };
 /** What these keys write. Some keyboards need Shift for it and others do not, so Shift is part of the sign. */
 const SIGNS: Record<string, (e: Keys) => boolean> = {
   Plus: (e) => e.key === '+' || (e.key === '=' && !e.shiftKey),
@@ -113,12 +124,16 @@ export function keysOf(command: Command, isMac = isThisMac()): string | undefine
   return isMac ? keys?.replace('Ctrl', 'Cmd') : keys;
 }
 
+/** The user types, in a field or on the slide. */
+export const isTypingIn = (target: Element | null) => ['text', 'typing'].includes(focusOf(target));
+
 /** Inputs that hold no text. */
 const NO_TEXT = ['color', 'checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file'];
 
 export function focusOf(target: Element | null): Focus {
   if (!target) return 'slide';
-  if (target.closest('textarea, [contenteditable]:not([contenteditable="false"])')) return 'text';
+  if (target.closest('[contenteditable]:not([contenteditable="false"])')) return 'typing';
+  if (target.closest('textarea')) return 'text';
   if (target.closest('select')) return 'choice';
   const input = target.closest('input');
   if (input && !NO_TEXT.includes(input.type)) return input.type === 'number' && !input.dataset.typing ? 'choice' : 'text';

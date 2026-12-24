@@ -249,7 +249,7 @@ Rule: first stop the harm, then the most frequent work, then what depends on it.
 | **3. Copy, paste, order, right-click** (built 2026-12-23) | Copy objects to another slide, paste a logo, add a text box, bring to front, all from a right-click menu | C1, C2, C3, G2, M1, N1, V3 | Commands, Clipboard | M |
 | **4. Groups** (built 2026-12-23) | Ctrl+G, and PowerPoint opens a real group | G1 | Object data, Export | M |
 | **5. Zoom** (built 2026-12-23) | Ctrl+scroll to a footnote and back | V1, V2 | View | S |
-| **6. Words in a text box** | Make one figure bold or blue | X1 | Text | S |
+| **6. Words in a text box** (built 2026-12-24) | Make one figure bold or blue | X1 | Text | S |
 | **7. Bullets** | Enter for the next bullet, Tab for a level; a list is one box | X2 | Paragraph data: import, editor, export, saved decks | L |
 
 - **Fixed order:** 1 → 2 → 3 → 4. Groups need steps 2 and 3. **Free:** 5 and 6 can move up at any time.

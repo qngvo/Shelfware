@@ -83,7 +83,7 @@ function changeCells(table: TableElement, range: CellRange, change: (place: Plac
 
 // ---------------------------------------------------------------- how cells look
 
-export type TextLook = Partial<Pick<TextRun, 'bold' | 'italic' | 'underline' | 'color' | 'fontSizePt' | 'fontFace'>>;
+export type TextLook = Partial<Pick<TextRun, 'bold' | 'italic' | 'underline' | 'strike' | 'color' | 'fontSizePt' | 'fontFace'>>;
 
 const FONT_SIZE = { min: 6, max: 140 };
 export const limitFontSize = (sizePt: number) => Math.min(FONT_SIZE.max, Math.max(FONT_SIZE.min, sizePt));
@@ -109,7 +109,8 @@ export function setCellRuns(table: TableElement, row: number, index: number, run
   };
 }
 
-function changeText(table: TableElement, range: CellRange, change: (run: TextRun, cell: TableCellData) => TextRun): TableElement {
+/** Changes every run in the cells, and the look of what is typed there later. */
+export function changeText(table: TableElement, range: CellRange, change: (run: TextRun, cell: TableCellData) => TextRun): TableElement {
   return changeCells(table, range, ({ row, index, cell }) => {
     const runs = runsToTypeIn(table, row, index);
     // The HTML had no cell here: its own color is the color of the slide, so text would not be seen
@@ -126,14 +127,6 @@ function changeText(table: TableElement, range: CellRange, change: (run: TextRun
       fontFace: own.fontFace ?? cell.fontFace,
     };
   });
-}
-
-export function setTextLook(table: TableElement, range: CellRange, look: TextLook): TableElement {
-  return changeText(table, range, (run) => ({ ...run, ...look }));
-}
-
-export function stepFontSize(table: TableElement, range: CellRange, byPt: number): TableElement {
-  return changeText(table, range, (run, cell) => ({ ...run, fontSizePt: limitFontSize((run.fontSizePt ?? cell.fontSizePt) + byPt) }));
 }
 
 export function setFill(table: TableElement, range: CellRange, hex: string | null): TableElement {

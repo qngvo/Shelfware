@@ -1,0 +1,205 @@
+import { limitFontSize, changeText as changeTableText, setAlign, wholeTable, type TextLook } from './editTable.ts';
+import { formatRuns } from './editText.ts';
+import type { Command } from './shortcuts.ts';
+import type { SlideElement, TextElement, TextRun } from './types.ts';
+
+/** How text looks, and how the user changes it. The keys, the toolbar and the side panel all make a `TextEdit`. */
+
+/** Letters `from` to `to`. A line break counts as one letter. The same number twice is a cursor. */
+export interface TextPart {
+  from: number;
+  to: number;
+}
+
+type Align = 'left' | 'center' | 'right';
+
+/** One change. The first three are for letters, the others for the full box. */
+export type TextEdit =
+  | { look: TextLook }
+  /** Points up or down. */
+  | { sizeBy: number }
+  /** One step up or down in the list of PowerPoint. */
+  | { sizeStep: 1 | -1 }
+  | { align: Align }
+  | { valign: TextElement['valign'] }
+  /** 1 is single spacing. */
+  | { lineSpacing: number };
+
+/** What the text has in common. A value that is missing is not the same everywhere. */
+export interface TextState {
+  /** Bold and the like go by the first letter, as in PowerPoint. */
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  fontFace?: string;
+  fontSizePt?: number;
+  color?: string;
+  align?: TextElement['align'];
+  valign?: TextElement['valign'];
+  lineSpacing?: number;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Read from desktop PowerPoint. Above 96 each step is a fifth more
+const SIZES = [5, 6, 7, 8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96, 115, 138, 166];
+
+export function nextFontSize(sizePt: number, direction: 1 | -1): number {
+  const next = direction === 1 ? SIZES.find((size) => size > sizePt) : SIZES.findLast((size) => size < sizePt);
+  return limitFontSize(next ?? sizePt);
+}
+
+/** The full look of a letter: what the run does not say, the box says. */
+function lookOfRun(run: TextRun, el: TextElement) {
+  return {
+    bold: Boolean(run.bold ?? el.bold),
+    italic: Boolean(run.italic ?? el.italic),
+    underline: Boolean(run.underline),
+    strike: Boolean(run.strike),
+    fontFace: run.fontFace ?? el.fontFace,
+    fontSizePt: run.fontSizePt ?? el.fontSizePt,
+    color: run.color ?? el.color,
+  };
+}
+
+const biggest = (el: TextElement) => Math.max(...el.runs.filter((run) => run.text || el.runs.length === 1).map((run) => run.fontSizePt ?? el.fontSizePt), 0) || el.fontSizePt;
+
+/** Single spacing is 1.2 times the size of the letters. */
+const spacingFor = (el: TextElement, lineSpacing: number) => round2(biggest(el) * 1.2 * lineSpacing);
+
+/** Neighbors that look the same become one piece, so that a text does not fall apart with every change. */
+function joinRuns(runs: TextRun[], el: TextElement): TextRun[] {
+  const rest = ({ letterSpacingPt, hyperlink, highlight, script }: TextRun) => [letterSpacingPt, hyperlink, highlight, script];
+  const lookOf = (run: TextRun) => JSON.stringify([lookOfRun(run, el), rest(run)]);
+  return runs.reduce<TextRun[]>((joined, run) => {
+    const last = joined.at(-1);
+    if (last && !last.breakLine && !run.breakLine && lookOf(last) === lookOf(run)) joined[joined.length - 1] = { ...last, text: last.text + run.text };
+    else joined.push(run);
+    return joined;
+  }, []);
+}
+
+/** What a change does to one run. null: the change is for the full box. */
+export function changeOfRun(edit: TextEdit): ((run: TextRun, base: { fontSizePt: number }) => TextRun) | null {
+  if ('look' in edit) return (run) => ({ ...run, ...edit.look });
+  if ('sizeBy' in edit) return (run, base) => ({ ...run, fontSizePt: limitFontSize((run.fontSizePt ?? base.fontSizePt) + edit.sizeBy) });
+  if ('sizeStep' in edit) return (run, base) => ({ ...run, fontSizePt: nextFontSize(run.fontSizePt ?? base.fontSizePt, edit.sizeStep) });
+  return null;
+}
+
+/** True if a change is for letters, and not for the full box. */
+export const isForLetters = (edit: TextEdit) => changeOfRun(edit) !== null;
+
+function changeTextBox(el: TextElement, edit: TextEdit, part?: TextPart): TextElement {
+  if ('align' in edit) return { ...el, align: edit.align };
+  if ('valign' in edit) return { ...el, valign: edit.valign };
+  if ('lineSpacing' in edit) return { ...el, lineSpacingPt: spacingFor(el, edit.lineSpacing) };
+  const change = changeOfRun(edit)!;
+  const next = { ...el };
+  if (part) next.runs = formatRuns(el.runs, part.from, part.to, (run) => change(run, el));
+  else {
+    const { bold, italic, color, fontSizePt, fontFace } = el;
+    const own = change({ text: '', bold, italic, color, fontSizePt, fontFace }, el);
+    Object.assign(next, { bold: own.bold, italic: own.italic, color: own.color ?? color, fontSizePt: own.fontSizePt ?? fontSizePt, fontFace: own.fontFace ?? fontFace });
+    next.runs = el.runs.map((run) => change(run, el));
+  }
+  next.runs = joinRuns(next.runs, next);
+  // With the old fixed spacing, bigger letters would lie over the line above them
+  if (el.lineSpacingPt) next.lineSpacingPt = round2((el.lineSpacingPt * biggest(next)) / biggest(el));
+  return next;
+}
+
+/** Does one change on a text box, on some letters of it, or on all cells of a table. Gives the same object back if nothing changed. */
+export function applyTextEdit(el: SlideElement, edit: TextEdit, part?: TextPart): SlideElement {
+  if (el.kind === 'text') {
+    const next = changeTextBox(el, edit, part);
+    return JSON.stringify(next) === JSON.stringify(el) ? el : next;
+  }
+  if (el.kind !== 'table') return el;
+  const change = changeOfRun(edit);
+  if (change) return changeTableText(el, wholeTable(el), change);
+  return 'align' in edit || 'valign' in edit ? setAlign(el, wholeTable(el), edit) : el;
+}
+
+function inCommon<T>(values: T[]): T | undefined {
+  return values.every((value) => value === values[0]) ? values[0] : undefined;
+}
+
+/** The runs in a part of the text. For a cursor, the letter before it, or the first one. */
+function runsIn(runs: TextRun[], part?: TextPart): TextRun[] {
+  if (!part) return runs;
+  const { from, to } = part.from < part.to ? part : { from: Math.max(0, part.from - 1), to: Math.max(1, part.from) };
+  const inside: TextRun[] = [];
+  formatRuns(runs, from, to, (run) => {
+    inside.push(run);
+    return run;
+  });
+  return inside.length > 0 ? inside : runs.slice(0, 1);
+}
+
+function stateOf(letters: Array<ReturnType<typeof lookOfRun>>): Omit<TextState, 'align' | 'valign' | 'lineSpacing'> {
+  const [{ bold, italic, underline, strike }] = letters;
+  return {
+    bold, italic, underline, strike,
+    fontFace: inCommon(letters.map((look) => look.fontFace)),
+    fontSizePt: inCommon(letters.map((look) => look.fontSizePt)),
+    color: inCommon(letters.map((look) => look.color)),
+  };
+}
+
+const withWords = (runs: TextRun[]) => {
+  const words = runs.filter((run) => run.text.trim());
+  return words.length > 0 ? words : runs.length > 0 ? runs : [{ text: '' }];
+};
+const lettersOf = (el: TextElement, part?: TextPart) => withWords(runsIn(el.runs, part)).map((run) => lookOfRun(run, el));
+
+export function lookOfText(el: TextElement, part?: TextPart): TextState {
+  return {
+    ...stateOf(lettersOf(el, part)),
+    align: el.align,
+    valign: el.valign,
+    lineSpacing: el.lineSpacingPt ? round2(el.lineSpacingPt / (biggest(el) * 1.2)) : undefined,
+  };
+}
+
+/** The look of all text in some objects. null: there is no text in them. */
+export function lookOfObjects(elements: SlideElement[]): TextState | null {
+  const boxes = elements.filter((el) => el.kind === 'text');
+  const cells = elements.filter((el) => el.kind === 'table').flatMap((el) => el.rows.flat());
+  if (boxes.length + cells.length === 0) return null;
+  const letters = [
+    ...boxes.flatMap((el) => lettersOf(el)),
+    // A cell says the same things about its letters as a text box does
+    ...cells.flatMap((cell) => withWords(cell.runs).map((run) => lookOfRun(run, cell as unknown as TextElement))),
+  ];
+  return {
+    ...stateOf(letters),
+    align: inCommon([...boxes, ...cells].map((each) => each.align)),
+    valign: inCommon([...boxes, ...cells].map((each) => each.valign)),
+    lineSpacing: inCommon(boxes.map((el) => lookOfText(el).lineSpacing)),
+  };
+}
+
+/** The word that a cursor is in. A figure such as $18.4M is one word. null at the start or the end of a word. */
+export function wordAround(text: string, at: number): TextPart | null {
+  const from = at - (text.slice(0, at).match(/\S+$/)?.[0].length ?? 0);
+  const word = text.slice(from).match(/^\S+/)?.[0].replace(/[.,;:!?]+$/, '') ?? '';
+  return at > from && at < from + word.length ? { from, to: from + word.length } : null;
+}
+
+const COMMAND_EDITS: Partial<Record<Command, (look: TextState) => TextEdit>> = {
+  bold: ({ bold }) => ({ look: { bold: !bold } }),
+  italic: ({ italic }) => ({ look: { italic: !italic } }),
+  underline: ({ underline }) => ({ look: { underline: !underline } }),
+  largerText: () => ({ sizeStep: 1 }),
+  smallerText: () => ({ sizeStep: -1 }),
+  alignLeft: () => ({ align: 'left' }),
+  alignCenter: () => ({ align: 'center' }),
+  alignRight: () => ({ align: 'right' }),
+};
+
+/** The change that a command makes. null: the command is not about how text looks. */
+export function editForCommand(command: Command | null, look: TextState): TextEdit | null {
+  return (command && COMMAND_EDITS[command]?.(look)) ?? null;
+}

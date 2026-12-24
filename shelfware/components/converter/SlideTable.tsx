@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type
 import { createPortal } from 'react-dom';
 import { readClipboard } from '@/lib/converter/clipboard';
 import { rgbToCss } from '@/lib/converter/convertUtils';
-import { fitTableToBox, newStep, type EdgeSnap, type SnapGuide } from '@/lib/converter/editorUtils';
+import { createStepNamer, fitTableToBox, newStep, type EdgeSnap, type SnapGuide } from '@/lib/converter/editorUtils';
 import {
   cellAt,
+  changeText as changeCellText,
   clearText,
   deleteColumns,
   deleteRows,
@@ -22,17 +23,15 @@ import {
   setBorders,
   setCellRuns,
   setFill,
-  setTextLook,
   sharedLook,
-  stepFontSize,
-  limitFontSize,
   wholeTable,
   type CellRange,
   type PlacedCell,
-  type TextLook,
 } from '@/lib/converter/editTable';
-import { formatRuns, readTypedRuns, runsToTypeIn, selectedPart } from '@/lib/converter/editText';
+import { formatRuns, readTypedRuns, runsToTypeIn } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
+import { commandFor } from '@/lib/converter/shortcuts';
+import { changeOfRun, editForCommand, type TextEdit } from '@/lib/converter/textLook';
 import type { AspectPreset, BorderStyle, TableCellData, TableElement, TextRun } from '@/lib/converter/types';
 import { drawnRowHeights, neededColumnWidths, neededRowHeights } from './measureTable';
 import { KEEP_IN_MENU } from './RightClickMenu';
@@ -162,6 +161,7 @@ export function SlideTable({
   /** The last change by the user, if its rows are not measured yet. */
   const stepToMeasure = useRef<string | null>(null);
   const lastResize = useRef(resized);
+  const [stepFor] = useState(() => createStepNamer());
 
   const isActive = hasTools && isSelected;
   const [wasActive, setWasActive] = useState(isActive);
@@ -214,17 +214,6 @@ export function SlideTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of isBusy matters
   }, [isBusy]);
 
-  useEffect(() => {
-    if (!typing) return;
-    const follow = () => {
-      const editor = tableRef.current?.querySelector<HTMLElement>('[role=textbox]');
-      const part = editor && selectedPart(editor);
-      if (part) setWords(part);
-    };
-    document.addEventListener('selectionchange', follow);
-    return () => document.removeEventListener('selectionchange', follow);
-  }, [typing]);
-
   // ---------------------------------------------------------------- typing
 
   const selectCell = ({ top, left }: PlacedCell) => setSelection({ anchor: { row: top, col: left }, focus: { row: top, col: left } });
@@ -254,7 +243,7 @@ export function SlideTable({
       e.preventDefault();
       const next = nextTo(row, index, e.shiftKey ? -1 : 1);
       if (next) startTyping(next, { select: 'all' });
-    } else if (toggleLook(e)) {
+    } else if (doLookKey(e.nativeEvent)) {
       e.preventDefault();
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !hasTyped) {
       // The browser can only take back typing. There is none, so the user means the change before it
@@ -289,17 +278,20 @@ export function SlideTable({
       setTyping({ key: newStep(), step: newStep(), start: change(table), row: typing.row, index: typing.index, select: words ?? undefined });
     }
   };
-  const setText = (wanted: TextLook, step?: string) =>
-    changeText((run) => ({ ...run, ...wanted }), (now) => setTextLook(now, range, wanted), step);
+  const doEdit = (wanted: TextEdit, step?: string) => {
+    const change = changeOfRun(wanted);
+    const base = { fontSizePt: typedCell?.fontSizePt ?? 12 };
+    if (change) changeText((run) => change(run, base), (now) => changeCellText(now, range, change), step);
+    else if ('align' in wanted || 'valign' in wanted) edit((now) => setAlign(now, range, wanted));
+  };
 
-  const toggleLook = (e: Pick<globalThis.KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
-    const key = e.key.toLowerCase();
-    if (key === 'b') setText({ bold: !look.bold });
-    else if (key === 'i') setText({ italic: !look.italic });
-    else if (key === 'u') setText({ underline: !look.underline });
-    else return false;
-    return true;
+  /** The keys for the look of text. Returns true if the key was one of them. */
+  const doLookKey = (e: globalThis.KeyboardEvent): boolean => {
+    const { bold = false, italic = false, underline = false } = look;
+    const wanted = editForCommand(commandFor(e, 'typing'), { ...look, bold, italic, underline, strike: false });
+    // A held key is one step
+    if (wanted) doEdit(wanted, 'sizeStep' in wanted ? stepFor('size', e.timeStamp) : undefined);
+    return wanted !== null;
   };
 
   // ---------------------------------------------------------------- rows, columns and sizes
@@ -315,14 +307,8 @@ export function SlideTable({
   const { bottom: lastRow, right: lastCol } = wholeTable(table);
 
   const commands: TableCommands = {
-    setText,
-    stepFontSize: (byPt) => {
-      const cellSize = typedCell?.fontSizePt ?? 12;
-      changeText(
-        (run) => ({ ...run, fontSizePt: limitFontSize((run.fontSizePt ?? cellSize) + byPt) }),
-        (now) => stepFontSize(now, range, byPt)
-      );
-    },
+    setText: (wanted, step) => doEdit({ look: wanted }, step),
+    stepFontSize: (sizeBy) => doEdit({ sizeBy }),
     setFill: (hex, step) => edit((now) => setFill(now, range, hex), step),
     setAlign: (align) => edit((now) => setAlign(now, range, align)),
     setBorders: (choice, line) => edit((now) => setBorders(now, range, choice, line)),
@@ -468,7 +454,7 @@ export function SlideTable({
 
   /** Returns true if the key was for the table. */
   const onKey = (e: globalThis.KeyboardEvent, isOnButton: boolean): boolean => {
-    if (toggleLook(e)) return true;
+    if (doLookKey(e)) return true;
     if (selection && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
       setSelection({ anchor: { row: 0, col: 0 }, focus: { row: lastRow, col: lastCol } });
       return true;
@@ -632,6 +618,7 @@ export function SlideTable({
             select={typing.select}
             onKey={(e) => onTypingKey(e, typing)}
             onType={(editor) => typeInCell(editor, typing)}
+            onSelect={setWords}
             onDone={() => setTyping((now) => (now?.key === typing.key ? null : now))}
           >
             {drawRuns(cell, runsToTypeIn(shown, row, index))}

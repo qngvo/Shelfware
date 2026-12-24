@@ -290,5 +290,5 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     );
   };
 
-  return { live, selecting, resized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, zoomNow, placeAt, neighborsOf };
+  return { live, selecting, resized, setResized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, zoomNow, placeAt, neighborsOf };
 }

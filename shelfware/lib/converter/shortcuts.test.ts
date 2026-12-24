@@ -76,10 +76,21 @@ test('Space takes the slide in the hand, but not where it writes or opens someth
   assert.equal(press('Shift+ ', 'slide'), null);
 });
 
+test('the keys for the look of text work on the slide and while typing there, but not in a field', () => {
+  const keys = { 'Ctrl+b': 'bold', 'Cmd+i': 'italic', 'Ctrl+u': 'underline', 'Ctrl+l': 'alignLeft', 'Ctrl+e': 'alignCenter', 'Ctrl+r': 'alignRight' };
+  for (const [each, command] of Object.entries(keys)) {
+    for (const focus of ['slide', 'control', 'typing'] as const) assert.equal(press(each, focus), command, `${each} ${focus}`);
+    for (const focus of ['text', 'choice'] as const) assert.equal(press(each, focus), null, `${each} ${focus}`);
+  }
+  assert.equal(press('Ctrl+Shift+>', 'typing', 'Period'), 'largerText');
+  assert.equal(press('Ctrl+Shift+;', 'slide', 'Comma'), 'smallerText', 'on some keyboards Shift writes another sign there');
+});
+
 test('while the user types, only saving and zoom are ours', () => {
   assert.equal(press('Ctrl+s', 'text'), 'save');
   for (const keys of ['Ctrl+z', 'Ctrl+y', 'Ctrl+a', 'Ctrl+d', 'Delete', 'Backspace', 'ArrowLeft', 'Escape', 'Tab', 'Enter', 'F2', 'PageDown']) {
     assert.equal(press(keys, 'text'), null, keys);
+    assert.equal(press(keys, 'typing'), null, keys);
   }
 });
 
@@ -96,7 +107,7 @@ test('on a button, Tab and Enter are for the button, and the other keys still wo
 });
 
 test('the menu shows the same keys that work', () => {
-  const codes: Record<string, string> = { ']': 'BracketRight', '[': 'BracketLeft' };
+  const codes: Record<string, string> = { ']': 'BracketRight', '[': 'BracketLeft', '>': 'Period', '<': 'Comma' };
   for (const [command, { label, keys = [] }] of Object.entries(COMMANDS)) {
     if (!label || !keys[0] || ['copy', 'cut', 'paste'].includes(command)) continue;
     const key = keys[0].split('+').at(-1)!;
@@ -114,7 +125,7 @@ test('focusOf knows where the user types', () => {
     <div id="slide-object" role="button" tabindex="0"></div><button id="slide-square" data-handle="se"></button>
     <select id="choice-font"></select><input id="choice-number" type="number">
     <input id="text-number" type="number" data-typing="true"><input id="text-title" type="text"><input id="text-plain">
-    <textarea id="text-chat"></textarea><span contenteditable="plaintext-only"><b id="text-bold">x</b></span>`).window;
+    <textarea id="text-chat"></textarea><span contenteditable="plaintext-only"><b id="typing-bold">x</b></span>`).window;
   for (const el of document.querySelectorAll('[id]')) assert.equal(focusOf(el), el.id.split('-')[0], el.id);
   assert.equal(focusOf(document.body), 'slide');
   assert.equal(focusOf(null), 'slide');

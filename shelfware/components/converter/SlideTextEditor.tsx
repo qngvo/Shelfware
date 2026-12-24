@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { selectPart } from '@/lib/converter/editText';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { selectedPart, selectPart } from '@/lib/converter/editText';
+import type { TextPart } from '@/lib/converter/textLook';
 import { showInArea } from './scrollArea';
 
 interface SlideTextEditorProps {
@@ -11,10 +12,13 @@ interface SlideTextEditorProps {
   /** Where the user double-clicked. Without it, the cursor goes to the end of the text. */
   point?: { x: number; y: number };
   /** What to select at the start, in place of the word at `point`. */
-  select?: 'all' | { from: number; to: number };
+  select?: 'all' | TextPart;
   /** Sees each key first. */
   onKey?: (e: KeyboardEvent<HTMLElement>) => void;
-  onType: (editor: HTMLElement) => void;
+  /** `isBuilding`: some keyboards build a letter from several keys, and it is not finished yet. */
+  onType: (editor: HTMLElement, isBuilding: boolean) => void;
+  /** The words that are selected now, or the cursor. */
+  onSelect?: (part: TextPart) => void;
   onDone: () => void;
 }
 
@@ -49,7 +53,7 @@ function showCursor(editor: HTMLElement) {
 const isTool = (target: Element | null) => Boolean(target?.closest('[data-keeps-typing]'));
 
 /** Text that the user edits directly on the slide. */
-export function SlideTextEditor({ children, label, inline, point, select, onKey, onType, onDone }: SlideTextEditorProps) {
+export function SlideTextEditor({ children, label, inline, point, select, onKey, onType, onSelect, onDone }: SlideTextEditorProps) {
   const ref = useRef<HTMLSpanElement>(null);
   // While the user types, the browser owns this text. React draws it once and then leaves it alone.
   const [textAtStart] = useState(children);
@@ -68,6 +72,40 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
     showCursor(editor);
   }, [atStart]);
 
+  const latest = useRef({ onSelect, onDone });
+  useLayoutEffect(() => {
+    latest.current = { onSelect, onDone };
+  });
+  useEffect(() => {
+    let part: TextPart | null = null;
+    const followSelection = () => {
+      const selected = ref.current && selectedPart(ref.current);
+      if (!selected) return;
+      part = selected;
+      latest.current.onSelect?.(selected);
+    };
+    /** The user goes on somewhere else, straight from a tool. */
+    const leave = (e: FocusEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (target && !ref.current?.contains(target) && !isTool(target)) latest.current.onDone();
+    };
+    /** A tool is done, for example after Enter or Esc. The keys belong to the text again. */
+    const comeBack = (e: FocusEvent) => {
+      const editor = ref.current;
+      if (!editor || e.relatedTarget || !document.hasFocus() || !(e.target instanceof Element && isTool(e.target))) return;
+      editor.focus({ preventScroll: true });
+      if (part) selectPart(editor, part);
+    };
+    document.addEventListener('selectionchange', followSelection);
+    document.addEventListener('focusin', leave);
+    document.addEventListener('focusout', comeBack);
+    return () => {
+      document.removeEventListener('selectionchange', followSelection);
+      document.removeEventListener('focusin', leave);
+      document.removeEventListener('focusout', comeBack);
+    };
+  }, []);
+
   return (
     <span
       ref={ref}
@@ -78,7 +116,8 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
       suppressContentEditableWarning
       className="cursor-text select-text outline-none"
       style={{ display: inline ? 'inline' : 'block' }}
-      onInput={(e) => onType(e.currentTarget)}
+      onInput={(e) => onType(e.currentTarget, (e.nativeEvent as InputEvent).isComposing)}
+      onCompositionEnd={(e) => onType(e.currentTarget, false)}
       onBlur={(e) => {
         // Switching to another window also blurs; the user is not done then
         if (document.activeElement !== e.currentTarget && !isTool(e.relatedTarget)) onDone();
@@ -90,7 +129,11 @@ export function SlideTextEditor({ children, label, inline, point, select, onKey,
       }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        // The browser would take "18.4M " out of "$18.4M "
+        selectWordAt(e.currentTarget, { x: e.clientX, y: e.clientY });
+      }}
     >
       {textAtStart}
     </span>

@@ -21,6 +21,8 @@ paths:
 - **Zoom lives in `SlideStage.tsx`, its rules in `zoom.ts`.** Zoom is only another width for the slide. It never changes slide data, Undo or export. A distance that the user judges by eye, such as snapping or the step of a key, counts on the screen.
 - **Tools are drawn over the slide, not in it.** Frames, squares, guides and labels go into the layer with `toolsRef` in `SlideRenderer.tsx`, in pixels of the screen. In the slide they would grow with the zoom.
 - **What changes must be in view.** A command that changes or selects objects without the mouse calls `showSelection()` in `ConverterApp.tsx`.
+- **A change of how text looks is a `TextEdit`** in `textLook.ts`, done by `applyTextEdit`: a text box, some words in it, or a table goes in, and the same comes out. Keys, toolbar and side panel all make one. Only `useSlideText.ts` knows which words are selected. A change names the object it is for: it can arrive when something else is selected.
+- **A tool for text that is being typed** lies in an element with `data-keeps-typing`. A key that a field uses must not go on to the text.
 - **One action is one Undo step.** Something that fires many times (a held key, a color window, typing in a field) names its step with `stepFor`. An action that changes nothing gives the same slides back.
 - **A number field is a `NumberField`** with the object in its `key`. A number never counts before the user is done typing it.
 - **Changed the shape of `SlideData`?** Saved decks have the old shape. Convert them in `sanitizeWork` in `storageRepository.ts`: every saved deck and draft passes there when it is read.

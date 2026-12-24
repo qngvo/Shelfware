@@ -1,23 +1,12 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, type RefObject } from 'react';
 import {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
-  AlignVerticalJustifyCenter,
-  AlignVerticalJustifyEnd,
-  AlignVerticalJustifyStart,
   ArrowDownToLine,
   ArrowLeftToLine,
   ArrowRightToLine,
   ArrowUpToLine,
-  Baseline,
-  Bold,
   ChevronDown,
   Columns3,
   Grid2x2,
-  Italic,
-  Minus,
   PaintBucket,
   PanelBottom,
   PanelTop,
@@ -27,15 +16,13 @@ import {
   SquareDashed,
   Table2,
   Trash2,
-  Underline,
   type LucideIcon,
 } from 'lucide-react';
-import { newStep } from '@/lib/converter/editorUtils';
-import { limitFontSize, type BorderChoice, type SharedLook, type TextLook } from '@/lib/converter/editTable';
-import { FONT_GROUPS, previewFontStack } from '@/lib/converter/fonts';
+import type { BorderChoice, SharedLook, TextLook } from '@/lib/converter/editTable';
 import type { BorderStyle, TableCellData } from '@/lib/converter/types';
-import { ICON, ITEM, MENU } from './RightClickMenu';
-import { scrollAreaOf, visibleBox } from './scrollArea';
+import { AlignTools, BarButton, BarLine, BarMenu, ColorMenu, FloatingBar, Swatch, Swatches, TextTools } from './FloatingBar';
+import { ICON, ITEM } from './RightClickMenu';
+import { scrollAreaOf } from './scrollArea';
 
 export type MenuName = 'font' | 'color' | 'fill' | 'borders' | 'valign' | 'rows';
 
@@ -65,19 +52,6 @@ interface TableToolbarProps {
   isPastSlide: boolean;
 }
 
-const BUTTON =
-  'inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-md px-1.5 text-slate-700 transition-colors hover:bg-slate-100 aria-pressed:bg-blue-100 aria-pressed:text-blue-700 aria-expanded:bg-slate-100';
-
-const VERTICAL: Array<{ value: TableCellData['valign']; label: string; Icon: LucideIcon }> = [
-  { value: 'top', label: 'Top', Icon: AlignVerticalJustifyStart },
-  { value: 'middle', label: 'Middle', Icon: AlignVerticalJustifyCenter },
-  { value: 'bottom', label: 'Bottom', Icon: AlignVerticalJustifyEnd },
-];
-const HORIZONTAL: Array<{ value: TableCellData['align']; Icon: LucideIcon }> = [
-  { value: 'left', Icon: AlignLeft },
-  { value: 'center', Icon: AlignCenter },
-  { value: 'right', Icon: AlignRight },
-];
 const BORDERS: Array<{ value: BorderChoice; label: string; Icon: LucideIcon }> = [
   { value: 'all', label: 'All borders', Icon: Grid2x2 },
   { value: 'outside', label: 'Outside border', Icon: Square },
@@ -88,201 +62,67 @@ const BORDERS: Array<{ value: BorderChoice; label: string; Icon: LucideIcon }> =
 ];
 const THICKNESS = [0.5, 1, 1.5, 2.25, 3];
 
-/** Above the table. Below it when there is no room above, and else at the top of what can be seen. */
-function placeFor(table: HTMLElement, bar: HTMLElement): { left: number; top: number; isVisible: boolean } {
-  const rect = table.getBoundingClientRect();
-  const area = visibleBox(scrollAreaOf(table));
-  const above = rect.top - bar.offsetHeight - 22;
-  const below = rect.bottom + 14;
-  const top = above >= area.top + 4 ? above : below + bar.offsetHeight <= area.bottom - 4 ? below : area.top + 4;
-  return {
-    // Zoomed in, the table can start under the slide list
-    left: Math.round(Math.max(8, Math.min(Math.max(rect.left, area.left + 8), window.innerWidth - bar.offsetWidth - 8))),
-    top: Math.round(top),
-    isVisible: rect.bottom > area.top && rect.top < area.bottom && rect.right > area.left && rect.left < area.right,
-  };
-}
-
 export function TableToolbar({ tableRef, look, deckColors, menu, onMenu, commands, isPastSlide }: TableToolbarProps) {
-  const barRef = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState({ left: 0, top: 0, isVisible: false });
-
-  // The table moves on the screen when the user scrolls, opens a panel or resizes the window
-  useLayoutEffect(() => {
-    let frame = 0;
-    const follow = () => {
-      frame = requestAnimationFrame(follow);
-      if (!tableRef.current || !barRef.current) return;
-      const next = placeFor(tableRef.current, barRef.current);
-      setPlace((now) => (now.left === next.left && now.top === next.top && now.isVisible === next.isVisible ? now : next));
-    };
-    follow();
-    return () => cancelAnimationFrame(frame);
-  }, [tableRef]);
-
-  const button = (label: string, Icon: LucideIcon, onClick: () => void, isOn?: boolean) => (
-    <button type="button" className={BUTTON} aria-label={label} title={label} aria-pressed={isOn} onClick={onClick}>
-      <Icon className={ICON} />
-    </button>
-  );
-  const menuButton = (name: MenuName, label: string, face: ReactNode, content: ReactNode, side: 'left' | 'right' = 'left') => {
-    const isOpen = menu === name;
-    return (
-      <div style={{ position: 'relative' }}>
-        <button
-          type="button"
-          className={BUTTON}
-          aria-label={label}
-          title={label}
-          aria-haspopup="menu"
-          aria-expanded={isOpen}
-          onClick={() => onMenu(isOpen ? null : name)}
-        >
-          {face}
-        </button>
-        {isOpen && (
-          <div role="menu" aria-label={label} className={MENU} style={{ position: 'absolute', zIndex: 1, top: 'calc(100% + 6px)', [side]: 0 }}>
-            {content}
-          </div>
-        )}
-      </div>
-    );
-  };
-  const separator = <span className="mx-0.5 h-4 w-px shrink-0 bg-slate-200" aria-hidden="true" />;
-  const swatch = (hex: string | null | undefined) => (
-    <span className="h-3 w-3 shrink-0 rounded-xs border border-slate-300" style={{ backgroundColor: hex ? `#${hex}` : '#ffffff' }} />
-  );
-  const VerticalIcon = VERTICAL.find(({ value }) => value === look.valign)?.Icon ?? AlignVerticalJustifyCenter;
-
-  return createPortal(
-    <div
-      data-keeps-typing
-      style={{ position: 'fixed', zIndex: 40, left: place.left, top: place.top, visibility: place.isVisible ? 'visible' : 'hidden' }}
-      ref={barRef}
-      // The text that the user types in keeps the focus, so its selected words stay selected
-      onMouseDown={(e) => {
-        if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
-      }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.stopPropagation()}
+  const toggle = (name: MenuName) => () => onMenu(menu === name ? null : name);
+  const done = () => onMenu(null);
+  return (
+    <FloatingBar
+      label="Table tools"
+      gap={22}
+      getBox={() => tableRef.current?.getBoundingClientRect() ?? null}
+      getArea={() => tableRef.current && scrollAreaOf(tableRef.current)}
+      note={
+        isPastSlide && (
+          <p role="status" className="mt-1 w-max rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900">
+            The table runs past the slide. Make rows lower or the text smaller.
+          </p>
+        )
+      }
     >
-      <div
-        role="toolbar"
-        aria-label="Table tools"
-        className="flex w-max items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-1 text-xs shadow-md"
-      >
-        {menuButton(
-          'font',
-          'Font',
-          <>
-            <span className="w-20 truncate text-left">{look.fontFace ?? 'Mixed fonts'}</span>
-            <ChevronDown className="h-3 w-3 shrink-0" />
-          </>,
-          <div className="studio-scroll w-48" style={{ maxHeight: 260, overflowY: 'auto' }}>
-            {FONT_GROUPS.map((group) => (
-              <div key={group.label}>
-                <p className="px-2 pt-1.5 pb-1 text-[11px] text-slate-500">{group.label}</p>
-                {group.fonts.map((font) => (
-                  <button
-                    key={font}
-                    type="button"
-                    role="menuitem"
-                    className={ITEM}
-                    style={{ fontFamily: previewFontStack(font) }}
-                    onClick={() => {
-                      onMenu(null);
-                      commands.setText({ fontFace: font });
-                    }}
-                  >
-                    {font}
-                  </button>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-        {separator}
-        {button('Smaller text', Minus, () => commands.stepFontSize(-1))}
-        <SizeField size={look.fontSizePt} onChange={(fontSizePt) => commands.setText({ fontSizePt })} />
-        {button('Larger text', Plus, () => commands.stepFontSize(1))}
-        {separator}
-        {button('Bold', Bold, () => commands.setText({ bold: !look.bold }), look.bold ?? false)}
-        {button('Italic', Italic, () => commands.setText({ italic: !look.italic }), look.italic ?? false)}
-        {button('Underline', Underline, () => commands.setText({ underline: !look.underline }), look.underline ?? false)}
-        {separator}
-        {menuButton(
-          'color',
-          'Text color',
-          <>
-            <Baseline className={ICON} />
-            {swatch(look.color)}
-          </>,
-          <ColorMenu colors={deckColors} current={look.color} onDone={() => onMenu(null)} onPick={(color, step) => commands.setText({ color }, step)} />
-        )}
-        {menuButton(
-          'fill',
-          'Shading',
+      <TextTools
+        look={look}
+        deckColors={deckColors}
+        menu={menu === 'font' || menu === 'color' ? menu : null}
+        onMenu={onMenu}
+        setText={commands.setText}
+        stepFontSize={commands.stepFontSize}
+      />
+      <BarMenu
+        label="Shading"
+        isOpen={menu === 'fill'}
+        onToggle={toggle('fill')}
+        face={
           <>
             <PaintBucket className={ICON} />
-            {swatch(look.fill)}
-          </>,
-          <ColorMenu
-            colors={deckColors}
-            current={look.fill ?? undefined}
-            onDone={() => onMenu(null)}
-            onPick={commands.setFill}
-            onNone={() => commands.setFill(null)}
-          />
-        )}
-        {menuButton('borders', 'Borders', <Grid2x2 className={ICON} />, <BordersMenu colors={deckColors} onPick={commands.setBorders} />)}
-        {separator}
-        {HORIZONTAL.map(({ value, Icon }) => (
-          <span key={value} className="contents">
-            {button(`Align ${value}`, Icon, () => commands.setAlign({ align: value }), look.align === value)}
-          </span>
-        ))}
-        {menuButton(
-          'valign',
-          'Vertical alignment',
-          <VerticalIcon className={ICON} />,
-          VERTICAL.map(({ value, label, Icon }) => (
-            <button
-              key={value}
-              type="button"
-              role="menuitem"
-              className={ITEM}
-              onClick={() => {
-                onMenu(null);
-                commands.setAlign({ valign: value });
-              }}
-            >
-              <Icon className={ICON} />
-              {label}
-            </button>
-          ))
-        )}
-        {separator}
-        {button('Distribute columns', Columns3, commands.distributeColumns)}
-        {button('Distribute rows', Rows3, commands.distributeRows)}
-        {menuButton(
-          'rows',
-          'Rows and columns',
+            <Swatch hex={look.fill} />
+          </>
+        }
+      >
+        <ColorMenu colors={deckColors} current={look.fill ?? undefined} onDone={done} onPick={commands.setFill} onNone={() => commands.setFill(null)} />
+      </BarMenu>
+      <BarMenu label="Borders" isOpen={menu === 'borders'} onToggle={toggle('borders')} face={<Grid2x2 className={ICON} />}>
+        <BordersMenu colors={deckColors} onPick={commands.setBorders} />
+      </BarMenu>
+      <BarLine />
+      <AlignTools align={look.align} valign={look.valign} setAlign={commands.setAlign} menu={menu === 'valign' ? menu : null} onMenu={onMenu} />
+      <BarLine />
+      <BarButton label="Distribute columns" Icon={Columns3} onClick={commands.distributeColumns} />
+      <BarButton label="Distribute rows" Icon={Rows3} onClick={commands.distributeRows} />
+      <BarMenu
+        label="Rows and columns"
+        side="right"
+        isOpen={menu === 'rows'}
+        onToggle={toggle('rows')}
+        face={
           <>
             <Table2 className={ICON} />
             <ChevronDown className="h-3 w-3" />
-          </>,
-          <RowsMenu commands={commands} onDone={() => onMenu(null)} />,
-          'right'
-        )}
-      </div>
-      {isPastSlide && (
-        <p role="status" className="mt-1 w-max rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900">
-          The table runs past the slide. Make rows lower or the text smaller.
-        </p>
-      )}
-    </div>,
-    document.body
+          </>
+        }
+      >
+        <RowsMenu commands={commands} onDone={done} />
+      </BarMenu>
+    </FloatingBar>
   );
 }
 
@@ -311,101 +151,6 @@ export function RowsMenu({ commands, onDone }: { commands: TableCommands; onDone
       {commands.deleteRows && item('Delete row', Trash2, commands.deleteRows)}
       {commands.deleteColumns && item('Delete column', Trash2, commands.deleteColumns)}
     </>
-  );
-}
-
-/** Enter sets the size. Leaving the field without Enter changes nothing. */
-function SizeField({ size, onChange }: { size: number | undefined; onChange: (size: number) => void }) {
-  const [typed, setTyped] = useState<string | null>(null);
-  return (
-    <input
-      aria-label="Font size"
-      title="Font size: type a number and press Enter"
-      inputMode="decimal"
-      className="h-7 w-9 rounded-md border border-slate-200 bg-white text-center tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
-      value={typed ?? (size === undefined ? '' : String(Math.round(size * 10) / 10))}
-      onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => setTyped(e.target.value)}
-      onBlur={() => setTyped(null)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') e.currentTarget.blur();
-        if (e.key !== 'Enter') return;
-        // The focus goes back to the text. This key must not go there too: it would replace the selected words
-        e.preventDefault();
-        const wanted = Number(typed?.replace(',', '.'));
-        e.currentTarget.blur();
-        if (typed?.trim() && wanted > 0) onChange(limitFontSize(wanted));
-      }}
-    />
-  );
-}
-
-function Swatches({ colors, current, onPick }: { colors: string[]; current?: string; onPick: (hex: string) => void }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 22px)', gap: 5 }}>
-      {colors.map((hex) => (
-        <button
-          key={hex}
-          type="button"
-          role="menuitem"
-          aria-label={`Color ${hex}`}
-          title={`#${hex}`}
-          className={`rounded-md border ${hex === current ? 'border-blue-700 ring-2 ring-blue-200' : 'border-slate-300'}`}
-          style={{ width: 22, height: 22, backgroundColor: `#${hex}` }}
-          onClick={() => onPick(hex)}
-        />
-      ))}
-    </div>
-  );
-}
-
-interface ColorMenuProps {
-  colors: string[];
-  current?: string;
-  onPick: (hex: string, step?: string) => void;
-  onNone?: () => void;
-  onDone: () => void;
-}
-
-function ColorMenu({ colors, current, onPick, onNone, onDone }: ColorMenuProps) {
-  // Moving through the color window gives many colors. Together they are one step for Undo
-  const [step] = useState(newStep);
-  return (
-    <div className="p-0.5">
-      <p className="mb-1.5 text-[11px] text-slate-500">Colors in this deck</p>
-      <Swatches
-        colors={colors}
-        current={current}
-        onPick={(hex) => {
-          onDone();
-          onPick(hex);
-        }}
-      />
-      <div className="mt-2 flex items-center gap-2 border-t border-slate-100 pt-1.5">
-        {onNone && (
-          <button
-            type="button"
-            role="menuitem"
-            className="whitespace-nowrap rounded-md px-2 py-1 hover:bg-slate-100"
-            onClick={() => {
-              onDone();
-              onNone();
-            }}
-          >
-            No shading
-          </button>
-        )}
-        <label className="flex items-center gap-2 whitespace-nowrap px-1">
-          Other color
-          <input
-            type="color"
-            value={`#${current ?? 'FFFFFF'}`}
-            className="h-6 w-8 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
-            onChange={(e) => onPick(e.target.value.slice(1).toUpperCase(), step)}
-          />
-        </label>
-      </div>
-    </div>
   );
 }
 

@@ -116,6 +116,7 @@ import {
   type OrderChange,
 } from '@/lib/converter/slideObjects';
 import { analyzeSlideWithVisionQa } from '@/lib/converter/slideSnapshot';
+import { applyTextEdit, editForCommand, lookOfObjects, type TextEdit, type TextState } from '@/lib/converter/textLook';
 import { moveTogether, nudgeBy } from '@/lib/converter/transform';
 import { PX_PER_IN } from '@/lib/converter/zoom';
 import {
@@ -900,6 +901,15 @@ function Converter({ initial }: { initial: StoredDraft }) {
     changeActiveObjects((elements) => changeOrder(elements, selectedElementIds, change));
   };
 
+  /** The look of the words that are selected while the user types. */
+  const [wordsLook, setWordsLook] = useState<TextState | null>(null);
+  const changeText = (edit: TextEdit, step?: string) => {
+    if (slideViewRef.current?.changeText(edit, step, selectedElementIds)) return;
+    // Next to the original the slide has no text tools, a hidden object is not drawn, and another slide can be shown by now
+    const own = step ?? newStep();
+    for (const { id } of selectedObjects) handleUpdateElement(id, (el) => applyTextEdit(el, edit), own);
+  };
+
   const changeGroups = (command: GroupCommand) => {
     if (!activeSlide) return;
     if (command === 'ungroup') {
@@ -974,6 +984,12 @@ function Converter({ initial }: { initial: StoredDraft }) {
     if (selectedObjects.length === 0) return false;
     // A held key, or some quick presses, are one step for Undo
     const held = (kind: string) => stepFor(`${kind} ${selectedElementIds.join(' ')}`, performance.now());
+    const textLook = lookOfObjects(selectedObjects);
+    const edit = textLook && editForCommand(command, textLook);
+    if (edit) {
+      changeText(edit, 'sizeStep' in edit ? held('size') : undefined);
+      return true;
+    }
     switch (command) {
       case 'copy':
         clipboard.copy();
@@ -2073,7 +2089,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
                     onStartTyping={() => window.clearTimeout(inspectorTimerRef.current)}
                     onTyped={forgetEmptyTextBox}
                     onEdit={(id, step, updater) => handleUpdateElement(id, updater, step)}
-                    onUndo={handleUndo}
+                    onHistory={(command) => (command === 'undo' ? handleUndo() : handleRedo())}
+                    onWordsLook={setWordsLook}
                     deckColors={colors}
                   />
                 </div>
@@ -2193,6 +2210,10 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         onSelectAll={selectAll}
                         onUpdateElement={(id, updater, field) =>
                           handleUpdateElement(id, updater, field && stepFor(`${field} ${id}`, performance.now()))
+                        }
+                        textLook={wordsLook ?? lookOfObjects(selectedObjects)}
+                        onTextEdit={(edit, field) =>
+                          changeText(edit, field && stepFor(`${field} ${selectedElementIds.join(' ')}`, performance.now()))
                         }
                         onDeleteElement={handleDeleteElement}
                         onDeleteSelected={handleDeleteSelected}

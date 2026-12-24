@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 interface NumberFieldProps {
   id: string;
-  /** As it is shown, so already rounded. */
-  value: number;
+  /** As it is shown, so already rounded. Missing: not the same everywhere. */
+  value: number | undefined;
   step: number;
   min?: number;
   max?: number;
@@ -48,7 +48,7 @@ export function NumberField({ id, value, step, min = -Infinity, max = Infinity, 
       step={step}
       min={Number.isFinite(min) ? min : undefined}
       max={Number.isFinite(max) ? max : undefined}
-      value={typed ?? value}
+      value={typed ?? value ?? ''}
       data-typing={typed !== null || undefined}
       className={className}
       onChange={(e) => {
@@ -60,7 +60,10 @@ export function NumberField({ id, value, step, min = -Infinity, max = Infinity, 
       onBlur={finish}
       onKeyDown={(e) => {
         if (e.key === 'Escape') setDraft(null);
-        if (e.key === 'Escape' || e.key === 'Enter') e.currentTarget.blur();
+        if (e.key !== 'Escape' && e.key !== 'Enter') return;
+        // The focus can go back to text on the slide. This key must not go there too: it would replace the selected words
+        e.preventDefault();
+        e.currentTarget.blur();
       }}
     />
   );

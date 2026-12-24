@@ -18,7 +18,7 @@ interface ObjectClipboardOptions {
 }
 
 /** Asks where the focus is, not where the event is: the browser sends that to the last text that was clicked. */
-const isWithWords = () => ['text', 'choice'].includes(focusOf(document.activeElement));
+const isWithWords = () => ['text', 'typing', 'choice'].includes(focusOf(document.activeElement));
 
 /**
  * Copy, cut and paste of objects. It uses the events of the browser and not `navigator.clipboard`, which would ask

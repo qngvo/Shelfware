@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Building (steps 1 to 5 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** steps 1 to 5 merged
+**Status:** Waiting for merge (step 6 of 7; steps 1 to 5 are merged) · **Updated:** 2026-12-24 · **Branch:** `feature/words-in-text`
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -56,6 +56,13 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — Space alone selects the object that has the focus when the key goes up, no longer when it goes down. Held, it moves the slide with the mouse. Engineering.
 - 2026-12-23 — Frames, squares, guide lines and the size label are drawn over the slide and not in it. Inside, the browser makes no line thinner than one pixel of the slide, which is 4 pixels on the screen at 400%. A selected object that lies behind others now shows its full frame. Engineering.
 - 2026-12-23 — A finger selects with a tap only. Before, a swipe that started on an object also selected it, and the next swipe moved it. Engineering.
+- 2026-12-24 — With only a cursor in the text: inside a word the full word changes, at its start or end only what is typed next. Bold follows the first letter. Ctrl+Shift+> and < go through PowerPoint's list of sizes. All three read from desktop PowerPoint. The − and + in the toolbar change 1 point, as in the table toolbar. Engineering.
+- 2026-12-24 — The text toolbar shows while the user types and for several objects, not for one text box that is only selected: it would cover the neighbors, and the side panel has the tools. Engineering.
+- 2026-12-24 — While the user types, the text tools of the side panel change the selected words and leave them selected. Before, a click there ended the typing and changed the full box. Engineering.
+- 2026-12-24 — A fixed line spacing grows with the biggest letters in the box, as in table cells. So one big figure makes the space between all lines of that box wider. Else it would lie over the line above. Engineering.
+- 2026-12-24 — After a change of the look, the box keeps enough height for its text, in the same Undo step. Engineering.
+- 2026-12-24 — Undo right after a change keeps the typing open and the words selected. Else the next key would change the full box. Engineering.
+- 2026-12-24 — Ctrl+B, I, U, sizes and alignment also work in table cells, and on a table that is selected with other objects. In a table, bold on mixed cells still makes all of them bold, as designed there. Engineering.
 
 ## Progress
 - 2026-12-23 — Gap analysis written — proof: each interaction tried in the running app with real mouse and keyboard events (Chrome), for every object type. 24 gaps are P0; 6 of them are faults in tools that exist.
@@ -70,6 +77,8 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — Step 5 built: gaps V1 and V2 closed, the limit of 920 pixels gone, a drag to the edge scrolls, finer key steps when zoomed in — proof: 55 tests of the full app with its real look (`tests/browser/zoom.test.ts`, `zoom-editing.test.ts`), tests for the rules; the checks of `npm run check` in parts, all 520 tests pass; tried in the running app at 25%, 100% and 400%, in a small and a large window, and on a simulated phone with a finger. Compared with the live site at six window sizes: where the slide was not limited to 920 pixels, everything is in the same place, within a few pixels.
 - 2026-12-23 — The exported file has the same content at every zoom: exported at Fit, 25% and 400% in the running app, and all parts compared.
 - Unproven for zoom: a pinch on a real trackpad (tested with the signal that Chrome sends for it), and Safari, where a pinch probably still zooms the page.
+- 2026-12-24 — Step 6 built: gap X1 closed. With it: strikethrough, line spacing, vertical position, sizes and alignment by key, one look for several objects — proof: 31 tests of the full app with its real look (`tests/browser/words.test.ts`), 25 of them seen failing first, 6 guard what worked already when they were written; 13 tests for the rules; `npm run check` in parts, all 565 pass; tried in the running app at 68% and 400%, with a group too.
+- 2026-12-24 — In desktop PowerPoint, bold, italic, underline, strikethrough, color, size and font are on exactly the words that were chosen, and the slide looks the same.
 - Unproven: Safari, Firefox, Mac, real client decks. For groups also: a change by the AI to objects in a group (the rule behind it is tested, the chat was not).
 
 ## Known and open
@@ -78,10 +87,10 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 
 
 ## Next step
-Step 6: words in a text box (spec, section 8). Start with its plan.
+The user says yes or no to the merge of step 6. Then step 7: bullets (spec, section 8). It starts with a short trial: is our own typing code strong enough?
 
 ## Where it lives
-- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`
-- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `groups.ts` (who belongs together, what a click selects), `slideObjects.ts` (layer order, copies, new objects, group and ungroup), `pptxGroups.ts` (groups in the file), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `zoom.ts` (rules for zoom and scrolling), `shelfware/components/converter/SlideStage.tsx` (the grey area: zoom, place, zoom control), `scrollArea.ts` (scrolls something into view), `useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts` (follows the pointer, scrolls at the edge), `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
-- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `groups.test.ts`, `pptxGroups.test.ts`, `zoom.test.ts`, `shelfware/tests/browser/app.test.ts`, `several-objects.test.ts`, `copy-paste-order.test.ts`, `groups.test.ts`, `zoom.test.ts` and `zoom-editing.test.ts` (these six run the full app; the two for zoom with its real look, see `realStyles` in `open-browser.ts`)
+- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`, `2026-12-24-step-6-plan.md`
+- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `groups.ts` (who belongs together, what a click selects), `slideObjects.ts` (layer order, copies, new objects, group and ungroup), `pptxGroups.ts` (groups in the file), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `zoom.ts` (rules for zoom and scrolling), `textLook.ts` (how text looks and changes), `shelfware/components/converter/SlideStage.tsx` (the grey area: zoom, place, zoom control), `scrollArea.ts` (scrolls something into view), `useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts` (follows the pointer, scrolls at the edge), `useSlideText.ts` (typing and selected words), `FloatingBar.tsx` (parts of both toolbars), `TextToolbar.tsx`, `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
+- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `groups.test.ts`, `pptxGroups.test.ts`, `zoom.test.ts`, `textLook.test.ts`, `shelfware/tests/browser/app.test.ts`, `several-objects.test.ts`, `copy-paste-order.test.ts`, `groups.test.ts`, `zoom.test.ts`, `zoom-editing.test.ts` and `words.test.ts` (these seven run the full app; the last three with its real look, see `realStyles` in `open-browser.ts`)
 - Patterns set here: `.claude/rules/deck.md`

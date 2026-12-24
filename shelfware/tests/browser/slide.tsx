@@ -49,7 +49,7 @@ export function openSlide(slide: SlideData, inspect?: string) {
           history = pushHistory(history, { ...history.present, elements }, step);
           draw();
         }}
-        onUndo={undo}
+        onHistory={undo}
         deckColors={deckColors([history.present])}
       />,
     );
@@ -63,6 +63,8 @@ export function openSlide(slide: SlideData, inspect?: string) {
           history = pushHistory(history, { ...history.present, elements });
           draw();
         }}
+        textLook={null}
+        onTextEdit={() => {}}
         onSelectElement={() => {}}
         onSelectAll={() => {}}
         onDeleteElement={() => {}}

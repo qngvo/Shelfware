@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  cellAt, clearText, deleteColumns, deleteRows, distributeColumns, distributeRows, fitColumn, growRange, growRows,
-  insertColumn, insertRow, moveColumnLine, moveRowLine, setAlign, setBorders, setFill, setTextLook, sharedLook,
-  stepFontSize, type CellRange,
+  cellAt, changeText, clearText, deleteColumns, deleteRows, distributeColumns, distributeRows, fitColumn, growRange, growRows,
+  insertColumn, insertRow, moveColumnLine, moveRowLine, setAlign, setBorders, setFill, sharedLook, type CellRange, type TextLook,
 } from './editTable.ts';
 import type { BorderStyle, TableCellData, TableElement } from './types.ts';
 
@@ -30,6 +29,7 @@ const at = (t: TableElement, row: number, col: number) => {
   assert.ok(place, `a cell at ${row}, ${col}`);
   return place.cell;
 };
+const setTextLook = (t: TableElement, r: CellRange, look: TextLook) => changeText(t, r, (run) => ({ ...run, ...look }));
 const near = (sizes: number[], expected: number[]) =>
   assert.ok(sizes.length === expected.length && sizes.every((v, i) => Math.abs(v - expected[i]) < 0.001), `${sizes} is not ${expected}`);
 
@@ -70,7 +70,7 @@ test('text typed later in a formatted blank cell can be seen: the slide color is
 
 test('bigger text gets more room between its lines', () => {
   const tight = { ...table, rows: [table.rows[0], table.rows[1], [cell('H', { lineSpacingPt: 15 }), cell('I', { runs: [{ text: 'I', fontSizePt: 20 }] })]] };
-  const changed = stepFontSize(tight, range(2, 1, 2, 2), 4);
+  const changed = changeText(tight, range(2, 1, 2, 2), (run, { fontSizePt }) => ({ ...run, fontSizePt: (run.fontSizePt ?? fontSizePt) + 4 }));
   assert.deepEqual([at(changed, 2, 1).fontSizePt, at(changed, 2, 1).runs[0].fontSizePt, at(changed, 2, 1).lineSpacingPt], [16, 16, 20]);
   assert.equal(at(changed, 2, 2).runs[0].fontSizePt, 24, 'each text grows from its own size');
 });

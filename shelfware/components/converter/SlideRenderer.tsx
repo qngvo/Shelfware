@@ -1,4 +1,4 @@
-import { useContext, useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
+import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { ASPECT_PRESETS, rgbToCss, round2 } from '@/lib/converter/convertUtils';
 import {
@@ -9,11 +9,12 @@ import {
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
-import { growOneLineBox, plainText, readTypedRuns } from '@/lib/converter/editText';
+import { growOneLineBox } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
 import { groupEntered, selectByClick, selectedUnits } from '@/lib/converter/groups';
-import { focusOf } from '@/lib/converter/shortcuts';
+import { isTypingIn } from '@/lib/converter/shortcuts';
 import { drawOrder } from '@/lib/converter/slideObjects';
+import type { TextEdit, TextState } from '@/lib/converter/textLook';
 import { CONTROL_ROOM_PX, type Box } from '@/lib/converter/zoom';
 import { ChartPreview } from './ChartPreview';
 import { RightClickMenu, type MenuItem } from './RightClickMenu';
@@ -21,6 +22,8 @@ import { scrollAreaOf, showInArea, visibleBox } from './scrollArea';
 import { SlideTable } from './SlideTable';
 import { StageWidth } from './SlideStage';
 import { SlideTextEditor } from './SlideTextEditor';
+import { TextToolbar } from './TextToolbar';
+import { useSlideText } from './useSlideText';
 import { useSlidePointer } from './useSlidePointer';
 import type {
   AspectRatioKey,
@@ -48,6 +51,8 @@ export interface SlideView {
   showSelection: () => void;
   /** null: beside the slide. */
   placeAt: (clientX: number, clientY: number) => { x: number; y: number } | null;
+  /** Changes the words that are selected while the user types, or all text that is selected. False: there is none. */
+  changeText: (edit: TextEdit, step?: string, ids?: string[]) => boolean;
 }
 
 /** What the right-click menu is about. On a table, the commands say "table" by name: a cell can be selected too. */
@@ -75,18 +80,12 @@ interface SlideRendererProps {
   onTyped?: (id: string, step: string) => void;
   /** Runs on every key and every change of a table. All changes with the same `step` are one step for Undo. */
   onEdit?: (id: string, step: string, updater: (el: SlideElement) => SlideElement) => void;
-  onUndo?: () => void;
+  onHistory?: (command: 'undo' | 'redo') => void;
+  /** The look of the words that are selected while the user types. null: the user does not type. */
+  onWordsLook?: (look: TextState | null) => void;
   /** The colors to offer first. */
   deckColors?: string[];
   className?: string;
-}
-
-/** The text box that the user types in. */
-interface TypingSession {
-  id: string;
-  /** The text box before the first key. */
-  start: TextElement;
-  point?: { x: number; y: number };
 }
 
 const BOX_HANDLES: Array<{ id: ResizeHandle; xPct: number; yPct: number; cursor: string; label: string }> = [
@@ -133,7 +132,8 @@ export function SlideRenderer({
   onStartTyping,
   onTyped,
   onEdit,
-  onUndo,
+  onHistory,
+  onWordsLook,
   deckColors = [],
   className = '',
 }: SlideRendererProps) {
@@ -144,7 +144,6 @@ export function SlideRenderer({
   const readoutRef = useRef<HTMLSpanElement>(null);
   const [scale, setScale] = useState(0.5);
   const stageWidth = useContext(StageWidth);
-  const [typing, setTyping] = useState<TypingSession | null>(null);
   const [isTableBusy, setIsTableBusy] = useState(false);
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; subject: MenuSubject; place: { x: number; y: number } | null } | null>(null);
   /** Where a table puts its rows and columns in the menu. */
@@ -165,7 +164,7 @@ export function SlideRenderer({
     return () => ro.disconnect();
   }, [preset.viewportW, stageWidth]);
 
-  const { live, selecting, resized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, zoomNow, placeAt, neighborsOf } = useSlidePointer({
+  const { live, selecting, resized, setResized, visibleBoxes, startMove, startResize, startSelecting, resizeWithKey, zoomNow, placeAt, neighborsOf } = useSlidePointer({
     slide,
     preset,
     slideRef: containerRef,
@@ -183,6 +182,32 @@ export function SlideRenderer({
   const selectedIdSet = new Set(!interactive ? [] : copies.length > 0 ? copies.map((el) => el.id) : (selecting?.ids ?? selectedElementIds));
   const selectedElements = interactive ? sorted.filter((e) => selectedIdSet.has(e.id)) : [];
   const selectedEl = selectedElements.length === 1 && !selecting ? selectedElements[0] : null;
+
+  const contentOf = (id: string) => {
+    const content = containerRef.current?.querySelector(`[data-text="${CSS.escape(id)}"]`)?.firstElementChild;
+    return content instanceof HTMLElement ? content : null;
+  };
+  const words = useSlideText({
+    slide,
+    selectedIds: selectedElementIds,
+    selectedElements,
+    isOn: interactive && Boolean(onEdit),
+    onEdit: (id, step, change) => onEdit?.(id, step, change),
+    onHistory,
+    onStartTyping,
+    onTyped,
+    fit: (box, content) => fitBoxToText(box, content),
+    contentOf,
+    onChanged: (ids, step) => setResized({ ids, step }),
+  });
+  const { typing } = words;
+  // The side panel shows the same look as the toolbar
+  const wordsLook = typing ? JSON.stringify(words.look) : null;
+  const tellLook = useRef(onWordsLook);
+  useLayoutEffect(() => {
+    tellLook.current = onWordsLook;
+  });
+  useEffect(() => tellLook.current?.(wordsLook && JSON.parse(wordsLook)), [wordsLook]);
 
   const getEffectiveBounds = (el: SlideElement): ElementBounds =>
     (!live?.isCopy && live?.bounds.get(el.id)) || { x: el.x, y: el.y, w: el.w, h: el.h };
@@ -237,11 +262,6 @@ export function SlideRenderer({
     label.style.top = `${Math.min(object.bottom + 10, view.bottom - CONTROL_ROOM_PX - label.offsetHeight) - object.top}px`;
   });
 
-  const beginTyping = (start: TextElement, at: Pick<TypingSession, 'id' | 'point'>) => {
-    if (!interactive || !onEdit) return;
-    onStartTyping?.();
-    setTyping({ start, ...at });
-  };
   const startTyping = (
     e: React.MouseEvent | React.KeyboardEvent,
     start: TextElement
@@ -249,7 +269,7 @@ export function SlideRenderer({
     if (!interactive || !onEdit) return;
     e.preventDefault();
     e.stopPropagation();
-    beginTyping(start, { id: `${start.id}@${e.timeStamp}`, point: 'clientX' in e ? { x: e.clientX, y: e.clientY } : undefined });
+    words.begin(start, { point: 'clientX' in e ? { x: e.clientX, y: e.clientY } : undefined });
   };
 
   /** The place and size a text box needs for the text in it, so that PowerPoint shows the same lines. */
@@ -267,16 +287,6 @@ export function SlideRenderer({
     return { ...box, h: Math.max(start.h, round2(textHeightIn)) };
   };
 
-  const typeInTextBox = (session: TypingSession, editor: HTMLElement) => {
-    const { start } = session;
-    const content = editor.parentElement;
-    if (!content) return;
-    const runs = readTypedRuns(editor, start.runs);
-    const box = fitBoxToText(start, content);
-    const label = plainText(runs).trim().slice(0, 34) || 'Text box';
-    onEdit?.(start.id, session.id, (el) => (el.kind === 'text' ? { ...el, ...box, runs, label } : el));
-  };
-
   /** What was selected when the mouse went down. The press selects at once, and the click after it must know if that was new. */
   const beforePress = useRef(selectedElementIds);
   const clickOn = (e: React.MouseEvent | React.KeyboardEvent, el: SlideElement) => {
@@ -289,7 +299,7 @@ export function SlideRenderer({
   const openMenu = (e: MouseEvent) => {
     const target = e.target instanceof Element ? e.target : null;
     // While the user types, the menu of the browser has the spelling and its own paste
-    if (!interactive || !onCommitBounds || focusOf(target) === 'text') return;
+    if (!interactive || !onCommitBounds || isTypingIn(target)) return;
     e.preventDefault();
     // A resize square lies on top of the object it belongs to
     const isOnSquare = Boolean(target?.closest('[data-handle]'));
@@ -314,19 +324,30 @@ export function SlideRenderer({
     return { left: rect.left + x * perX, top: rect.top + y * perY, right: rect.left + (x + w) * perX, bottom: rect.top + (y + h) * perY };
   };
 
+  /** What the text tools belong to, on the screen: the text as it is drawn, or the frame around several objects. */
+  const boxOfSelection = (): Box | null => {
+    const drawn = selectedEl && containerRef.current?.querySelector(`[data-drawn="${CSS.escape(selectedEl.id)}"]`);
+    if (drawn) return drawn.getBoundingClientRect();
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect || !selectionFrame) return null;
+    const { x, y, w, h } = selectionFrame;
+    return { left: rect.left + onScreenX(x), top: rect.top + onScreenY(y), right: rect.left + onScreenX(x + w), bottom: rect.top + onScreenY(y + h) };
+  };
+
   const findText = (id: string) => slide.elements.find((el): el is TextElement => el.id === id && el.kind === 'text' && !el.hidden);
   useImperativeHandle(ref, () => ({
     startSelecting,
     openMenu,
     startTyping: (id, step) => {
       const start = findText(id);
-      if (start) beginTyping(start, { id: step ?? `${id}@${performance.now()}` });
+      if (start) words.begin(start, { step });
     },
     measureText: (id, maxWidthIn) => {
       const start = findText(id);
-      const content = containerRef.current?.querySelector(`[data-text="${CSS.escape(id)}"]`)?.firstElementChild;
-      return start && content instanceof HTMLElement ? fitBoxToText(start, content, start.x + maxWidthIn) : null;
+      const content = contentOf(id);
+      return start && content ? fitBoxToText(start, content, start.x + maxWidthIn) : null;
     },
+    changeText: words.change,
     resizeWithKey,
     zoomNow,
     focusObject: (id) => containerRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus(),
@@ -664,7 +685,7 @@ export function SlideRenderer({
                 deckColors={deckColors}
                 onSelect={() => onSelect?.([el.id], true)}
                 onEdit={(step, change) => onEdit?.(el.id, step, (now) => (now.kind === 'table' ? change(now) : now))}
-                onUndo={onUndo}
+                onUndo={() => onHistory?.('undo')}
                 onStartTyping={onStartTyping}
                 onBusy={setIsTableBusy}
                 resized={resized?.ids.includes(el.id) ? resized : null}
@@ -685,7 +706,7 @@ export function SlideRenderer({
           const displayAlign = el.align === 'justify' ? 'justify' : el.align;
           const justifyContent =
             el.valign === 'middle' ? 'center' : el.valign === 'bottom' ? 'flex-end' : 'flex-start';
-          const text = el.runs.map((run, idx) =>
+          const text = (session ? session.start : el).runs.map((run, idx) =>
             run.breakLine ? (
               <br key={idx} />
             ) : (
@@ -752,15 +773,15 @@ export function SlideRenderer({
                 )}
                 {session ? (
                   <SlideTextEditor
-                    key={session.id}
+                    key={session.key}
                     label="Slide text"
                     inline={Boolean(el.bullet)}
                     point={session.point}
-                    onType={(editor) => typeInTextBox(session, editor)}
-                    onDone={() => {
-                      setTyping((now) => (now?.id === session.id ? null : now));
-                      onTyped?.(session.start.id, session.id);
-                    }}
+                    select={session.select}
+                    onKey={words.onKey}
+                    onType={(editor, isBuilding) => words.type(session, editor, isBuilding)}
+                    onSelect={words.select}
+                    onDone={() => words.done(session)}
                   >
                     {text}
                   </SlideTextEditor>
@@ -986,6 +1007,16 @@ export function SlideRenderer({
           />,
           document.body
         )}
+      {/* Not for one text box that is only selected: it would cover the neighbors, and the side panel has the same tools */}
+      {interactive && onEdit && words.look && (typing || selectedElements.length > 1) && !live && !selecting && !menu && (
+        <TextToolbar
+          look={words.look}
+          deckColors={deckColors}
+          getBox={boxOfSelection}
+          getArea={() => containerRef.current && scrollAreaOf(containerRef.current)}
+          onEdit={words.change}
+        />
+      )}
     </div>
   );
 }

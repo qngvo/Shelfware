@@ -40,6 +40,7 @@ import type { AlignAction, AlignTarget, DistributeAction } from '@/lib/converter
 import { FONT_CHOICES, FONT_GROUPS } from '@/lib/converter/fonts';
 import { canGroup, canUngroup, selectedUnits } from '@/lib/converter/groups';
 import { isPie, pieWarnings } from '@/lib/converter/pieChart';
+import type { TextEdit, TextState } from '@/lib/converter/textLook';
 import { COMMANDS, keysOf, type Command } from '@/lib/converter/shortcuts';
 import { placeOf, type OrderChange } from '@/lib/converter/slideObjects';
 import type { ChartElement, ChartKind, SlideData, SlideElement } from '@/lib/converter/types';
@@ -52,6 +53,10 @@ interface ElementInspectorProps {
   onSelectAll: () => void;
   /** Quick changes of the same `field`, such as letters or shades of a color, are one step for Undo. */
   onUpdateElement: (elementId: string, updater: (el: SlideElement) => SlideElement, field?: string) => void;
+  /** The look of the selected text, or of the words that are selected in it. */
+  textLook: TextState | null;
+  /** Changes that text, or only those words. Quick changes of the same `field` are one step for Undo. */
+  onTextEdit: (edit: TextEdit, field?: string) => void;
   onDeleteElement: (elementId: string) => void;
   onDeleteSelected: () => void;
   onAlignSelected: (action: AlignAction, target: AlignTarget) => void;
@@ -291,6 +296,8 @@ export function ElementInspector({
   onSelectElement,
   onSelectAll,
   onUpdateElement,
+  textLook,
+  onTextEdit,
   onDeleteElement,
   onDeleteSelected,
   onAlignSelected,
@@ -477,8 +484,15 @@ export function ElementInspector({
             </div>
           </div>
 
-          {selected.kind === 'text' && (
-            <div className="space-y-4">
+          {selected.kind === 'text' && textLook && (
+            <div
+              className="space-y-4"
+              // While the user types on the slide, these tools change the selected words and leave them selected
+              data-keeps-typing
+              onMouseDown={(e) => {
+                if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) e.preventDefault();
+              }}
+            >
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label
@@ -489,23 +503,13 @@ export function ElementInspector({
                   </label>
                   <select
                     id="inspector-font"
-                    value={selected.fontFace}
-                    onChange={(e) => {
-                      const fontFace = e.target.value;
-                      onUpdateElement(selected.id, (el) =>
-                        el.kind === 'text'
-                          ? {
-                              ...el,
-                              fontFace,
-                              runs: el.runs.map((r) => ({ ...r, fontFace })),
-                            }
-                          : el
-                      );
-                    }}
+                    value={textLook.fontFace ?? ''}
+                    onChange={(e) => onTextEdit({ look: { fontFace: e.target.value } })}
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
                   >
-                    {!FONT_CHOICES.includes(selected.fontFace) && (
-                      <option value={selected.fontFace}>{selected.fontFace}</option>
+                    {!textLook.fontFace && <option value="">Mixed fonts</option>}
+                    {textLook.fontFace && !FONT_CHOICES.includes(textLook.fontFace) && (
+                      <option value={textLook.fontFace}>{textLook.fontFace}</option>
                     )}
                     {FONT_GROUPS.map((group) => (
                       <optgroup key={group.label} label={group.label}>
@@ -532,21 +536,8 @@ export function ElementInspector({
                     min={6}
                     max={140}
                     step={0.5}
-                    value={round2(selected.fontSizePt)}
-                    onCommit={(fontSizePt) =>
-                      onUpdateElement(
-                        selected.id,
-                        (el) =>
-                          el.kind === 'text'
-                            ? {
-                                ...el,
-                                fontSizePt,
-                                runs: el.runs.map((r) => ({ ...r, fontSizePt })),
-                              }
-                            : el,
-                        'font size'
-                      )
-                    }
+                    value={textLook.fontSizePt === undefined ? undefined : round2(textLook.fontSizePt)}
+                    onCommit={(fontSizePt) => onTextEdit({ look: { fontSizePt } }, 'font size')}
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-mono tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -559,19 +550,9 @@ export function ElementInspector({
                     <button
                       type="button"
                       aria-label="Toggle bold"
-                      onClick={() =>
-                        onUpdateElement(selected.id, (el) =>
-                          el.kind === 'text'
-                            ? {
-                                ...el,
-                                bold: !el.bold,
-                                runs: el.runs.map((r) => ({ ...r, bold: !el.bold || undefined })),
-                              }
-                            : el
-                        )
-                      }
+                      onClick={() => onTextEdit({ look: { bold: !textLook.bold } })}
                       className={`rounded-md p-1.5 transition-colors ${
-                        selected.bold ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                        textLook.bold ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
                       }`}
                     >
                       <Bold className="h-3.5 w-3.5" />
@@ -579,19 +560,9 @@ export function ElementInspector({
                     <button
                       type="button"
                       aria-label="Toggle italic"
-                      onClick={() =>
-                        onUpdateElement(selected.id, (el) =>
-                          el.kind === 'text'
-                            ? {
-                                ...el,
-                                italic: !el.italic,
-                                runs: el.runs.map((r) => ({ ...r, italic: !el.italic || undefined })),
-                              }
-                            : el
-                        )
-                      }
+                      onClick={() => onTextEdit({ look: { italic: !textLook.italic } })}
                       className={`rounded-md p-1.5 transition-colors ${
-                        selected.italic ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                        textLook.italic ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
                       }`}
                     >
                       <Italic className="h-3.5 w-3.5" />
@@ -607,13 +578,9 @@ export function ElementInspector({
                         key={al}
                         type="button"
                         aria-label={`Align ${al}`}
-                        onClick={() =>
-                          onUpdateElement(selected.id, (el) =>
-                            el.kind === 'text' ? { ...el, align: al } : el
-                          )
-                        }
+                        onClick={() => onTextEdit({ align: al })}
                         className={`rounded-md p-1.5 transition-colors ${
-                          selected.align === al
+                          textLook.align === al
                             ? 'bg-white text-slate-900 shadow-xs'
                             : 'text-slate-500 hover:text-slate-900'
                         }`}
@@ -636,22 +603,8 @@ export function ElementInspector({
                   <input
                     id="inspector-text-color"
                     type="color"
-                    value={`#${selected.color}`}
-                    onChange={(e) => {
-                      const hex = e.target.value.replace('#', '').toUpperCase();
-                      onUpdateElement(
-                        selected.id,
-                        (el) =>
-                          el.kind === 'text'
-                            ? {
-                                ...el,
-                                color: hex,
-                                runs: el.runs.map((r) => ({ ...r, color: hex })),
-                              }
-                            : el,
-                        'color'
-                      );
-                    }}
+                    value={`#${textLook.color ?? selected.color}`}
+                    onChange={(e) => onTextEdit({ look: { color: e.target.value.replace('#', '').toUpperCase() } }, 'color')}
                     className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
                   />
                 </div>
