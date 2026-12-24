@@ -23,10 +23,10 @@ test('on the slide every key has its command', () => {
     'Ctrl+z': 'undo', 'Cmd+z': 'undo', 'Ctrl+Shift+Z': 'redo', 'Ctrl+y': 'redo', 'Ctrl+s': 'save', 'Ctrl+S': 'save', 'Ctrl+a': 'selectAll', 'Cmd+a': 'selectAll',
     'Ctrl+d': 'duplicate', Delete: 'delete', Backspace: 'delete', Escape: 'clear', ArrowLeft: 'move', 'Ctrl+ArrowLeft': 'moveFine',
     'Shift+ArrowDown': 'resize', 'Ctrl+Shift+ArrowDown': 'resizeFine', Tab: 'nextObject', 'Shift+Tab': 'previousObject', F2: 'editText', Enter: 'editText',
-    PageUp: 'previousSlide', PageDown: 'nextSlide',
+    PageUp: 'previousSlide', PageDown: 'nextSlide', 'Ctrl+g': 'group', 'Cmd+g': 'group', 'Ctrl+Shift+G': 'ungroup',
   };
   for (const [keys, command] of Object.entries(expected)) assert.equal(press(keys, 'slide'), command, keys);
-  for (const keys of ['z', 's', 'y', 'a', 'd', 'Ctrl+Shift+s']) assert.equal(press(keys, 'slide'), null, keys);
+  for (const keys of ['z', 's', 'y', 'a', 'd', 'g', 'Ctrl+Shift+s']) assert.equal(press(keys, 'slide'), null, keys);
 });
 
 test('Alt and an arrow never reach the browser, which would leave the page', () => {

@@ -171,6 +171,7 @@ export interface ElementBoundsEntry {
   y: number;
   w: number;
   h: number;
+  hidden?: boolean;
 }
 
 /**

@@ -36,4 +36,6 @@ test('other programs get the words of the text boxes, from back to front', () =>
   const line: SlideElement = { id: 'l', kind: 'line', x: 0, y: 0, w: 1, h: 0, zIndex: 1, color: '000000', alpha: 1, widthPt: 1, orientation: 'horizontal', dash: 'solid' };
   assert.equal(wordsOf([text('57.9', 2), line, text('Revenue', 1)]), 'Revenue\n57.9');
   assert.equal(wordsOf([line]), '');
+  // A hidden object can come along with its group, but nobody saw its words
+  assert.equal(wordsOf([text('57.9', 2), { ...text('Old', 1), hidden: true }]), '57.9');
 });

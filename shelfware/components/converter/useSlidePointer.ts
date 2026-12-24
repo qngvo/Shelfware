@@ -10,6 +10,7 @@ import {
   type ResizeHandle,
   type SnapGuide,
 } from '@/lib/converter/editorUtils';
+import { selectByClick, wholeGroups } from '@/lib/converter/groups';
 import { itemsTouched, minScaleOf, moveTogether, resizeBox, resizeByKey, scaleTogether, staysOnSlide, type VisibleBox } from '@/lib/converter/transform';
 import type { AspectPreset, SlideData, SlideElement } from '@/lib/converter/types';
 import { visibleText } from './measureText';
@@ -23,7 +24,8 @@ interface SlidePointerOptions {
   selectedIds: string[];
   /** Objects can be selected and changed here. If not, the slide is only a picture. */
   isOn: boolean;
-  onSelect: (ids: string[]) => void;
+  /** `isPress`: the user pressed on an object. If not, it was a box around objects. */
+  onSelect: (ids: string[], isPress: boolean) => void;
   /** All changes with the same `step` are one step for Undo. */
   onCommit: (updates: Map<string, ElementBounds>, step: string) => void;
   /** Copies objects to these places. Without it, Ctrl does nothing while dragging. */
@@ -51,7 +53,7 @@ export interface Resized {
 /** Ctrl also adds and removes with a click. A shaky click must not leave a copy that nobody sees. */
 const COPY_START_PX = 8;
 
-const boxOf = ({ id, x, y, w, h }: SlideElement): ElementBoundsEntry => ({ id, x, y, w, h });
+const boxOf = ({ id, x, y, w, h, hidden }: SlideElement): ElementBoundsEntry => ({ id, x, y, w, h, hidden });
 
 /** The one place that turns the mouse, a pen or a finger into selecting, moving and resizing objects. */
 export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, onSelect, onCommit, onCopy }: SlidePointerOptions) {
@@ -74,6 +76,12 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     copyNow.current = onCopy;
   });
   const visibleElements = () => slideNow.current.elements.filter((el) => !el.hidden);
+  /** The objects that change. A hidden one goes along with its group, but only `shown` ones set the frame and the limits. */
+  const objectsToChange = (ids: string[]) => {
+    const chosen = slideNow.current.elements.filter((el) => ids.includes(el.id));
+    const shown = chosen.filter((el) => !el.hidden);
+    return { items: chosen.map(boxOf), shown: shown.map(boxOf), hasPicture: shown.some((el) => el.kind === 'image') };
+  };
 
   const size = { w: preset.widthIn, h: preset.heightIn };
 
@@ -157,14 +165,15 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     if (isCtrl && !onCopy) return;
     const isSelected = selectedIds.includes(el.id);
     const isAdded = !isSelected && (e.shiftKey || isCtrl);
-    if (!isSelected && !isAdded) onSelect([el.id]);
-    const ids = isSelected ? selectedIds : isAdded ? [...selectedIds, el.id] : [el.id];
+    // A press on a selected group can be the start of a drag, so only a click goes into the group
+    const ids = isSelected ? selectedIds : selectByClick(slide.elements, selectedIds, el.id, isAdded);
+    if (!isSelected && !isAdded) onSelect(ids, true);
 
     followChange(e, 'move', ids, () => {
-      if (isAdded) onSelect(ids);
-      const items = visibleElements().filter((item) => ids.includes(item.id)).map(boxOf);
+      if (isAdded) onSelect(ids, true);
+      const { items, shown } = objectsToChange(ids);
       const boxes = visibleBoxes();
-      const frame = computeSelectionBounds(ids.length > 1 ? boxes.filter((box) => ids.includes(box.id)) : items);
+      const frame = computeSelectionBounds(ids.length > 1 ? boxes.filter((box) => ids.includes(box.id)) : shown);
       const neighbors = boxes.filter((box) => !ids.includes(box.id));
       const { perX, perY } = measureSlide();
 
@@ -196,12 +205,10 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
     e.stopPropagation();
 
     followChange(e, 'resize', selectedIds, () => {
-      const chosen = visibleElements().filter((el) => selectedIds.includes(el.id));
-      const items = chosen.map(boxOf);
-      const frame = computeSelectionBounds(items);
-      const minScale = minScaleOf(items);
+      const { items, shown, hasPicture } = objectsToChange(selectedIds);
+      const frame = computeSelectionBounds(shown);
+      const minScale = minScaleOf(shown);
       const isCorner = handle.length === 2;
-      const hasPicture = chosen.some((el) => el.kind === 'image');
       const neighbors = neighborsOf(selectedIds);
       const { perX, perY } = measureSlide();
 
@@ -214,7 +221,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
         const { bounds: box, guides } =
           now.altKey || now.modKey ? { bounds: wanted, guides: [] } : snap(wanted, handle, neighbors, size.w, size.h);
         const bounds = scaleTogether(items, frame, box);
-        const isLost = items.some((item) => staysOnSlide(item, size) && !staysOnSlide(bounds.get(item.id) ?? item, size));
+        const isLost = shown.some((item) => staysOnSlide(item, size) && !staysOnSlide(bounds.get(item.id) ?? item, size));
         return isLost ? null : { bounds, guides };
       };
     });
@@ -222,13 +229,11 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
 
   /** Shift and an arrow key. A held key is one step. */
   const resizeWithKey = (key: string, isFine: boolean, step: string) => {
-    const chosen = visibleElements().filter((el) => selectedIds.includes(el.id));
-    const items = chosen.map(boxOf);
-    const frame = computeSelectionBounds(items);
+    const { items, shown, hasPicture } = objectsToChange(selectedIds);
+    const frame = computeSelectionBounds(shown);
     if (!isOn || !frame) return;
-    const keepRatio = chosen.some((el) => el.kind === 'image');
-    const bounds = scaleTogether(items, frame, resizeByKey(frame, key, isFine, { minScale: minScaleOf(items), keepRatio }));
-    if (items.some((item) => staysOnSlide(item, size) && !staysOnSlide(bounds.get(item.id) ?? item, size))) return;
+    const bounds = scaleTogether(items, frame, resizeByKey(frame, key, isFine, { minScale: minScaleOf(shown), keepRatio: hasPicture }));
+    if (shown.some((item) => staysOnSlide(item, size) && !staysOnSlide(bounds.get(item.id) ?? item, size))) return;
     setResized({ ids: selectedIds, step, fromMiddle: true });
     onCommit(bounds, step);
   };
@@ -255,12 +260,12 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
           height: Math.abs(now.dy),
         };
         const touched = itemsTouched({ x: (box.left - left) * perX, y: (box.top - top) * perY, w: box.width * perX, h: box.height * perY }, boxes);
-        ids = [...new Set([...before, ...touched])];
+        ids = touched.length > 0 ? wholeGroups(slideNow.current.elements, [...before, ...touched]) : before;
         setSelecting({ ...box, ids });
       },
       (how) => {
         setSelecting(null);
-        if (how !== 'cancelled') onSelect(ids);
+        if (how !== 'cancelled') onSelect(ids, false);
       }
     );
   };

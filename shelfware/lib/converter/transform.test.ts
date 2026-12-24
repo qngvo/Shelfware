@@ -18,6 +18,13 @@ test('the first object at its limit stops all, so the space between them stays',
   assert.deepEqual([place(moved, 'left'), place(moved, 'right')], [[11.083, 1], [13.083, 1]]);
 });
 
+test('a hidden object goes along, but never stops the others: nobody can see why', () => {
+  const moved = moveTogether([at('box', 5, 1, 2, 1), { ...at('hidden', 12.9, 1, 2, 1), hidden: true }], 3, 0, slide);
+  assert.deepEqual([place(moved, 'box'), place(moved, 'hidden')], [[8, 1], [15.9, 1]]);
+  // Alone, it has the same limit as every object
+  assert.deepEqual(place(moveTogether([{ ...at('hidden', 12, 1, 2, 1), hidden: true }], 3, 0, slide), 'hidden'), [13.083, 1]);
+});
+
 test('an object can hang over every edge, but a strip stays on the slide', () => {
   const box = [at('box', 5, 3, 2, 1)];
   assert.deepEqual(place(moveTogether(box, -50, -50, slide), 'box'), [-1.75, -0.75]);

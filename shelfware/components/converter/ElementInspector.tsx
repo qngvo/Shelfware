@@ -19,6 +19,7 @@ import {
   CircleDashed,
   Eye,
   EyeOff,
+  Group,
   Image as ImageIcon,
   Italic,
   Layers,
@@ -29,6 +30,7 @@ import {
   Table as TableIcon,
   Trash2,
   Type,
+  Ungroup,
   Wand2,
   X,
   type LucideIcon,
@@ -36,9 +38,10 @@ import {
 import { round2 } from '@/lib/converter/convertUtils';
 import type { AlignAction, AlignTarget, DistributeAction } from '@/lib/converter/editorUtils';
 import { FONT_CHOICES, FONT_GROUPS } from '@/lib/converter/fonts';
+import { canGroup, canUngroup, selectedUnits } from '@/lib/converter/groups';
 import { isPie, pieWarnings } from '@/lib/converter/pieChart';
-import { COMMANDS, keysOf } from '@/lib/converter/shortcuts';
-import type { OrderChange } from '@/lib/converter/slideObjects';
+import { COMMANDS, keysOf, type Command } from '@/lib/converter/shortcuts';
+import { placeOf, type OrderChange } from '@/lib/converter/slideObjects';
 import type { ChartElement, ChartKind, SlideData, SlideElement } from '@/lib/converter/types';
 import { NumberField } from './NumberField';
 
@@ -46,7 +49,7 @@ interface ElementInspectorProps {
   slide: SlideData;
   selectedElementIds: string[];
   onSelectElement: (id: string | null, opts?: { additive?: boolean }) => void;
-  onSelectElements: (ids: string[]) => void;
+  onSelectAll: () => void;
   /** Quick changes of the same `field`, such as letters or shades of a color, are one step for Undo. */
   onUpdateElement: (elementId: string, updater: (el: SlideElement) => SlideElement, field?: string) => void;
   onDeleteElement: (elementId: string) => void;
@@ -55,8 +58,12 @@ interface ElementInspectorProps {
   onDistributeSelected: (axis: DistributeAction) => void;
   onAutoAlignAndDistribute: () => void;
   onChangeOrder: (change: OrderChange) => void;
+  onGroup: (command: GroupCommand) => void;
   onCollapse?: () => void;
 }
+
+export type GroupCommand = Extract<Command, 'group' | 'ungroup'>;
+export const GROUP_ICONS: Record<GroupCommand, LucideIcon> = { group: Group, ungroup: Ungroup };
 
 /** From the front to the back. The right-click menu has the same commands with the same icons. */
 export const ORDER_ICONS: Record<OrderChange, LucideIcon> = {
@@ -65,7 +72,6 @@ export const ORDER_ICONS: Record<OrderChange, LucideIcon> = {
   backward: ArrowDown,
   toBack: SendToBack,
 };
-const ORDER_CHANGES = Object.keys(ORDER_ICONS) as OrderChange[];
 
 const CHART_TYPE_OPTIONS: Array<{ value: ChartKind; label: string }> = [
   { value: 'col', label: 'Column' },
@@ -75,6 +81,45 @@ const CHART_TYPE_OPTIONS: Array<{ value: ChartKind; label: string }> = [
   { value: 'pie', label: 'Pie' },
   { value: 'doughnut', label: 'Doughnut' },
 ];
+
+/** A name and its buttons, at the bottom of the panel. */
+function CommandRow<C extends Command>({
+  name,
+  icons,
+  isDisabled,
+  onRun,
+}: {
+  name: string;
+  icons: Record<C, LucideIcon>;
+  isDisabled?: (command: C) => boolean;
+  onRun: (command: C) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs font-semibold text-slate-800">{name}</span>
+      <div role="group" aria-label={name} className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+        {(Object.keys(icons) as C[]).map((command) => {
+          const Icon: LucideIcon = icons[command];
+          const { label } = COMMANDS[command];
+          const keys = keysOf(command);
+          return (
+            <button
+              key={command}
+              type="button"
+              aria-label={label}
+              title={keys ? `${label} (${keys})` : label}
+              disabled={isDisabled?.(command)}
+              onClick={() => onRun(command)}
+              className="flex items-center justify-center rounded-md px-2 py-1.5 text-slate-600 transition-colors hover:bg-white hover:text-blue-700 hover:shadow-xs disabled:pointer-events-none disabled:opacity-40"
+            >
+              <Icon className="h-3.5 w-3.5" />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 interface ChartValueInputProps {
   label: string;
@@ -244,7 +289,7 @@ export function ElementInspector({
   slide,
   selectedElementIds,
   onSelectElement,
-  onSelectElements,
+  onSelectAll,
   onUpdateElement,
   onDeleteElement,
   onDeleteSelected,
@@ -252,6 +297,7 @@ export function ElementInspector({
   onDistributeSelected,
   onAutoAlignAndDistribute,
   onChangeOrder,
+  onGroup,
   onCollapse,
 }: ElementInspectorProps) {
   const [layersChecklistMode, setLayersChecklistMode] = useState(false);
@@ -262,9 +308,14 @@ export function ElementInspector({
   const selectedSet = new Set(selectedElementIds);
   const selectedElements = slide.elements.filter((e) => selectedSet.has(e.id));
   const selected = selectedElements.length === 1 ? selectedElements[0] : null;
-  const visibleElements = slide.elements.filter((e) => !e.hidden);
-  const visibleCount = visibleElements.length;
+  const visibleCount = slide.elements.filter((e) => !e.hidden).length;
   const isMultiSelected = selectedElements.length >= 2;
+  /** A group is aligned as one object. */
+  const unitCount = selectedUnits(slide.elements, selectedElementIds).length;
+  const canDo: Record<GroupCommand, boolean> = {
+    group: canGroup(slide.elements, selectedElementIds),
+    ungroup: canUngroup(slide.elements, selectedElementIds),
+  };
   const showLayersList =
     selectedElements.length === 0 || (layersChecklistMode && selectedElements.length > 0);
 
@@ -325,7 +376,7 @@ export function ElementInspector({
                   type="button"
                   onClick={() => {
                     setLayersChecklistMode(false);
-                    onSelectElements(visibleElements.map((e) => e.id));
+                    onSelectAll();
                   }}
                   className="font-medium text-blue-700 hover:underline whitespace-nowrap"
                 >
@@ -351,7 +402,7 @@ export function ElementInspector({
       {isMultiSelected && !showLayersList ? (
         <div className="studio-scroll flex-1 overflow-y-auto p-4 space-y-5">
           <AlignDistributePanel
-            selectionCount={selectedElements.length}
+            selectionCount={unitCount}
             onAlign={onAlignSelected}
             onDistribute={onDistributeSelected}
             onAutoAlignAndDistribute={onAutoAlignAndDistribute}
@@ -845,20 +896,14 @@ export function ElementInspector({
                     type="button"
                     onClick={() =>
                       onUpdateElement(selected.id, (el) => ({
-                        id: el.id,
+                        ...placeOf(el),
                         kind: 'image',
-                        x: el.x,
-                        y: el.y,
-                        w: el.w,
-                        h: el.h,
-                        zIndex: el.zIndex,
                         dataUrl: el.fallbackPngDataUrl || '',
                         alt: el.label || 'Chart reference',
                         isSvg: true,
                         objectFit: 'contain',
                         label: `${el.label || 'Chart'} (PNG)`,
                         sourceTag: 'svg',
-                        fallbackPngDataUrl: el.fallbackPngDataUrl,
                       }))
                     }
                     className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
@@ -870,18 +915,12 @@ export function ElementInspector({
                   type="button"
                   onClick={() =>
                     onUpdateElement(selected.id, (el) => ({
-                      id: el.id,
+                      ...placeOf(el),
                       kind: 'blank',
-                      x: el.x,
-                      y: el.y,
-                      w: el.w,
-                      h: el.h,
-                      zIndex: el.zIndex,
                       originalKind: 'chart',
                       reason: 'Manually set to leave blank on export.',
                       label: `${el.label || 'Chart'} (left blank)`,
                       sourceTag: 'svg-chart',
-                      fallbackPngDataUrl: el.fallbackPngDataUrl,
                     }))
                   }
                   className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
@@ -903,20 +942,14 @@ export function ElementInspector({
                   type="button"
                   onClick={() =>
                     onUpdateElement(selected.id, (el) => ({
-                      id: el.id,
+                      ...placeOf(el),
                       kind: 'image',
-                      x: el.x,
-                      y: el.y,
-                      w: el.w,
-                      h: el.h,
-                      zIndex: el.zIndex,
                       dataUrl: el.fallbackPngDataUrl || '',
                       alt: el.label || 'Visual reference',
                       isSvg: true,
                       objectFit: 'contain',
                       label: el.label?.replace(/\s*\(left blank\)$/i, '') || 'PNG reference',
                       sourceTag: 'svg',
-                      fallbackPngDataUrl: el.fallbackPngDataUrl,
                     }))
                   }
                   className="w-full rounded-lg border border-slate-200 bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700"
@@ -980,7 +1013,7 @@ export function ElementInspector({
           {selectedElements.length > 0 && (
             <div className="border-b border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
               <AlignDistributePanel
-                selectionCount={selectedElements.length}
+                selectionCount={unitCount}
                 onAlign={onAlignSelected}
                 onDistribute={onDistributeSelected}
                 onAutoAlignAndDistribute={onAutoAlignAndDistribute}
@@ -1048,27 +1081,11 @@ export function ElementInspector({
       )}
 
       {selectedElements.length > 0 && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 px-4 py-2.5">
-          <span className="text-xs font-semibold text-slate-800">Layer order</span>
-          <div role="group" aria-label="Layer order" className="flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
-            {ORDER_CHANGES.map((change) => {
-              const Icon = ORDER_ICONS[change];
-              const { label } = COMMANDS[change];
-              const keys = keysOf(change);
-              return (
-                <button
-                  key={change}
-                  type="button"
-                  aria-label={label}
-                  title={keys ? `${label} (${keys})` : label}
-                  onClick={() => onChangeOrder(change)}
-                  className="flex items-center justify-center rounded-md px-2 py-1.5 text-slate-600 transition-colors hover:bg-white hover:text-blue-700 hover:shadow-xs"
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                </button>
-              );
-            })}
-          </div>
+        <div className="shrink-0 space-y-2 border-t border-slate-200 px-4 py-2.5">
+          {(canDo.group || canDo.ungroup) && (
+            <CommandRow name="Group" icons={GROUP_ICONS} isDisabled={(command) => !canDo[command]} onRun={onGroup} />
+          )}
+          <CommandRow name="Layer order" icons={ORDER_ICONS} onRun={onChangeOrder} />
         </div>
       )}
     </div>

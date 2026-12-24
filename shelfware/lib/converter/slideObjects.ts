@@ -1,5 +1,6 @@
 import { round3 } from './convertUtils.ts';
 import { boundsEqual, computeSelectionBounds, type ElementBounds } from './editorUtils.ts';
+import { groupEntered, inGroups, unitsOf } from './groups.ts';
 import { textColorOn } from './pieChart.ts';
 import { moveTogether, staysOnSlide } from './transform.ts';
 import type { ImageElement, SlideData, SlideElement, TextElement } from './types.ts';
@@ -22,6 +23,7 @@ const PX_PER_IN = 96;
 const NEW_TEXT_PT = 18;
 
 export const newObjectId = () => `object-${crypto.randomUUID()}`;
+const newGroupId = () => `group-${crypto.randomUUID()}`;
 
 // ---------------------------------------------------------------- order
 
@@ -32,60 +34,135 @@ export function drawOrder(elements: SlideElement[]): SlideElement[] {
 
 export type OrderChange = 'toFront' | 'forward' | 'backward' | 'toBack';
 
-/** Moves each chosen object past the next one that can be seen and is not chosen itself. */
-function stepUp(list: SlideElement[], isChosen: (el: SlideElement) => boolean): SlideElement[] {
+/** An object, or all objects of a group. */
+type Unit = SlideElement[];
+
+/** Moves each chosen unit past the next one that can be seen and is not chosen itself. */
+function stepUp(list: Unit[], isChosen: (unit: Unit) => boolean): Unit[] {
   const next = [...list];
   for (let i = next.length - 2; i >= 0; i--) {
     if (!isChosen(next[i])) continue;
     let to = i + 1;
-    while (to < next.length && next[to].hidden && !isChosen(next[to])) to += 1;
+    while (to < next.length && next[to].every((el) => el.hidden) && !isChosen(next[to])) to += 1;
     if (to === next.length || isChosen(next[to])) continue;
     next.splice(to, 0, ...next.splice(i, 1));
   }
   return next;
 }
 
-/** Gives the same list back when nothing changes. */
-export function changeOrder(elements: SlideElement[], ids: string[], change: OrderChange): SlideElement[] {
-  const before = drawOrder(elements);
-  const isChosen = (el: SlideElement) => ids.includes(el.id);
-  const chosen = before.filter(isChosen);
-  const others = before.filter((el) => !isChosen(el));
+/** A group moves as one. If only a part of it is chosen, that part moves inside the group. */
+function reorder(ordered: SlideElement[], ids: string[], change: OrderChange, depth = 0): SlideElement[] {
+  const isPicked = (el: SlideElement) => ids.includes(el.id);
+  const isChosen = (unit: Unit) => unit.every(isPicked);
+  const units = unitsOf(ordered, depth).map((unit) =>
+    unit.some(isPicked) && !isChosen(unit) ? reorder(unit, ids, change, depth + 1) : unit
+  );
+  const chosen = units.filter(isChosen);
+  const others = units.filter((unit) => !isChosen(unit));
   const after =
     change === 'toFront' ? [...others, ...chosen]
     : change === 'toBack' ? [...chosen, ...others]
-    : change === 'forward' ? stepUp(before, isChosen)
-    : stepUp([...before].reverse(), isChosen).reverse();
+    : change === 'forward' ? stepUp(units, isChosen)
+    : stepUp(units.reverse(), isChosen).reverse();
+  return after.flat();
+}
+
+/** Gives the same list back when nothing changes. */
+export function changeOrder(elements: SlideElement[], ids: string[], change: OrderChange): SlideElement[] {
+  const before = drawOrder(elements);
+  const after = reorder(before, ids, change);
   if (after.every((el, i) => el === before[i])) return elements;
+  const isChosen = (el: SlideElement) => ids.includes(el.id);
+  const lowest = before.find((el) => !isChosen(el))?.zIndex ?? 1;
 
   // A chosen object takes the level of the one below it. Between equal levels the place in the list decides,
   // so the other objects keep theirs
   const result: SlideElement[] = [];
   for (const el of after) {
-    result.push(isChosen(el) ? { ...el, zIndex: result.at(-1)?.zIndex ?? others[0].zIndex } : el);
+    result.push(isChosen(el) ? { ...el, zIndex: result.at(-1)?.zIndex ?? lowest } : el);
   }
   return result;
 }
 
+/** Puts new objects on top of all others. One that is in a group already goes on top there. */
 export function addOnTop(elements: SlideElement[], objects: SlideElement[]): SlideElement[] {
-  const ordered = drawOrder(elements);
-  const top = ordered.at(-1)?.zIndex ?? 1;
-  return [...ordered, ...objects.map((el) => ({ ...el, zIndex: top }))];
+  const list = drawOrder(elements);
+  for (const el of objects) {
+    const isIn = (group: string) => (other: SlideElement) => Boolean(other.groups?.includes(group));
+    const home = el.groups?.findLast((group) => list.some(isIn(group)));
+    const at = home ? list.findLastIndex(isIn(home)) + 1 : list.length;
+    list.splice(at, 0, { ...el, zIndex: list[at - 1]?.zIndex ?? 1 });
+  }
+  return list;
 }
 
-/** The object that Tab goes to. `by`: 1 is towards the front, -1 towards the back. */
-export function nextObject(elements: SlideElement[], ids: string[], by: 1 | -1): string | null {
-  const order = drawOrder(elements).filter((el) => !el.hidden);
+/** What Tab goes to: an object, or all objects of a group. `by`: 1 is towards the front, -1 towards the back. */
+export function nextObjects(elements: SlideElement[], ids: string[], by: 1 | -1): string[] | null {
+  const group = groupEntered(elements, ids);
+  const ordered = drawOrder(elements);
+  const units = group ? ordered.filter((el) => el.groups?.[0] === group).map((el) => [el]) : unitsOf(ordered);
+  const order = units.filter((unit) => unit.some((el) => !el.hidden));
   if (order.length === 0) return null;
-  const chosen = order.flatMap((el, i) => (ids.includes(el.id) ? [i] : []));
+  const chosen = order.flatMap((unit, i) => (unit.some((el) => ids.includes(el.id)) ? [i] : []));
   const from = by === 1 ? (chosen.at(-1) ?? -1) : (chosen[0] ?? 0);
-  return order[(from + by + order.length) % order.length].id;
+  return order[(from + by + order.length) % order.length].map((el) => el.id);
+}
+
+// ---------------------------------------------------------------- groups
+
+/** Makes one group of objects and groups. It lies where the topmost of them was, as in PowerPoint. */
+export function groupObjects(elements: SlideElement[], ids: string[]): SlideElement[] {
+  const before = drawOrder(elements);
+  const isChosen = (el: SlideElement) => ids.includes(el.id);
+  const top = before.findLastIndex(isChosen);
+  if (top < 0) return elements;
+  const group = newGroupId();
+  const grouped = before.filter(isChosen).map((el) => ({ ...inGroups(el, [group, ...(el.groups ?? [])]), zIndex: before[top].zIndex }));
+  return [...before.slice(0, top).filter((el) => !isChosen(el)), ...grouped, ...before.slice(top + 1)];
+}
+
+/** Opens the outermost group of each chosen object. Groups in it stay. Gives the same list back when there is none. */
+export function ungroupObjects(elements: SlideElement[], ids: string[]): SlideElement[] {
+  const opened = new Set(elements.flatMap((el) => (el.groups && ids.includes(el.id) ? [el.groups[0]] : [])));
+  if (opened.size === 0) return elements;
+  return elements.map((el) => (el.groups && opened.has(el.groups[0]) ? inGroups(el, el.groups.slice(1)) : el));
 }
 
 // ---------------------------------------------------------------- copies
 
-export function copyOf(objects: SlideElement[]): SlideElement[] {
-  return drawOrder(objects).map((el) => ({ ...el, id: newObjectId() }));
+/** Is all of a group in `ids`? */
+const isWholeIn = (elements: SlideElement[], ids: string[]) => (group: string) =>
+  elements.every((el) => !el.groups?.includes(group) || ids.includes(el.id));
+
+/** The same groups with new names, so that a copy never joins its original. `isNew`: only these. */
+export function renewGroups(objects: SlideElement[], isNew: (group: string) => boolean = () => true): SlideElement[] {
+  const names = new Map<string, string>();
+  const nameOf = (group: string) => {
+    if (!isNew(group)) return group;
+    if (!names.has(group)) names.set(group, newGroupId());
+    return names.get(group)!;
+  };
+  return objects.map((el) => (el.groups ? { ...el, groups: el.groups.map(nameOf) } : el));
+}
+
+/**
+ * New objects that look the same. A group that is copied whole becomes a new group. A copy of only a part of a group
+ * stays in it, as in PowerPoint. `elements`: all objects on the slide of the originals.
+ */
+export function copyOf(objects: SlideElement[], elements: SlideElement[] = objects): SlideElement[] {
+  const isWhole = isWholeIn(elements, objects.map((el) => el.id));
+  return renewGroups(drawOrder(objects), isWhole).map((el) => ({ ...el, id: newObjectId() }));
+}
+
+/** What stays when an object becomes another kind, such as a chart that becomes a picture. */
+export function placeOf({ id, x, y, w, h, zIndex, groups, fallbackPngDataUrl }: SlideElement) {
+  return { id, x, y, w, h, zIndex, ...(groups ? { groups } : {}), fallbackPngDataUrl };
+}
+
+/** Objects for the clipboard. A part of a group comes without the group. */
+export function takeOut(elements: SlideElement[], ids: string[]): SlideElement[] {
+  const isWhole = isWholeIn(elements, ids);
+  return elements.filter((el) => ids.includes(el.id)).map((el) => (el.groups ? inGroups(el, el.groups.filter(isWhole)) : el));
 }
 
 export function placeAt(objects: SlideElement[], places: Map<string, ElementBounds>): SlideElement[] {

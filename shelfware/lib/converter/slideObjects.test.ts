@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addOnTop, changeOrder, copyOf, drawOrder, emptySpot, freePlace, newPicture, newTextBox, nextObject } from './slideObjects.ts';
+import { addOnTop, changeOrder, copyOf, drawOrder, emptySpot, freePlace, groupObjects, newPicture, newTextBox, nextObjects, renewGroups, takeOut, ungroupObjects } from './slideObjects.ts';
 import type { ShapeElement, SlideData, SlideElement, TextElement } from './types.ts';
 
 const shape = (id: string, zIndex: number, change: Partial<ShapeElement> = {}): ShapeElement => ({
@@ -99,12 +99,124 @@ test('a copy from a wider slide comes back onto the slide', () => {
 
 test('Tab goes from the back to the front and around, and never to a hidden object', () => {
   const deck = [shape('c', 3), shape('a', 1), shape('x', 2, { hidden: true }), shape('b', 2)];
-  assert.equal(nextObject(deck, ['a'], 1), 'b');
-  assert.equal(nextObject(deck, ['c'], 1), 'a');
-  assert.equal(nextObject(deck, ['a'], -1), 'c');
-  assert.equal(nextObject(deck, ['a', 'b'], 1), 'c');
-  assert.equal(nextObject(deck, ['b', 'c'], -1), 'a');
-  assert.equal(nextObject([], [], 1), null);
+  assert.deepEqual(nextObjects(deck, ['a'], 1), ['b']);
+  assert.deepEqual(nextObjects(deck, ['c'], 1), ['a']);
+  assert.deepEqual(nextObjects(deck, ['a'], -1), ['c']);
+  assert.deepEqual(nextObjects(deck, ['a', 'b'], 1), ['c']);
+  assert.deepEqual(nextObjects(deck, ['b', 'c'], -1), ['a']);
+  assert.equal(nextObjects([], [], 1), null);
+});
+
+// ---------------------------------------------------------------- groups
+
+/** "ab(cd)" is a, b and a group of c and d. A capital letter is a hidden object. */
+const show = (elements: SlideElement[]) => {
+  const list = drawOrder(elements);
+  const groupsAt = (i: number) => list[i]?.groups ?? [];
+  return list
+    .map((el, i) => {
+      const opens = groupsAt(i).filter((group) => !groupsAt(i - 1).includes(group)).length;
+      const closes = groupsAt(i).filter((group) => !groupsAt(i + 1).includes(group)).length;
+      return '('.repeat(opens) + el.label + ')'.repeat(closes);
+    })
+    .join('');
+};
+const read = (drawing: string): SlideElement[] => {
+  const open: string[] = [];
+  const elements: SlideElement[] = [];
+  let count = 0;
+  for (const sign of drawing) {
+    if (sign === '(') open.push(`g${++count}`);
+    else if (sign === ')') open.pop();
+    else elements.push(shape(sign, elements.length + 1, { ...(open.length ? { groups: [...open] } : {}), ...(sign < 'a' ? { hidden: true } : {}) }));
+  }
+  return elements;
+};
+
+test('a new group lies where its topmost object was, as in PowerPoint', () => {
+  assert.equal(show(groupObjects(read('abcd'), ['a', 'c'])), 'b(ac)d');
+  assert.equal(show(groupObjects(read('ab(cd)e'), ['a', 'c', 'd'])), 'b(a(cd))e');
+  const deck = [shape('b', 1), shape('a', 0.5), shape('c', 1)];
+  const after = groupObjects(deck, ['a', 'b']);
+  assert.equal(names(after), 'abc');
+  assert.equal(show(after), '(ab)c');
+});
+
+test('ungroup opens the outer group only, and leaves everything in its place', () => {
+  assert.equal(show(ungroupObjects(read('x(a(bc))d'), ['a', 'b', 'c'])), 'xa(bc)d');
+  assert.equal(show(ungroupObjects(read('(ab)(cd)'), ['a', 'b', 'c', 'd'])), 'abcd');
+  // Also when only one object in the group is selected
+  assert.equal(show(ungroupObjects(read('x(ab)'), ['a'])), 'xab');
+  assert.ok(ungroupObjects(read('(ab)'), ['a', 'b']).every((el) => !('groups' in el)));
+  const deck = read('x(ab)');
+  assert.equal(ungroupObjects(deck, ['x']), deck);
+});
+
+test('a group changes its place in the order as one, and nothing can come between its objects', () => {
+  const change = (drawing: string, ids: string, what: Parameters<typeof changeOrder>[2]) => show(changeOrder(read(drawing), [...ids], what));
+  assert.equal(change('(ab)cd', 'ab', 'forward'), 'c(ab)d');
+  assert.equal(change('(ab)cd', 'ab', 'toFront'), 'cd(ab)');
+  assert.equal(change('cd(ab)', 'ab', 'backward'), 'c(ab)d');
+  assert.equal(change('cd(ab)', 'ab', 'toBack'), '(ab)cd');
+  // One step passes a whole group
+  assert.equal(change('a(bc)d', 'a', 'forward'), '(bc)ad');
+  assert.equal(change('(ab)(cd)e', 'ab', 'forward'), '(cd)(ab)e');
+  assert.equal(change('a(b(cd))e', 'e', 'backward'), 'ae(b(cd))');
+  // A group that cannot be seen is passed too
+  assert.equal(change('a(BC)d', 'a', 'forward'), '(BC)da');
+});
+
+test('one object in a group changes its place inside the group only', () => {
+  const change = (drawing: string, ids: string, what: Parameters<typeof changeOrder>[2]) => show(changeOrder(read(drawing), [...ids], what));
+  assert.equal(change('x(abc)y', 'a', 'forward'), 'x(bac)y');
+  assert.equal(change('x(abc)y', 'a', 'toFront'), 'x(bca)y');
+  assert.equal(change('x(abc)y', 'c', 'toBack'), 'x(cab)y');
+  assert.equal(change('x(a(bcd))y', 'b', 'toFront'), 'x(a(cdb))y');
+  const deck = read('x(ab)y');
+  assert.equal(changeOrder(deck, ['b'], 'forward'), deck);
+});
+
+test('Tab treats a group as one, and goes through its objects while the user is inside', () => {
+  const deck = read('a(bCd)(EF)g');
+  assert.deepEqual(nextObjects(deck, ['a'], 1), ['b', 'C', 'd']);
+  assert.deepEqual(nextObjects(deck, ['b', 'C', 'd'], 1), ['g']);
+  assert.deepEqual(nextObjects(deck, ['g'], -1), ['b', 'C', 'd']);
+  assert.deepEqual(nextObjects(deck, ['b'], 1), ['d']);
+  assert.deepEqual(nextObjects(deck, ['d'], 1), ['b']);
+});
+
+test('a copy of a group is a group of its own', () => {
+  const deck = read('x(a(bc))');
+  const copies = copyOf(deck.slice(1), deck);
+  const after = addOnTop(deck, copies);
+  assert.equal(show(after), 'x(a(bc))(a(bc))');
+  const groups = (elements: SlideElement[]) => new Set(elements.flatMap((el) => el.groups ?? []));
+  assert.equal(groups(after).size, 4);
+  // Pasted twice from the same copy, the two groups do not mix
+  assert.equal(show(addOnTop(after, copyOf(deck.slice(1)))), 'x(a(bc))(a(bc))(a(bc))');
+});
+
+test('a copy of one object in a group stays in the group, on top there', () => {
+  const deck = read('x(a(bc)d)y');
+  const copyIn = (...ids: string[]) => show(addOnTop(deck, copyOf(deck.filter((el) => ids.includes(el.id)), deck)));
+  assert.equal(copyIn('a'), 'x(a(bc)da)y');
+  assert.equal(copyIn('b'), 'x(a(bcb)d)y');
+  assert.equal(copyIn('b', 'c'), 'x(a(bc)d(bc))y');
+});
+
+test('for the clipboard, a part of a group is on its own, and a whole one stays a group', () => {
+  const deck = read('x(a(bc)d)');
+  assert.equal(show(takeOut(deck, ['a', 'd'])), 'ad');
+  assert.equal(show(takeOut(deck, ['b', 'c'])), '(bc)');
+  assert.equal(show(takeOut(deck, ['x', 'a', 'b', 'c', 'd'])), 'x(a(bc)d)');
+});
+
+test('a copied slide has the same groups with new names', () => {
+  const deck = read('x(a(bc))');
+  const copy = renewGroups(deck);
+  assert.equal(show(copy), 'x(a(bc))');
+  const groups = (elements: SlideElement[]) => elements.flatMap((el) => el.groups ?? []);
+  assert.ok(groups(copy).every((group) => !groups(deck).includes(group)));
 });
 
 test('a new text box has the main font of the slide and can be read on a dark one', () => {

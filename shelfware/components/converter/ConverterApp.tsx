@@ -30,7 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { DecksView } from './DecksView';
-import { ElementInspector, ORDER_ICONS } from './ElementInspector';
+import { ElementInspector, GROUP_ICONS, ORDER_ICONS, type GroupCommand } from './ElementInspector';
 import { ExportModal } from './ExportModal';
 import { GuideView } from './GuideView';
 import { HtmlSourcePreview } from './HtmlSourcePreview';
@@ -84,6 +84,17 @@ import {
   type SlideEditPlan,
 } from '@/lib/converter/editorAiUtils';
 import { plainText } from '@/lib/converter/editText';
+import {
+  arrangeUnits,
+  canGroup,
+  canUngroup,
+  fitSelection,
+  groupEntered,
+  selectedUnits,
+  selectInList,
+  tidySlides,
+  wholeGroups,
+} from '@/lib/converter/groups';
 import { COMMANDS, commandFor, focusOf, keysOf, type Command } from '@/lib/converter/shortcuts';
 import {
   addOnTop,
@@ -93,10 +104,14 @@ import {
   drawOrder,
   emptySpot,
   freePlace,
+  groupObjects,
   newPicture,
   newTextBox,
-  nextObject,
+  nextObjects,
   placeAt,
+  renewGroups,
+  takeOut,
+  ungroupObjects,
   type OrderChange,
 } from '@/lib/converter/slideObjects';
 import { analyzeSlideWithVisionQa } from '@/lib/converter/slideSnapshot';
@@ -137,6 +152,7 @@ const COMMAND_ICONS: Partial<Record<Command, LucideIcon>> = {
   duplicate: CopyPlus,
   delete: Trash2,
   editText: TextCursorInput,
+  ...GROUP_ICONS,
   ...ORDER_ICONS,
   addText: Type,
   addPicture: ImageIcon,
@@ -564,7 +580,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
 
   const commitSlidesChange = useCallback((updater: (prev: SlideData[]) => SlideData[], undoGroup?: string) => {
     qaRunIdRef.current += 1; // Cancel any silent background QA once the user edits
-    setSlideHistory((prev) => pushHistory(prev, updater(prev.present), undoGroup));
+    setSlideHistory((prev) => pushHistory(prev, tidySlides(updater(prev.present)), undoGroup));
   }, []);
 
   /** Undo or Redo. Shows what it changed: the user must never lose or get something on a slide they do not see. */
@@ -576,7 +592,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
       setSlideHistory(next);
       const { slideIndex, elementIds } = placeOfChange(slideHistory.present, next.present, activeSlideIndex);
       setActiveSlideIndex(slideIndex);
-      setSelectedElementIds(elementIds);
+      setSelectedElementIds(fitSelection(next.present[slideIndex]?.elements ?? [], elementIds));
     },
     [slideHistory, activeSlideIndex]
   );
@@ -611,23 +627,18 @@ function Converter({ initial }: { initial: StoredDraft }) {
     [activeSlide, activeSlideIndex, options.aspectRatio, commitSlidesChange]
   );
 
+  /** A click in the layers list. */
   const handleSelectElement = useCallback(
     (id: string | null, opts?: { additive?: boolean }) => {
-      if (id === null) {
-        setSelectedElementIds([]);
-        return;
-      }
-      if (opts?.additive) {
-        setSelectedElementIds((prev) =>
-          prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-        );
-      } else {
-        setSelectedElementIds([id]);
-      }
+      setSelectedElementIds((prev) =>
+        id === null || !activeSlide ? [] : selectInList(activeSlide.elements, prev, id, Boolean(opts?.additive))
+      );
     },
-    []
+    [activeSlide]
   );
 
+  /** A box around several objects leaves a closed panel closed. */
+  const opensPanel = (ids: string[], isPress: boolean) => ids.length === 1 || (isPress && ids.length > 0);
   // Opening the panel moves the slide. Wait, so that the second click of a double-click still hits the text.
   const inspectorTimerRef = useRef<number | undefined>(undefined);
   const openInspectorSoon = () => {
@@ -710,7 +721,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
           ...source,
           id: `${source.id}-copy-${Date.now()}`,
           title: `${source.title} (Copy)`,
-          elements: source.elements.map((el) => ({
+          elements: renewGroups(source.elements).map((el) => ({
             ...el,
             id: `${el.id}-c${Math.random().toString(36).slice(2, 6)}`,
           })),
@@ -735,53 +746,16 @@ function Converter({ initial }: { initial: StoredDraft }) {
 
   const activePreset = ASPECT_PRESETS[options.aspectRatio] || ASPECT_PRESETS['16:9'];
 
-  const handleAlignSelected = useCallback(
-    (action: AlignAction, target: AlignTarget) => {
-      if (!activeSlide || selectedElementIds.length === 0) return;
-      const selectedSet = new Set(selectedElementIds);
-      const targets = activeSlide.elements.filter((el) => selectedSet.has(el.id) && !el.hidden);
-      if (targets.length === 0) return;
-      const updates = alignElements(
-        targets,
-        action,
-        activePreset.widthIn,
-        activePreset.heightIn,
-        target
-      );
-      handleApplyBatchBounds(updates);
-    },
-    [activeSlide, selectedElementIds, activePreset.widthIn, activePreset.heightIn, handleApplyBatchBounds]
-  );
-
-  const handleDistributeSelected = useCallback(
-    (axis: DistributeAction) => {
-      if (!activeSlide || selectedElementIds.length < 3) return;
-      const selectedSet = new Set(selectedElementIds);
-      const targets = activeSlide.elements.filter((el) => selectedSet.has(el.id) && !el.hidden);
-      if (targets.length < 3) return;
-      const updates = distributeElements(
-        targets,
-        axis,
-        activePreset.widthIn,
-        activePreset.heightIn
-      );
-      handleApplyBatchBounds(updates);
-    },
-    [activeSlide, selectedElementIds, activePreset.widthIn, activePreset.heightIn, handleApplyBatchBounds]
-  );
-
-  const handleAutoAlignAndDistribute = useCallback(() => {
-    if (!activeSlide || selectedElementIds.length === 0) return;
-    const selectedSet = new Set(selectedElementIds);
-    const targets = activeSlide.elements.filter((el) => selectedSet.has(el.id) && !el.hidden);
-    if (targets.length === 0) return;
-    const { updates } = autoAlignAndDistribute(
-      targets,
-      activePreset.widthIn,
-      activePreset.heightIn
-    );
-    handleApplyBatchBounds(updates);
-  }, [activeSlide, selectedElementIds, activePreset.widthIn, activePreset.heightIn, handleApplyBatchBounds]);
+  /** Aligns what is selected. A group counts as one object. */
+  const arrangeSelected = (rule: Parameters<typeof arrangeUnits>[1]) => {
+    handleApplyBatchBounds(arrangeUnits(selectedUnits(activeSlide?.elements ?? [], selectedElementIds), rule));
+  };
+  const handleAlignSelected = (action: AlignAction, target: AlignTarget) =>
+    arrangeSelected((frames) => alignElements(frames, action, activePreset.widthIn, activePreset.heightIn, target));
+  const handleDistributeSelected = (axis: DistributeAction) =>
+    arrangeSelected((frames) => distributeElements(frames, axis, activePreset.widthIn, activePreset.heightIn));
+  const handleAutoAlignAndDistribute = () =>
+    arrangeSelected((frames) => autoAlignAndDistribute(frames, activePreset.widthIn, activePreset.heightIn).updates);
 
   // ---------------------------------------------------------------- new objects, copies and order
 
@@ -797,6 +771,11 @@ function Converter({ initial }: { initial: StoredDraft }) {
   useLayoutEffect(() => {
     shownSlideId.current = activeSlide?.id;
   });
+
+  const selectAll = () => {
+    const elements = activeSlide?.elements ?? [];
+    setSelectedElementIds(wholeGroups(elements, elements.filter((el) => !el.hidden).map((el) => el.id)));
+  };
 
   const changeActiveObjects = (change: (elements: SlideElement[]) => SlideElement[], step?: string) => {
     const slideId = activeSlide?.id;
@@ -825,7 +804,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     const from = computeSelectionBounds(originals);
     // Exactly on top of its original, nobody would see that there are two
     if (!from || originals.every((el) => boundsEqual(el, places.get(el.id)!))) return;
-    const copies = copyOf(placeAt(originals, places));
+    const copies = copyOf(placeAt(originals, places), activeSlide?.elements);
     lastCopies.current = { ids: copies.map((el) => el.id), from };
     changeActiveObjects((elements) => addOnTop(elements, copies), step);
     setSelectedElementIds(copies.map((el) => el.id));
@@ -882,7 +861,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
 
   const clipboard = useObjectClipboard({
     isOn: canEditSlide,
-    objects: selectedObjects,
+    objects: takeOut(activeSlide?.elements ?? [], selectedElementIds),
     onCut: handleDeleteSelected,
     onPaste: (objects) => addObjects(copyOf(objects)),
     onPasteText: pasteText,
@@ -893,6 +872,19 @@ function Converter({ initial }: { initial: StoredDraft }) {
 
   const changeSelectedOrder = (change: OrderChange) => {
     changeActiveObjects((elements) => changeOrder(elements, selectedElementIds, change));
+  };
+
+  const changeGroups = (command: GroupCommand) => {
+    if (!activeSlide) return;
+    if (command === 'ungroup') {
+      changeActiveObjects((elements) => ungroupObjects(elements, selectedElementIds));
+      // One object of a group is enough to open it. Then all of them are selected
+      setSelectedElementIds(wholeGroups(activeSlide.elements, selectedElementIds));
+    } else if (canGroup(activeSlide.elements, selectedElementIds)) {
+      if (selectedObjects.some((el) => el.kind === 'table')) {
+        setRefusal('Nothing was grouped. A table cannot be in a group, in PowerPoint either. Select the objects without the table.');
+      } else changeActiveObjects((elements) => groupObjects(elements, selectedElementIds));
+    }
   };
 
   const goToSlide = (index: number) => {
@@ -927,7 +919,12 @@ function Converter({ initial }: { initial: StoredDraft }) {
     if (!activeSlide || !isSlideVisible) return false;
     switch (command) {
       case 'selectAll':
-        setSelectedElementIds(activeSlide.elements.filter((el) => !el.hidden).map((el) => el.id));
+        selectAll();
+        return true;
+      // Also with nothing selected: the browser would open its own search with this key
+      case 'group':
+      case 'ungroup':
+        changeGroups(command);
         return true;
       case 'paste':
         clipboard.paste();
@@ -974,10 +971,11 @@ function Converter({ initial }: { initial: StoredDraft }) {
         return true;
       case 'nextObject':
       case 'previousObject': {
-        const next = nextObject(activeSlide.elements, selectedElementIds, command === 'nextObject' ? 1 : -1);
-        if (!next) return false;
-        setSelectedElementIds([next]);
-        slideViewRef.current?.focusObject(next);
+        const next = nextObjects(activeSlide.elements, selectedElementIds, command === 'nextObject' ? 1 : -1);
+        const shown = activeSlide.elements.find((el) => next?.includes(el.id) && !el.hidden);
+        if (!next || !shown) return false;
+        setSelectedElementIds(next);
+        slideViewRef.current?.focusObject(shown.id);
         return true;
       }
       case 'editText':
@@ -986,7 +984,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
         slideViewRef.current?.startTyping(selectedText.id);
         return true;
       case 'clear':
-        setSelectedElementIds([]);
+        // Out of the group first, then out of everything
+        setSelectedElementIds(groupEntered(activeSlide.elements, selectedElementIds) ? wholeGroups(activeSlide.elements, selectedElementIds) : []);
         return true;
     }
     return false;
@@ -1005,10 +1004,16 @@ function Converter({ initial }: { initial: StoredDraft }) {
       return [[item('paste')], [...(previewMode === 'pptx' ? [item('addText')] : []), item('addPicture')], [item('selectAll')]];
     }
     const isText = selectedObjects.length === 1 && selectedObjects[0].kind === 'text';
+    const elements = activeSlide?.elements ?? [];
+    const groupItems = [
+      ...(canGroup(elements, selectedElementIds) ? [item('group')] : []),
+      ...(canUngroup(elements, selectedElementIds) ? [item('ungroup')] : []),
+    ];
     return [
       [item('cut', true), item('copy', true), item('paste')],
       [item('duplicate', true), item('delete', true)],
       ...(isText && previewMode === 'pptx' ? [[item('editText')]] : []),
+      ...(groupItems.length > 0 ? [groupItems] : []),
       [item('toFront'), item('forward'), item('backward'), item('toBack')],
     ];
   };
@@ -1913,11 +1918,10 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         selectedElementIds={selectedElementIds}
                         showBoxes={showWireframe}
                         interactive
-                        onSelectElement={(id, opts) => {
-                          handleSelectElement(id, opts);
-                          if (id) setShowInspector(true);
+                        onSelect={(ids, isPress) => {
+                          setSelectedElementIds(ids);
+                          if (opensPanel(ids, isPress)) setShowInspector(true);
                         }}
-                        onSelectElements={setSelectedElementIds}
                         onCommitBounds={handleApplyBatchBounds}
                         onCopyObjects={copySelected}
                         getMenu={menuFor}
@@ -1985,11 +1989,10 @@ function Converter({ initial }: { initial: StoredDraft }) {
                       selectedElementIds={selectedElementIds}
                       showBoxes={showWireframe}
                       interactive
-                      onSelectElement={(id, opts) => {
-                        handleSelectElement(id, opts);
-                        if (id) openInspectorSoon();
+                      onSelect={(ids, isPress) => {
+                        setSelectedElementIds(ids);
+                        if (opensPanel(ids, isPress)) openInspectorSoon();
                       }}
-                      onSelectElements={setSelectedElementIds}
                       onCommitBounds={handleApplyBatchBounds}
                       onCopyObjects={copySelected}
                       getMenu={menuFor}
@@ -2115,7 +2118,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         slide={activeSlide}
                         selectedElementIds={selectedElementIds}
                         onSelectElement={handleSelectElement}
-                        onSelectElements={setSelectedElementIds}
+                        onSelectAll={selectAll}
                         onUpdateElement={(id, updater, field) =>
                           handleUpdateElement(id, updater, field && stepFor(`${field} ${id}`, performance.now()))
                         }
@@ -2125,6 +2128,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
                         onDistributeSelected={handleDistributeSelected}
                         onAutoAlignAndDistribute={handleAutoAlignAndDistribute}
                         onChangeOrder={changeSelectedOrder}
+                        onGroup={changeGroups}
                       />
                     ) : (
                       <EditorChatPanel

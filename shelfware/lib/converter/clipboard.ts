@@ -30,9 +30,9 @@ export function readClipboard(data: Pick<DataTransfer, 'getData' | 'files'>): Cl
   return files.length > 0 ? { kind: 'pictures', files } : null;
 }
 
-/** What other programs get when objects are copied here. */
+/** What other programs get when objects are copied here. A hidden object in a group stays out: the user does not see it. */
 export function wordsOf(objects: SlideElement[]): string {
   return drawOrder(objects)
-    .flatMap((el) => (el.kind === 'text' ? [plainText(el.runs)] : []))
+    .flatMap((el) => (el.kind === 'text' && !el.hidden ? [plainText(el.runs)] : []))
     .join('\n');
 }

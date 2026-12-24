@@ -49,6 +49,8 @@ export interface BaseElement {
   zIndex: number;
   hidden?: boolean;
   label?: string;
+  /** The groups it is in, from the outermost to the innermost. Missing: none. See groups.ts. */
+  groups?: string[];
   sourceTag?: string;
   /** Optional style-inlined 2x PNG snapshot so users can switch any SVG-derived element to PNG */
   fallbackPngDataUrl?: string;

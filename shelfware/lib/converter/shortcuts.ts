@@ -6,7 +6,7 @@
 export type Command =
   | 'save' | 'undo' | 'redo'
   | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete'
-  | 'editText' | 'toFront' | 'forward' | 'backward' | 'toBack'
+  | 'editText' | 'group' | 'ungroup' | 'toFront' | 'forward' | 'backward' | 'toBack'
   | 'addText' | 'addPicture' | 'selectAll'
   | 'move' | 'moveFine' | 'resize' | 'resizeFine' | 'clear'
   | 'nextObject' | 'previousObject' | 'nextSlide' | 'previousSlide';
@@ -44,6 +44,8 @@ export const COMMANDS: Record<Command, CommandInfo> = {
   duplicate: { label: 'Duplicate', keys: ['Ctrl+D'] },
   delete: { label: 'Delete', keys: ['Delete', 'Backspace'] },
   editText: { label: 'Edit text', keys: ['F2', 'Enter'], worksIn: ['slide'] },
+  group: { label: 'Group', keys: ['Ctrl+G'] },
+  ungroup: { label: 'Ungroup', keys: ['Ctrl+Shift+G'] },
   toFront: { label: 'Bring to front' },
   forward: { label: 'Bring forward', keys: ['Ctrl+Shift+]'] },
   backward: { label: 'Send backward', keys: ['Ctrl+Shift+['] },

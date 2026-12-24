@@ -34,11 +34,7 @@ export function openSlide(slide: SlideData, inspect?: string) {
         aspectRatio="16:9"
         interactive
         selectedElementIds={selected}
-        onSelectElement={(id) => {
-          selected = id ? [id] : [];
-          draw();
-        }}
-        onSelectElements={(ids) => {
+        onSelect={(ids) => {
           selected = ids;
           draw();
         }}
@@ -68,13 +64,14 @@ export function openSlide(slide: SlideData, inspect?: string) {
           draw();
         }}
         onSelectElement={() => {}}
-        onSelectElements={() => {}}
+        onSelectAll={() => {}}
         onDeleteElement={() => {}}
         onDeleteSelected={() => {}}
         onAlignSelected={() => {}}
         onDistributeSelected={() => {}}
         onAutoAlignAndDistribute={() => {}}
         onChangeOrder={() => {}}
+        onGroup={() => {}}
       />,
     );
   };

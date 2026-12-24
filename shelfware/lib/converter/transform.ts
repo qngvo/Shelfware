@@ -22,7 +22,10 @@ function roomToMove(start: number, size: number, slideSize: number): [number, nu
   return [strip - (start + size), slideSize - strip - start];
 }
 
-/** Moves objects as one. The first one that reaches its limit stops all, so the space between them stays the same. */
+/**
+ * Moves objects as one. The first one that reaches its limit stops all, so the space between them stays the same.
+ * A hidden one goes along and stops nothing: nobody could see why.
+ */
 export function moveTogether(
   items: ElementBoundsEntry[],
   dx: number,
@@ -32,8 +35,10 @@ export function moveTogether(
   const limited = (wanted: number, rooms: Array<[number, number]>) =>
     // Zero is always allowed: an object can be off the slide already
     clamp(wanted, Math.min(0, Math.max(...rooms.map(([min]) => min))), Math.max(0, Math.min(...rooms.map(([, max]) => max))));
-  const byX = limited(dx, items.map((item) => roomToMove(item.x, item.w, slide.w)));
-  const byY = limited(dy, items.map((item) => roomToMove(item.y, item.h, slide.h)));
+  const shown = items.filter((item) => !item.hidden);
+  const limiting = shown.length > 0 ? shown : items;
+  const byX = limited(dx, limiting.map((item) => roomToMove(item.x, item.w, slide.w)));
+  const byY = limited(dy, limiting.map((item) => roomToMove(item.y, item.h, slide.h)));
   return new Map(
     items.map(({ id, x, y, w, h }) => [id, { x: round3(x + byX), y: round3(y + byY), w: round3(w), h: round3(h) }])
   );

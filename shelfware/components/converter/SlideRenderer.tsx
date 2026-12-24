@@ -10,6 +10,7 @@ import {
 } from '@/lib/converter/editorUtils';
 import { growOneLineBox, plainText, readTypedRuns } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
+import { groupEntered, selectByClick, selectedUnits } from '@/lib/converter/groups';
 import { focusOf } from '@/lib/converter/shortcuts';
 import { drawOrder } from '@/lib/converter/slideObjects';
 import { ChartPreview } from './ChartPreview';
@@ -49,8 +50,8 @@ interface SlideRendererProps {
   selectedElementIds?: string[];
   showBoxes?: boolean;
   interactive?: boolean;
-  onSelectElement?: (id: string | null, opts?: { additive?: boolean }) => void;
-  onSelectElements?: (ids: string[]) => void;
+  /** `isPress`: the user pressed on an object. If not, it was a box around objects. */
+  onSelect?: (ids: string[], isPress: boolean) => void;
   /** New places and sizes, for one object or many. All changes with the same `step` are one step for Undo. */
   onCommitBounds?: (updates: Map<string, ElementBounds>, step: string) => void;
   /** Copies the selected objects to these places. */
@@ -109,8 +110,7 @@ export function SlideRenderer({
   selectedElementIds = [],
   showBoxes = false,
   interactive = false,
-  onSelectElement,
-  onSelectElements,
+  onSelect,
   onCommitBounds,
   onCopyObjects,
   getMenu,
@@ -152,10 +152,7 @@ export function SlideRenderer({
     slideRef: containerRef,
     selectedIds: selectedElementIds,
     isOn: interactive && Boolean(onCommitBounds),
-    onSelect: (ids) => {
-      if (ids.length === 1) onSelectElement?.(ids[0]);
-      else onSelectElements?.(ids);
-    },
+    onSelect: (ids, isPress) => onSelect?.(ids, isPress),
     onCommit: (updates, step) => onCommitBounds?.(updates, step),
     onCopy: onCopyObjects,
   });
@@ -172,8 +169,14 @@ export function SlideRenderer({
     (!live?.isCopy && live?.bounds.get(el.id)) || { x: el.x, y: el.y, w: el.w, h: el.h };
 
   const guides = live?.guides ?? lineGuides;
+  const frameAround = (elements: SlideElement[]) => computeSelectionBounds(elements.map((el) => ({ id: el.id, ...getEffectiveBounds(el) })));
   /** The frame around all that is selected. */
-  const selectionFrame = computeSelectionBounds(selectedElements.map((el) => ({ id: el.id, ...getEffectiveBounds(el) })));
+  const selectionFrame = frameAround(selectedElements);
+  /** The group that the user works in. Only a part of it is selected. */
+  const entered = interactive ? groupEntered(slide.elements, selecting?.ids ?? selectedElementIds) : null;
+  const units = entered ? selectedElements.map((el) => [el]) : selectedUnits(selectedElements, selectedElements.map((el) => el.id));
+  /** A selected group looks like one selected object: one frame around it, and none around the objects in it. */
+  const isInGroupFrame = (el: SlideElement) => Boolean(el.groups) && !entered;
 
   const inToPxX = (inches: number) => (inches / preset.widthIn) * preset.viewportW;
   const inToPxY = (inches: number) => (inches / preset.heightIn) * preset.viewportH;
@@ -219,6 +222,14 @@ export function SlideRenderer({
     onEdit?.(start.id, session.id, (el) => (el.kind === 'text' ? { ...el, ...box, runs, label } : el));
   };
 
+  /** What was selected when the mouse went down. The press selects at once, and the click after it must know if that was new. */
+  const beforePress = useRef(selectedElementIds);
+  const clickOn = (e: React.MouseEvent | React.KeyboardEvent, el: SlideElement) => {
+    // Only a real click has a press before it
+    const before = e.detail > 0 ? beforePress.current : selectedElementIds;
+    onSelect?.(selectByClick(slide.elements, before, el.id, e.shiftKey || e.metaKey || e.ctrlKey), true);
+  };
+
   /** A right-click also selects: the object under the mouse, or nothing on the empty slide. */
   const openMenu = (e: MouseEvent) => {
     const target = e.target instanceof Element ? e.target : null;
@@ -229,7 +240,7 @@ export function SlideRenderer({
     const isOnSquare = Boolean(target?.closest('[data-handle]'));
     const id = target?.closest<HTMLElement>('[data-id]')?.dataset.id;
     const isSelected = isOnSquare || (id !== undefined && selectedElementIds.includes(id));
-    if (!isSelected) onSelectElement?.(id ?? null);
+    if (!isSelected) onSelect?.(id === undefined ? [] : selectByClick(slide.elements, selectedElementIds, id), true);
     const isOnTable = Boolean(onEdit && target?.closest('[data-object=table]')) && !(isSelected && selectedElementIds.length > 1);
     setMenu({
       at: { x: e.clientX, y: e.clientY },
@@ -316,30 +327,30 @@ export function SlideRenderer({
                   'data-id': el.id,
                   'aria-pressed': isSelected,
                   'aria-label': `Select ${el.kind}: ${el.label || el.id}`,
-                  onPointerDown: (e: PointerEvent) => startMove(e, el),
+                  onPointerDown: (e: PointerEvent) => {
+                    beforePress.current = selectedElementIds;
+                    startMove(e, el);
+                  },
                   onClick: (e: React.MouseEvent) => {
                     e.stopPropagation();
-                    onSelectElement?.(el.id, {
-                      additive: e.shiftKey || e.metaKey || e.ctrlKey,
-                    });
+                    clickOn(e, el);
                   },
                   onDoubleClick: (e: React.MouseEvent) => {
                     if (el.kind === 'text') startTyping(e, el);
                   },
                   onKeyDown: (e: React.KeyboardEvent) => {
-                    if (e.key === 'Enter' && isSelected && el.kind === 'text') {
+                    // As with the mouse: first into the group, then into the text
+                    if (e.key === 'Enter' && isSelected && el.kind === 'text' && !isInGroupFrame(el)) {
                       startTyping(e, el);
                     } else if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       e.stopPropagation();
-                      onSelectElement?.(el.id, {
-                        additive: e.shiftKey || e.metaKey || e.ctrlKey,
-                      });
+                      clickOn(e, el);
                     }
                   },
                 };
 
-          const selectionOutline = isSelected
+          const selectionOutline = isSelected && !isInGroupFrame(el)
             ? `2px solid #1d4ed8`
             : showBoxes
               ? `1px dashed ${outlineColor}`
@@ -586,7 +597,7 @@ export function SlideRenderer({
                 frameProps={interactiveProps}
                 className={interactive ? 'cursor-pointer focus:outline-none' : 'pointer-events-none'}
                 deckColors={deckColors}
-                onSelect={() => onSelectElement?.(el.id)}
+                onSelect={() => onSelect?.([el.id], true)}
                 onEdit={(step, change) => onEdit?.(el.id, step, (now) => (now.kind === 'table' ? change(now) : now))}
                 onUndo={onUndo}
                 onStartTyping={onStartTyping}
@@ -704,7 +715,7 @@ export function SlideRenderer({
           const top = inToPxY(b.y);
           const line = selectedEl?.kind === 'line' ? selectedEl : null;
           const isLine = line !== null;
-          const name = selectedEl ? selectedEl.label || selectedEl.kind : 'the selection';
+          const name = selectedEl ? selectedEl.label || selectedEl.kind : units.length === 1 ? 'the group' : 'the selection';
           const width = Math.max(isLine ? 4 : 6, inToPxX(b.w));
           const height = Math.max(isLine ? 4 : 6, inToPxY(b.h));
           const handleSizePx = Math.round(9 / Math.max(0.25, scale));
@@ -761,13 +772,35 @@ export function SlideRenderer({
             </div>
           );
         })()}
-        {/* Union bounding outline for 2+ selected elements */}
-        {interactive && selectedElements.length >= 2 && !selecting && (() => {
-          const union = selectionFrame;
-          if (!union) return null;
-          return (
+        {/* The frame of each selected group, as around one selected object */}
+        {units.filter(([el]) => isInGroupFrame(el)).map((unit) => {
+          const frame = frameAround(unit);
+          return frame && (
             <div
-              data-testid="multi-selection-outline"
+              key={unit[0].id}
+              data-testid="group-frame"
+              className="pointer-events-none absolute"
+              style={{
+                left: inToPxX(frame.x),
+                top: inToPxY(frame.y),
+                width: inToPxX(frame.w),
+                height: inToPxY(frame.h),
+                outline: '2px solid #1d4ed8',
+                outlineOffset: '2px',
+                zIndex: 9998,
+              }}
+            />
+          );
+        })}
+        {/* A dashed outline around 2+ selected objects or groups, and around the group that the user works in */}
+        {([
+          ['multi-selection-outline', units.length >= 2 && !selecting ? selectionFrame : null],
+          ['entered-group-frame', entered ? frameAround(visible.filter((el) => el.groups?.[0] === entered)) : null],
+        ] as const).map(([name, union]) =>
+          union && (
+            <div
+              key={name}
+              data-testid={name}
               className="pointer-events-none absolute"
               style={{
                 left: inToPxX(union.x) - 4,
@@ -779,8 +812,8 @@ export function SlideRenderer({
                 zIndex: 9998,
               }}
             />
-          );
-        })()}
+          )
+        )}
         {/* Smart Alignment Snap Guides Overlay */}
         {interactive && guides.length > 0 && (() => {
           const strokePx = 1.5 / Math.max(0.25, scale);
