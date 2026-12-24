@@ -1,6 +1,8 @@
+import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { build } from "esbuild";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { compile } from "tailwindcss";
 
 /** Opens the import and export code in the Chrome or Edge already on this computer. */
 
@@ -13,6 +15,21 @@ async function launch(): Promise<Browser> {
     }
   }
   throw new Error("The browser tests need Google Chrome or Microsoft Edge on this computer.");
+}
+
+/** The styles of the app, made as `next build` makes them. Only the fonts are missing. */
+export async function realStyles(): Promise<string> {
+  const root = `${import.meta.dirname}/../..`;
+  const { build } = await compile(await readFile(`${root}/app/globals.css`, "utf8"), {
+    loadStylesheet: async () => {
+      const path = `${root}/node_modules/tailwindcss/index.css`;
+      return { path, base: root, content: await readFile(path, "utf8") };
+    },
+  });
+  const folder = `${root}/components/converter`;
+  const code = await Promise.all((await readdir(folder)).map((file) => readFile(`${folder}/${file}`, "utf8")));
+  // Every word that could be a class. Tailwind leaves out what is none
+  return build([...new Set(code.join(" ").split(/[\s"'`]+/))]);
 }
 
 export async function openLab(): Promise<{ page: Page; close: () => Promise<void> }> {

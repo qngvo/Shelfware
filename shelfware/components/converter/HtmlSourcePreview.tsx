@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ASPECT_PRESETS, computeSlideFitTransform, stripScriptsFromHtml } from '@/lib/converter/convertUtils';
 import type { AspectRatioKey } from '@/lib/converter/types';
 
@@ -33,7 +34,8 @@ export function HtmlSourcePreview({
       if (w > 0) setScale(w / preset.viewportW);
     };
     update();
-    const ro = new ResizeObserver(update);
+    // At once, or a new zoom would first show the old size
+    const ro = new ResizeObserver(() => flushSync(update));
     ro.observe(el);
     return () => ro.disconnect();
   }, [preset.viewportW]);

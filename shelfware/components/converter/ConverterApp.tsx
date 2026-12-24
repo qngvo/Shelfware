@@ -39,6 +39,7 @@ import { readPicture } from './readPicture';
 import type { MenuItem } from './RightClickMenu';
 import { SlideFilmstrip } from './SlideFilmstrip';
 import { SlideRenderer, type MenuSubject, type SlideView } from './SlideRenderer';
+import { SlideStage, type StageView } from './SlideStage';
 import { TemplatesView } from './TemplatesView';
 import { useObjectClipboard } from './useObjectClipboard';
 import { isPicture } from '@/lib/converter/clipboard';
@@ -143,6 +144,8 @@ type PreviewMode = 'pptx' | 'compare' | 'html';
 const EXPORT_SETTINGS_STORAGE_KEY = 'shelfware_export_settings_v1';
 const PANEL_WIDTHS_STORAGE_KEY = 'shelfware_panel_widths_v1';
 const DRAFT_SAVE_DELAY_MS = 400;
+/** At a zoom of 100%, as in PowerPoint. */
+const PX_PER_IN = 96;
 
 /** The icons in the right-click menu. */
 const COMMAND_ICONS: Partial<Record<Command, LucideIcon>> = {
@@ -303,6 +306,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const optionsMenuRef = useRef<HTMLDivElement>(null);
   const slideViewRef = useRef<SlideView>(null);
+  const stageRef = useRef<StageView>(null);
   const parseRunIdRef = useRef<number>(0);
   const qaRunIdRef = useRef<number>(0);
   const autoDetectNextRef = useRef<boolean>(false);
@@ -745,6 +749,10 @@ function Converter({ initial }: { initial: StoredDraft }) {
   );
 
   const activePreset = ASPECT_PRESETS[options.aspectRatio] || ASPECT_PRESETS['16:9'];
+  const fullSize = useMemo(() => {
+    const w = Math.round(activePreset.widthIn * PX_PER_IN);
+    return { w, h: (w * activePreset.viewportH) / activePreset.viewportW };
+  }, [activePreset]);
 
   /** Aligns what is selected. A group counts as one object. */
   const arrangeSelected = (rule: Parameters<typeof arrangeUnits>[1]) => {
@@ -765,6 +773,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
   const isSlideVisible = Boolean(activeSlide) && previewMode !== 'html';
   /** The user looks at the slide and nothing lies over it. */
   const canEditSlide = route === 'converter' && !showExportModal && !showOptionsMenu && isSlideVisible;
+  /** In all three views. There, zoom is for the slide and not for the full page. */
+  const isSlideShown = route === 'converter' && !showExportModal && Boolean(activeSlide);
 
   /** The slide on the screen now. A picture can take a moment to read, and the user can be on another slide by then. */
   const shownSlideId = useRef(activeSlide?.id);
@@ -914,6 +924,14 @@ function Converter({ initial }: { initial: StoredDraft }) {
       case 'previousSlide':
         goToSlide(activeSlideIndex + (command === 'nextSlide' ? 1 : -1));
         return Boolean(activeSlide);
+      case 'zoomIn':
+      case 'zoomOut':
+      case 'zoomFit':
+        stageRef.current?.zoom(command, slideViewRef.current?.selectionOnScreen() ?? null);
+        return true;
+      case 'pan':
+        stageRef.current?.takeHand();
+        return Boolean(activeSlide);
     }
     // Behind the original HTML the slide cannot be seen, so nothing may change it there
     if (!activeSlide || !isSlideVisible) return false;
@@ -1024,11 +1042,39 @@ function Converter({ initial }: { initial: StoredDraft }) {
     const handleKeyDown = (e: KeyboardEvent) => {
       // The part with the focus already used this key, such as the edge of a panel
       if (e.defaultPrevented) return;
-      const command = commandFor(e, focusOf(e.target instanceof Element ? e.target : null));
-      if (command && run(command, { key: e.key })) e.preventDefault();
+      const focus = focusOf(e.target instanceof Element ? e.target : null);
+      const command = commandFor(e, focus);
+      if (!command || !run(command, { key: e.key })) return;
+      // Space also presses the button that has the focus. That stays with the browser
+      if (command !== 'pan' || focus !== 'control') e.preventDefault();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+  });
+
+  // Zoom, before everything else hears it: text that is being typed keeps its keys to itself
+  useEffect(() => {
+    if (!isSlideShown) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      const command = commandFor(e, focusOf(target));
+      if (command !== 'zoomIn' && command !== 'zoomOut' && command !== 'zoomFit') return;
+      e.preventDefault();
+      // The menu belongs to a place on the slide
+      if (!target?.closest('[data-right-click-menu]')) run(command);
+    };
+    const handleWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      stageRef.current?.zoomWithWheel(e);
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    // Only a listener that says so may stop the browser
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('wheel', handleWheel);
+    };
   });
 
   const handleFileRead = useCallback((file: File | undefined) => {
@@ -1245,6 +1291,48 @@ function Converter({ initial }: { initial: StoredDraft }) {
       }
     },
     [slides, activeSlideIndex, deckTitle, options.aspectRatio, options.includeNotes, exportSettings]
+  );
+
+  /** The line above the slide. */
+  const slideHead = previewMode === 'html' ? (
+    <div className="flex items-center justify-between text-xs text-slate-600">
+      <span>Slide {activeSlideIndex + 1} · Original HTML render</span>
+      <span className="tabular-nums">
+        {activePreset.viewportW} × {activePreset.viewportH}px
+      </span>
+    </div>
+  ) : (
+    <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+      <span className="truncate">
+        Slide {activeSlideIndex + 1} of {slides.length}
+        <span className="hidden sm:inline">
+          {' '}
+          · Double-click text to edit · Drag, resize, or use arrow keys to adjust
+        </span>
+      </span>
+      {/* Taller than the line of text, so they reach over it and nothing below moves */}
+      <span className="-my-1.5 flex shrink-0 items-center gap-1.5">
+        {(['addText', 'addPicture'] as const).map((command) => {
+          const Icon = COMMAND_ICONS[command] ?? Type;
+          return (
+            <button
+              key={command}
+              type="button"
+              onClick={() => run(command)}
+              aria-label={COMMANDS[command].label}
+              title={COMMANDS[command].label}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Icon className="h-3.5 w-3.5 text-slate-600" />
+              <span className="hidden sm:inline">{COMMANDS[command].label}</span>
+            </button>
+          );
+        })}
+      </span>
+      <span className="tabular-nums whitespace-nowrap shrink-0">
+        {activePreset.key} · {activePreset.widthIn}&quot; × {activePreset.heightIn}&quot;
+      </span>
+    </div>
   );
 
   return (
@@ -1853,10 +1941,14 @@ function Converter({ initial }: { initial: StoredDraft }) {
             {/* Center Preview Stage */}
             <main className="flex flex-1 flex-col min-w-0 lg:overflow-hidden">
               {/* Canvas Stage */}
-              <div
-                className="stage-backdrop studio-scroll flex flex-1 overflow-auto p-4 md:p-6 min-h-[360px] lg:min-h-0"
+              <SlideStage
+                ref={stageRef}
+                full={fullSize}
+                isZoomable={activeSlide !== null && previewMode !== 'compare'}
+                head={slideHead}
                 onPointerDown={(e) => slideViewRef.current?.startSelecting(e)}
                 onContextMenu={(e) => slideViewRef.current?.openMenu(e)}
+                onZoom={(command) => void run(command)}
               >
               {!activeSlide ? (
                 <div className="m-auto max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center shadow-xs">
@@ -1930,83 +2022,42 @@ function Converter({ initial }: { initial: StoredDraft }) {
                   </div>
                 </div>
               ) : previewMode === 'html' ? (
-                <div className="m-auto w-full max-w-[920px] space-y-2">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span>Slide {activeSlideIndex + 1} · Original HTML render</span>
-                    <span className="tabular-nums">
-                      {activePreset.viewportW} × {activePreset.viewportH}px
-                    </span>
-                  </div>
-                  <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md">
-                    <HtmlSourcePreview
-                      rawHtml={html}
-                      slideSourceHtml={activeSlide.sourceHtml}
-                      aspectRatio={options.aspectRatio}
-                    />
-                  </div>
+                <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md">
+                  <HtmlSourcePreview
+                    rawHtml={html}
+                    slideSourceHtml={activeSlide.sourceHtml}
+                    aspectRatio={options.aspectRatio}
+                  />
                 </div>
               ) : (
-                <div className="m-auto w-full max-w-[920px] space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
-                    <span className="truncate">
-                      Slide {activeSlideIndex + 1} of {slides.length}
-                      <span className="hidden sm:inline">
-                        {' '}
-                        · Double-click text to edit · Drag, resize, or use arrow keys to adjust
-                      </span>
-                    </span>
-                    {/* Taller than the line of text, so they reach over it and nothing below moves */}
-                    <span className="-my-1.5 flex shrink-0 items-center gap-1.5">
-                      {(['addText', 'addPicture'] as const).map((command) => {
-                        const Icon = COMMAND_ICONS[command] ?? Type;
-                        return (
-                          <button
-                            key={command}
-                            type="button"
-                            onClick={() => run(command)}
-                            aria-label={COMMANDS[command].label}
-                            title={COMMANDS[command].label}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
-                          >
-                            <Icon className="h-3.5 w-3.5 text-slate-600" />
-                            <span className="hidden sm:inline">{COMMANDS[command].label}</span>
-                          </button>
-                        );
-                      })}
-                    </span>
-                    <span className="tabular-nums whitespace-nowrap shrink-0">
-                      {activePreset.key} · {activePreset.widthIn}&quot; × {activePreset.heightIn}&quot;
-                    </span>
-                  </div>
-                  <div
-                    data-testid="pptx-slide-canvas"
-                    className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md"
-                  >
-                    <SlideRenderer
-                      ref={slideViewRef}
-                      slide={activeSlide}
-                      aspectRatio={options.aspectRatio}
-                      selectedElementIds={selectedElementIds}
-                      showBoxes={showWireframe}
-                      interactive
-                      onSelect={(ids, isPress) => {
-                        setSelectedElementIds(ids);
-                        if (opensPanel(ids, isPress)) openInspectorSoon();
-                      }}
-                      onCommitBounds={handleApplyBatchBounds}
-                      onCopyObjects={copySelected}
-                      getMenu={menuFor}
-                      onRefuse={setRefusal}
-                      onStartTyping={() => window.clearTimeout(inspectorTimerRef.current)}
-                      onTyped={forgetEmptyTextBox}
-                      onEdit={(id, step, updater) => handleUpdateElement(id, updater, step)}
-                      onUndo={handleUndo}
-                      deckColors={colors}
-                    />
-                  </div>
+                <div
+                  data-testid="pptx-slide-canvas"
+                  className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md"
+                >
+                  <SlideRenderer
+                    ref={slideViewRef}
+                    slide={activeSlide}
+                    aspectRatio={options.aspectRatio}
+                    selectedElementIds={selectedElementIds}
+                    showBoxes={showWireframe}
+                    interactive
+                    onSelect={(ids, isPress) => {
+                      setSelectedElementIds(ids);
+                      if (opensPanel(ids, isPress)) openInspectorSoon();
+                    }}
+                    onCommitBounds={handleApplyBatchBounds}
+                    onCopyObjects={copySelected}
+                    getMenu={menuFor}
+                    onRefuse={setRefusal}
+                    onStartTyping={() => window.clearTimeout(inspectorTimerRef.current)}
+                    onTyped={forgetEmptyTextBox}
+                    onEdit={(id, step, updater) => handleUpdateElement(id, updater, step)}
+                    onUndo={handleUndo}
+                    deckColors={colors}
+                  />
                 </div>
               )}
-            </div>
+              </SlideStage>
           </main>
 
           {/* Right Pane: Retractable & Resizable Element Inspector / Layer List */}

@@ -269,6 +269,7 @@ test("a drag right after typing a number keeps that number", async () => {
   await page.locator("#inspector-w").click();
   await page.keyboard.press("Control+a");
   await page.keyboard.type("4");
+  await showSlide();
   await drag([4.8, 3.4], [5.8, 4.4], ["Alt"]);
   assert.deepEqual(await box("Card"), [3, 3, 4, 1.5]);
 });

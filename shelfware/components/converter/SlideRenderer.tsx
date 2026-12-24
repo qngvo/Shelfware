@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type PointerEvent, type Ref } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { ASPECT_PRESETS, rgbToCss, round2 } from '@/lib/converter/convertUtils';
 import {
   computeSelectionBounds,
@@ -13,6 +13,7 @@ import { previewFontStack } from '@/lib/converter/fonts';
 import { groupEntered, selectByClick, selectedUnits } from '@/lib/converter/groups';
 import { focusOf } from '@/lib/converter/shortcuts';
 import { drawOrder } from '@/lib/converter/slideObjects';
+import type { Box } from '@/lib/converter/zoom';
 import { ChartPreview } from './ChartPreview';
 import { RightClickMenu, type MenuItem } from './RightClickMenu';
 import { SlideTable } from './SlideTable';
@@ -36,6 +37,8 @@ export interface SlideView {
   measureText: (id: string, maxWidthIn: number) => Partial<TextElement> | null;
   resizeWithKey: (key: string, isFine: boolean, step: string) => void;
   focusObject: (id: string) => void;
+  /** Where the frame around the selected objects is on the screen. */
+  selectionOnScreen: () => Box | null;
   /** null: beside the slide. */
   placeAt: (clientX: number, clientY: number) => { x: number; y: number } | null;
 }
@@ -141,7 +144,8 @@ export function SlideRenderer({
       if (w > 0) setScale(w / preset.viewportW);
     };
     update();
-    const ro = new ResizeObserver(update);
+    // At once: with a new zoom, the slide must not be drawn in its old size first
+    const ro = new ResizeObserver(() => flushSync(update));
     ro.observe(el);
     return () => ro.disconnect();
   }, [preset.viewportW]);
@@ -250,6 +254,14 @@ export function SlideRenderer({
   };
   const closeMenu = () => setMenu(null);
 
+  const selectionOnScreen = (): Box | null => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect || !selectionFrame) return null;
+    const { x, y, w, h } = selectionFrame;
+    const [perX, perY] = [rect.width / preset.widthIn, rect.height / preset.heightIn];
+    return { left: rect.left + x * perX, top: rect.top + y * perY, right: rect.left + (x + w) * perX, bottom: rect.top + (y + h) * perY };
+  };
+
   const findText = (id: string) => slide.elements.find((el): el is TextElement => el.id === id && el.kind === 'text' && !el.hidden);
   useImperativeHandle(ref, () => ({
     startSelecting,
@@ -265,6 +277,7 @@ export function SlideRenderer({
     },
     resizeWithKey,
     focusObject: (id) => containerRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus(),
+    selectionOnScreen,
     placeAt,
   }));
 
@@ -342,11 +355,15 @@ export function SlideRenderer({
                     // As with the mouse: first into the group, then into the text
                     if (e.key === 'Enter' && isSelected && el.kind === 'text' && !isInGroupFrame(el)) {
                       startTyping(e, el);
-                    } else if (e.key === 'Enter' || e.key === ' ') {
+                    } else if (e.key === 'Enter') {
                       e.preventDefault();
                       e.stopPropagation();
                       clickOn(e, el);
                     }
+                  },
+                  // Space selects when it goes up, as on a button. Held down, it lets the mouse move the slide in the view
+                  onKeyUp: (e: React.KeyboardEvent) => {
+                    if (e.key === ' ') clickOn(e, el);
                   },
                 };
 

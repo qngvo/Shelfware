@@ -53,6 +53,17 @@
   touch-action: none;
 }
 
+/* Space is held: the mouse moves the slide in the view, whatever lies under it */
+[data-hand='open'],
+[data-hand='open'] * {
+  cursor: grab !important;
+}
+
+[data-hand='closed'],
+[data-hand='closed'] * {
+  cursor: grabbing !important;
+}
+
 /* Subtle drafting-grid backdrop behind the slide preview stage */
 .stage-backdrop {
   background-color: #eef1f6;

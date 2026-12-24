@@ -122,7 +122,7 @@ export function useSlidePointer({ slide, preset, slideRef, selectedIds, isOn, on
   const follow = (e: PointerEvent, onMove: (now: PointerNow) => void, onEnd: (how: PointerEnd) => void, startPx?: number) => {
     stopRef.current?.();
     window.getSelection()?.removeAllRanges();
-    stopRef.current = trackPointer(e, onMove, onEnd, startPx);
+    stopRef.current = trackPointer(e, onMove, onEnd, { startPx });
   };
 
   /** Shows a change while the pointer is down. Keeps it when the pointer goes up, and forgets it on Esc. */
