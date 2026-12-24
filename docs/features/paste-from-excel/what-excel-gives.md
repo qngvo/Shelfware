@@ -1,0 +1,43 @@
+# What Excel, Chrome and PowerPoint really do
+
+**Measured on 2026-12-24** with desktop Excel and PowerPoint (16.0.20625) and Google Chrome on Windows, with invented numbers. Not measured: Mac, Safari, Firefox, Excel in the browser, Google Sheets, other language settings.
+
+## What a web page gets from copied cells
+
+Four things: plain text (tabs between cells), HTML, rich text (RTF), and a picture of the cells. All hold **only the number as Excel shows it**. The full number is not in the text or in the HTML (looked for and not found). Excel also puts formats with the full values on the clipboard, but Chrome does not pass them to a web page.
+
+| Cell in Excel | Plain text | HTML |
+|---|---|---|
+| 57.8634, shown with one decimal | `57.9` | `57.9`, and the format code `0.0` |
+| −3.04 in brackets | `(3.0)` | the same |
+| 12.34% , `$1,234,568`, `$18.4M`, `7.5x`, `Dec-26` | as shown | as shown |
+| Accounting format | ` $(1,250.5)`, zero is ` $-   ` | the same, padded with many spaces |
+| Column too narrow, Excel shows `###` | **the right number** | **`###`**, centered |
+| 123456789012 with no format | `1.23457E+11` | not looked at |
+| −12.5 with the format "red, no minus sign" | **`12.5`** | `12.5` in red, format code `0.0;[Red]0.0` |
+| −7.5 with a format that drops the minus sign | **`7.5`** | `7.5`, format code `0.0;0.0` |
+| Error | `#DIV/0!` | `#DIV/0!` |
+| Number hidden by format `;;;` | empty | empty |
+| Two lines in one cell | in quotes: `"FY24⏎actual"` | with a line break |
+| Text that starts with a quote, such as `"Adjusted" EBITDA` | as it is, so it looks like the case above | as it is |
+| Small footnote mark: EBITDA¹ | **`EBITDA1`** | `EBITDA<sup>1</sup>` |
+| Merged title over 4 columns | the title, then 3 empty cells | one cell, `colspan=4` |
+| Long text that runs over an empty cell | the text, then an empty cell | one cell, `colspan=2`, marked `mso-ignore:colspan`. **It is not merged.** A simple reader would move the numbers after it one column to the left |
+| Hidden row or column, row taken out by a filter | not there | not there |
+| 0.44 + 0.44 = 0.88, one decimal | `0.4`, `0.4`, `0.9` | the same |
+| Color, shading, bold, borders, indent, alignment | not there | there |
+
+So neither of the two can be trusted alone. The text has the right numbers. The HTML has the merged cells, the footnote marks and the warnings about minus signs. Where they do not have the same cells, something was read wrongly.
+
+## What PowerPoint does
+
+- Cells pasted with one cell selected: they go in from that cell to the right and down.
+- The block runs over the edge of the table: PowerPoint **adds rows and columns** (3 × 3 into the last cell of a 4 × 4 table gives 6 × 6).
+- Cells pasted with nothing selected: a new table with the numbers as shown (`11.7` for 11.678).
+- Not measured: a block of cells selected before pasting.
+
+## What Shelfware does today
+
+- Cells from Excel on the slide: refused, with a message.
+- Cells from Excel on selected table cells: refused, with the same message.
+- Ctrl+C or Ctrl+X on selected table cells: takes nothing, and says so.

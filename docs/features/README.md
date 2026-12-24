@@ -21,6 +21,7 @@
 | HTML to PowerPoint, with an editor | Done | Open an HTML deck, correct it in the browser, and download a PowerPoint file with real text, tables and charts. Every number that could not be carried over is listed. | [html-to-powerpoint](html-to-powerpoint/README.md) |
 | Edit tables on the slide | Done | Change column width, row height, shading, borders, text look, rows and columns directly on the slide. PowerPoint shows the same table. | [edit-tables-on-slide](edit-tables-on-slide/README.md) |
 | Edit like PowerPoint | Done (all 7 steps are merged) | Edit a slide by PowerPoint muscle memory: several objects at once, groups, copy and paste, zoom, right-click, bullets. | [edit-like-powerpoint](edit-like-powerpoint/README.md) |
+| Paste from Excel | Designing | Copy cells in Excel and paste them on a slide, as a new table or into a table that is there. No number changes without the user seeing it. | [paste-from-excel](paste-from-excel/README.md) |
 | AI deck builder | Idea | Give Shelfware the company materials. Get a deck that tells one story: each slide makes one point, slides flow, and charts, logos, icons and tables carry the message instead of paragraphs. Opens and edits in PowerPoint. | — |
 | Logins, teams and deal access | Idea | Each user logs in and sees only the deals their team gives them. | — |
 
