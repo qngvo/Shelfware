@@ -265,6 +265,15 @@ test('snapResize leaves the size alone when nothing is near, or when it would be
   assert.deepEqual(snapResize(thin, 'e', [{ id: 'line', x: 1, y: 0, w: 0, h: 1 }], 13.333, 7.5).bounds, thin);
 });
 
+test('the snap distance is given by who asks: when zoomed in, a short way on the screen is even shorter on the slide', () => {
+  const box = { id: 'box', x: 4, y: 3, w: 2, h: 2 };
+  const near = { x: 1, y: 2, w: 4.95, h: 2.5 };
+  assert.equal(snapEdge('x', 5.95, { from: 2, to: 4 }, [box], 13.333, 7.5, { thresholdIn: 0.02 }).position, 5.95);
+  assert.deepEqual(snapResize(near, 'e', [box], 13.333, 7.5, 0.02), { bounds: near, guides: [] });
+  assert.equal(snapResize(near, 'e', [box], 13.333, 7.5, 0.06).bounds.w, 5);
+  assert.deepEqual(snapInRatio(near, 'se', [box], 13.333, 7.5, 0.02), { bounds: near, guides: [] });
+});
+
 test('snapEdge snaps to edges and not to the middle of an object', () => {
   const box = { id: 'box', x: 4, y: 0, w: 2, h: 1 };
   assert.equal(snapEdge('x', 5.95, { from: 2, to: 4 }, [box], 13.333, 7.5).position, 6);

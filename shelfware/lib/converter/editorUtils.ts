@@ -416,6 +416,8 @@ export interface SnapGuide {
 }
 
 export const DEFAULT_SNAP_THRESHOLD_IN = 0.12;
+/** How near an edge must come to snap, in pixels of the screen. The user sees pixels: zoomed in, that is less of the slide. */
+export const SNAP_PX = 8;
 
 interface SnapTarget {
   pos: number;
@@ -513,12 +515,12 @@ export function snapEdge(
   candidates: ElementBoundsEntry[],
   slideW: number,
   slideH: number,
-  { sameMargin, onlyObjects }: { sameMargin?: number; onlyObjects?: boolean } = {}
+  { sameMargin, onlyObjects, thresholdIn = DEFAULT_SNAP_THRESHOLD_IN }: { sameMargin?: number; onlyObjects?: boolean; thresholdIn?: number } = {}
 ): EdgeSnap {
   const across = axis === 'x' ? slideH : slideW;
   const targets = snapTargets(axis, candidates, slideW, slideH).filter((target) => !onlyObjects || target.kind === 'element');
   if (sameMargin !== undefined) targets.push({ pos: sameMargin, from: 0, to: across, kind: 'slide' });
-  const snap = collectBestAxisSnap([position], targets, DEFAULT_SNAP_THRESHOLD_IN);
+  const snap = collectBestAxisSnap([position], targets, thresholdIn);
   if (!snap) return { position, guides: [] };
   return {
     position: snap.snappedPos,
@@ -532,14 +534,15 @@ export function snapResize(
   handle: ResizeHandle,
   candidates: ElementBoundsEntry[],
   slideW: number,
-  slideH: number
+  slideH: number,
+  thresholdIn = DEFAULT_SNAP_THRESHOLD_IN
 ): { bounds: ElementBounds; guides: SnapGuide[] } {
   const edge = { w: bounds.x, e: bounds.x + bounds.w, n: bounds.y, s: bounds.y + bounds.h };
   const moved = (['w', 'e', 'n', 's'] as const).filter((side) => handle.includes(side));
   const snapOf = (side: 'n' | 's' | 'w' | 'e') =>
     side === 'w' || side === 'e'
-      ? snapEdge('x', edge[side], { from: edge.n, to: edge.s }, candidates, slideW, slideH, { sameMargin: slideW - edge[side === 'w' ? 'e' : 'w'] })
-      : snapEdge('y', edge[side], { from: edge.w, to: edge.e }, candidates, slideW, slideH);
+      ? snapEdge('x', edge[side], { from: edge.n, to: edge.s }, candidates, slideW, slideH, { thresholdIn, sameMargin: slideW - edge[side === 'w' ? 'e' : 'w'] })
+      : snapEdge('y', edge[side], { from: edge.w, to: edge.e }, candidates, slideW, slideH, { thresholdIn });
 
   for (const side of moved) {
     const before = edge[side];
@@ -562,7 +565,8 @@ export function snapInRatio(
   handle: ResizeHandle,
   candidates: ElementBoundsEntry[],
   slideW: number,
-  slideH: number
+  slideH: number,
+  thresholdIn = DEFAULT_SNAP_THRESHOLD_IN
 ): { bounds: ElementBounds; guides: SnapGuide[] } {
   const isLeft = handle.includes('w');
   const isTop = handle.includes('n');
@@ -573,9 +577,9 @@ export function snapInRatio(
     return { x: round3(isLeft ? right - w : bounds.x), y: round3(isTop ? bottom - h : bounds.y), w: round3(w), h: round3(h) };
   };
   const snapX = (box: ElementBounds) =>
-    snapEdge('x', isLeft ? box.x : box.x + box.w, { from: box.y, to: box.y + box.h }, candidates, slideW, slideH, { sameMargin: slideW - (isLeft ? right : bounds.x) });
+    snapEdge('x', isLeft ? box.x : box.x + box.w, { from: box.y, to: box.y + box.h }, candidates, slideW, slideH, { thresholdIn, sameMargin: slideW - (isLeft ? right : bounds.x) });
   const snapY = (box: ElementBounds) =>
-    snapEdge('y', isTop ? box.y : box.y + box.h, { from: box.x, to: box.x + box.w }, candidates, slideW, slideH);
+    snapEdge('y', isTop ? box.y : box.y + box.h, { from: box.x, to: box.x + box.w }, candidates, slideW, slideH, { thresholdIn });
 
   const [x, y] = [snapX(bounds), snapY(bounds)];
   const byX = x.guides.length > 0 ? x.position - (isLeft ? bounds.x : right) : null;

@@ -9,7 +9,8 @@ export type Command =
   | 'editText' | 'group' | 'ungroup' | 'toFront' | 'forward' | 'backward' | 'toBack'
   | 'addText' | 'addPicture' | 'selectAll'
   | 'move' | 'moveFine' | 'resize' | 'resizeFine' | 'clear'
-  | 'nextObject' | 'previousObject' | 'nextSlide' | 'previousSlide';
+  | 'nextObject' | 'previousObject' | 'nextSlide' | 'previousSlide'
+  | 'zoomIn' | 'zoomOut' | 'zoomFit' | 'pan';
 
 /**
  * Who gets the keys.
@@ -27,7 +28,7 @@ const SLIDE: Focus[] = ['slide', 'control'];
 interface CommandInfo {
   /** The name in the menu and on buttons. */
   label?: string;
-  /** Every way to press it. The menu shows the first. `Arrow` is any arrow key. */
+  /** Every way to press it. The menu shows the first. `Arrow` is any arrow key, `Plus` and `Minus` are where the keyboard has them. */
   keys?: string[];
   worksIn?: Focus[];
   /** The browser hears these keys and tells us with an event, because only it can open the clipboard. */
@@ -63,17 +64,33 @@ export const COMMANDS: Record<Command, CommandInfo> = {
   previousObject: { keys: ['Shift+Tab'], worksIn: ['slide'] },
   nextSlide: { keys: ['PageDown'] },
   previousSlide: { keys: ['PageUp'] },
+  // In every field too, or the browser would zoom the full page
+  zoomIn: { label: 'Zoom in', keys: ['Ctrl+Plus'], worksIn: EVERYWHERE },
+  zoomOut: { label: 'Zoom out', keys: ['Ctrl+Minus'], worksIn: EVERYWHERE },
+  zoomFit: { label: 'Fit', keys: ['Ctrl+Alt+O'], worksIn: EVERYWHERE },
+  /** Held down, the mouse moves the slide in the view. */
+  pan: { keys: ['Space'] },
 };
 
 type Keys = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
 /** With Shift, these keys write another letter. */
 const PLACES: Record<string, string> = { ']': 'BracketRight', '[': 'BracketLeft' };
+/** What these keys write. Some keyboards need Shift for it and others do not, so Shift is part of the sign. */
+const SIGNS: Record<string, (e: Keys) => boolean> = {
+  Plus: (e) => e.key === '+' || (e.key === '=' && !e.shiftKey),
+  Minus: (e) => e.key === '-' || e.key === '_',
+  Space: (e) => e.key === ' ' && !e.shiftKey,
+};
 
 function isPressed(keys: string, e: Keys): boolean {
   const parts = keys.split('+');
   const key = parts[parts.length - 1];
-  if ((e.ctrlKey || e.metaKey) !== parts.includes('Ctrl') || e.shiftKey !== parts.includes('Shift') || e.altKey !== parts.includes('Alt')) return false;
+  if ((e.ctrlKey || e.metaKey) !== parts.includes('Ctrl') || e.altKey !== parts.includes('Alt')) return false;
+  if (SIGNS[key]) return SIGNS[key](e);
+  if (e.shiftKey !== parts.includes('Shift')) return false;
+  // On a Mac, Alt writes another letter
+  if (e.metaKey && e.altKey && e.code === `Key${key}`) return true;
   if (key === 'Arrow') return /^Arrow(Left|Right|Up|Down)$/.test(e.key);
   return PLACES[key] ? e.code === PLACES[key] : e.key.toLowerCase() === key.toLowerCase();
 }
