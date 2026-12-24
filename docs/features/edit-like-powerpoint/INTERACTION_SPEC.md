@@ -194,7 +194,7 @@ Three marks per cell: **mouse, keyboard, right-click**. ● works · ◐ partial
 | Ctrl+Shift+] and [ | one step forward, back | nothing | 3 |
 | Ctrl+B / I / U | bold, italic, underline | tables only | 6 |
 | Ctrl+Shift+> and < | bigger, smaller text | nothing | 6 |
-| Arrow, Ctrl+arrow | move, move finely† | move 0.05", both the same | 3 |
+| Arrow, Ctrl+arrow | move, move finely† | move 0.05", both the same | 3; smaller steps when zoomed in: 5 (user, 2026-12-23) |
 | Shift+arrow | **resize** | move 0.2" | 3 (decision A) |
 | Alt+← → | rotate 15° | nothing | after P0 |
 | Tab, Shift+Tab | next object | invisible focus | 3 |
@@ -248,7 +248,7 @@ Rule: first stop the harm, then the most frequent work, then what depends on it.
 | **2. Several objects at once** (built 2026-12-23) | Drag a box around a card and move, nudge or resize it as one. Logos keep their shape | B3, B5, S1, S2, T1, T2 | Pointer, Transform math | M |
 | **3. Copy, paste, order, right-click** (built 2026-12-23) | Copy objects to another slide, paste a logo, add a text box, bring to front, all from a right-click menu | C1, C2, C3, G2, M1, N1, V3 | Commands, Clipboard | M |
 | **4. Groups** (built 2026-12-23) | Ctrl+G, and PowerPoint opens a real group | G1 | Object data, Export | M |
-| **5. Zoom** | Ctrl+scroll to a footnote and back | V1, V2 | View | S |
+| **5. Zoom** (built 2026-12-23) | Ctrl+scroll to a footnote and back | V1, V2 | View | S |
 | **6. Words in a text box** | Make one figure bold or blue | X1 | Text | S |
 | **7. Bullets** | Enter for the next bullet, Tab for a level; a list is one box | X2 | Paragraph data: import, editor, export, saved decks | L |
 

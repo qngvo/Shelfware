@@ -17,7 +17,10 @@ paths:
 - **Layer order is `drawOrder`** in `slideObjects.ts`: the slide, the layers panel and the file must never sort in their own way. New objects go through `addOnTop` and get a new id.
 - **Groups live in `groups.ts`.** An object names its groups in `groups`. Code that turns an object into another kind keeps them with `placeOf`, copies go through `copyOf`, and what a click selects comes from `selectByClick`.
 - **The clipboard has one door:** `clipboard.ts`. Only plain text, pictures and our own ticket come in, never foreign HTML. All text from outside goes through `cleanText`: some signs make the PowerPoint file invalid.
-- **All dragging goes through `trackPointer.ts`**, and on objects through `useSlidePointer.ts`. The rules for places and sizes are plain functions in `transform.ts`: many boxes in, many boxes out. Never write one for a single object.
+- **All dragging goes through `trackPointer.ts`**, and on objects through `useSlidePointer.ts`. What is dragged on the slide passes the slide as `surface`: then it stays under the mouse when the slide scrolls, and scrolls at the edge. The rules for places and sizes are plain functions in `transform.ts`: many boxes in, many boxes out. Never write one for a single object.
+- **Zoom lives in `SlideStage.tsx`, its rules in `zoom.ts`.** Zoom is only another width for the slide. It never changes slide data, Undo or export. A distance that the user judges by eye, such as snapping or the step of a key, counts on the screen.
+- **Tools are drawn over the slide, not in it.** Frames, squares, guides and labels go into the layer with `toolsRef` in `SlideRenderer.tsx`, in pixels of the screen. In the slide they would grow with the zoom.
+- **What changes must be in view.** A command that changes or selects objects without the mouse calls `showSelection()` in `ConverterApp.tsx`.
 - **One action is one Undo step.** Something that fires many times (a held key, a color window, typing in a field) names its step with `stepFor`. An action that changes nothing gives the same slides back.
 - **A number field is a `NumberField`** with the object in its `key`. A number never counts before the user is done typing it.
 - **Changed the shape of `SlideData`?** Saved decks have the old shape. Convert them in `sanitizeWork` in `storageRepository.ts`: every saved deck and draft passes there when it is read.

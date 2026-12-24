@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Building (steps 1, 2, 3 and 4 of 7 are merged) · **Updated:** 2026-12-23 · **Branch:** steps 1, 2, 3 and 4 merged
+**Status:** Building (steps 1 to 4 of 7 are merged, step 5 waits for merge) · **Updated:** 2026-12-23 · **Branch:** `feature/zoom` (step 5)
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -46,6 +46,16 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — Group and Ungroup are shown only where one of them does something. If a table is selected too, nothing is grouped and a message says why. Engineering.
 - 2026-12-23 — One object of a group, pasted with Ctrl+V, is on its own. Not checked in PowerPoint. Engineering.
 - 2026-12-23 — Cards from the HTML stay loose objects. The converter does not group them on its own; the user groups with Ctrl+G. User. This closes question C of the spec.
+- 2026-12-23 — Zoom goes from 25% to 400%, and 100% is the real size (96 pixels for one inch). Below 25% nothing on a slide can be hit. Ctrl + and − go through 15 fixed steps, the wheel changes about 16% for each notch, a pinch follows the fingers. Engineering.
+- 2026-12-23 — "Fit" is the full slide in the room that is there, in width and height, and it is what the app starts with. The limit of 920 pixels is gone: on a big screen the slide is much bigger. In a low window it is a little smaller than before, so that all of it can be seen above the zoom control. Engineering; the bigger slide is in the approved spec.
+- 2026-12-23 — With the mouse, the point under it stays where it is, also at a corner of the slide. With keys and buttons, what is selected stays in view, else the middle. A text counts by its letters. Engineering.
+- 2026-12-23 — Another slide keeps zoom and place. "Original" shares them with the PPTX Preview, so switching between the two shows the same spot. "Compare" always shows both slides in full, without zoom. Another file starts at Fit. Zoom is not saved and is no Undo step. Engineering.
+- 2026-12-23 — While a slide is shown, the browser never zooms the page, also with the mouse over a panel or while typing. Ctrl+0 stays with the browser: it brings back a page that is zoomed already. Engineering.
+- 2026-12-23 — Zoomed in, the arrow keys move and resize in smaller steps. User. A step looks the same on the screen from 100% up: at 200% it is half as much of the slide, at 400% about a quarter. At 100% and below it is as before. The steps are full thousandths of an inch, so the space between several objects does not change. Engineering.
+- 2026-12-23 — Snapping counts 8 pixels on the screen at every zoom, as in Excalidraw. At the size the slide had before, that is the same 0.12". Engineering.
+- 2026-12-23 — Space alone selects the object that has the focus when the key goes up, no longer when it goes down. Held, it moves the slide with the mouse. Engineering.
+- 2026-12-23 — Frames, squares, guide lines and the size label are drawn over the slide and not in it. Inside, the browser makes no line thinner than one pixel of the slide, which is 4 pixels on the screen at 400%. A selected object that lies behind others now shows its full frame. Engineering.
+- 2026-12-23 — A finger selects with a tap only. Before, a swipe that started on an object also selected it, and the next swipe moved it. Engineering.
 
 ## Progress
 - 2026-12-23 — Gap analysis written — proof: each interaction tried in the running app with real mouse and keyboard events (Chrome), for every object type. 24 gaps are P0; 6 of them are faults in tools that exist.
@@ -57,17 +67,21 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - 2026-12-23 — Pasted logo, dropped phone photo, new text box, pasted text, copied card, copied table and changed layer order look the same in desktop PowerPoint. Found on the way and fixed: white behind charts (see Decisions), and a line break from PowerPoint, pasted while typing, that made the exported file invalid.
 - 2026-12-23 — Step 4 built: gap G1 closed. A KPI card moves, resizes, copies and changes its order as one, and one number in it can still be corrected — proof: 28 tests of the full app (`tests/browser/groups.test.ts`), 26 of them seen failing first, 2 guard what already worked; tests for the rules and for the file; `npm run check` in parts, all 447 pass; tried in the running app with its real look, with mouse and finger.
 - 2026-12-23 — Desktop PowerPoint opens the file without a repair, sees each group, moves it as one and ungroups it. The slide looks the same before and after. Tried with groups in groups, over the left and top edge, with a chart, flat lines, a gradient with a border, and hidden objects. Slide and PowerPoint compared side by side: the same.
+- 2026-12-23 — Step 5 built: gaps V1 and V2 closed, the limit of 920 pixels gone, a drag to the edge scrolls, finer key steps when zoomed in — proof: 55 tests of the full app with its real look (`tests/browser/zoom.test.ts`, `zoom-editing.test.ts`), tests for the rules; the checks of `npm run check` in parts, all 520 tests pass; tried in the running app at 25%, 100% and 400%, in a small and a large window, and on a simulated phone with a finger. Compared with the live site at six window sizes: where the slide was not limited to 920 pixels, everything is in the same place, within a few pixels.
+- 2026-12-23 — The exported file has the same content at every zoom: exported at Fit, 25% and 400% in the running app, and all parts compared.
+- Unproven for zoom: a pinch on a real trackpad (tested with the signal that Chrome sends for it), and Safari, where a pinch probably still zooms the page.
 - Unproven: Safari, Firefox, Mac, real client decks. For groups also: a change by the AI to objects in a group (the rule behind it is tested, the chat was not).
 
 ## Known and open
+- The side panel and the size label show two decimals. A very fine step at 400% (0.003") may not show there, though the object moves.
 - A font list that is opened with the mouse and closed without a choice keeps the arrow keys until the next click.
 
 
 ## Next step
-Step 5: zoom (spec, section 8). Start with its plan.
+Merge step 5 after the user's yes. Then step 6: words in a text box (spec, section 8). Start with its plan.
 
 ## Where it lives
-- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`
-- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `groups.ts` (who belongs together, what a click selects), `slideObjects.ts` (layer order, copies, new objects, group and ungroup), `pptxGroups.ts` (groups in the file), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `shelfware/components/converter/useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts`, `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
-- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `groups.test.ts`, `pptxGroups.test.ts`, `shelfware/tests/browser/app.test.ts`, `several-objects.test.ts`, `copy-paste-order.test.ts` and `groups.test.ts` (these four run the full app)
+- Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`
+- Code: `shelfware/lib/converter/shortcuts.ts` (all commands and their keys, except those of table cells), `groups.ts` (who belongs together, what a click selects), `slideObjects.ts` (layer order, copies, new objects, group and ungroup), `pptxGroups.ts` (groups in the file), `clipboard.ts` (what may come in), `editorUtils.ts` (`placeOfChange`, `createStepNamer`, `changeElements`), `transform.ts` (move and resize rules), `zoom.ts` (rules for zoom and scrolling), `shelfware/components/converter/SlideStage.tsx` (the grey area: zoom, place, zoom control), `scrollArea.ts` (scrolls something into view), `useSlidePointer.ts` (all dragging on the slide), `trackPointer.ts` (follows the pointer, scrolls at the edge), `NumberField.tsx`, `RightClickMenu.tsx`, `useObjectClipboard.ts`, `readPicture.ts`, `ConverterApp.tsx` (`run` does every command)
+- Tests: `shelfware/lib/converter/shortcuts.test.ts`, `editorUtils.test.ts`, `transform.test.ts`, `slideObjects.test.ts`, `clipboard.test.ts`, `groups.test.ts`, `pptxGroups.test.ts`, `zoom.test.ts`, `shelfware/tests/browser/app.test.ts`, `several-objects.test.ts`, `copy-paste-order.test.ts`, `groups.test.ts`, `zoom.test.ts` and `zoom-editing.test.ts` (these six run the full app; the two for zoom with its real look, see `realStyles` in `open-browser.ts`)
 - Patterns set here: `.claude/rules/deck.md`
