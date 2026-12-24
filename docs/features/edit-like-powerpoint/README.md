@@ -1,6 +1,6 @@
 # Edit like PowerPoint
 
-**Status:** Waiting for merge (step 6 of 7; steps 1 to 5 are merged) · **Updated:** 2026-12-24 · **Branch:** `feature/words-in-text`
+**Status:** Building (steps 1 to 6 of 7 are merged) · **Updated:** 2026-12-24 · **Branch:** steps 1 to 6 merged
 
 ## What and why
 A PowerPoint user edits a slide in Shelfware by muscle memory: select several objects, move, group, copy, paste, zoom, right-click, with the same keys and mouse habits.
@@ -89,7 +89,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 
 
 ## Next step
-The user says yes or no to the merge of step 6. Then step 7: bullets (spec, section 8). It starts with a short trial: is our own typing code strong enough?
+Step 7: bullets (spec, section 8). It starts with a short trial: is our own typing code strong enough? Then its plan.
 
 ## Where it lives
 - Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`, `2026-12-24-step-6-plan.md`
