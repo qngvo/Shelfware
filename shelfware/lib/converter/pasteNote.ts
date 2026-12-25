@@ -1,6 +1,7 @@
 import { plainText } from './editText.ts';
 import { MAX_TABLE } from './editTable.ts';
-import { isFigure, type CellBlock, type CellRisk, type CopiedCell } from './readCells.ts';
+import { isFigure } from './printedNumbers.ts';
+import type { CellBlock, CellRisk, CopiedCell } from './readCells.ts';
 
 /** What the user reads after a paste of cells: what came in, what else changed, and which numbers to look at again. */
 export interface PasteNote {

@@ -5,7 +5,7 @@
 
 export type Command =
   | 'save' | 'undo' | 'redo'
-  | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete'
+  | 'cut' | 'copy' | 'cutCells' | 'copyCells' | 'paste' | 'duplicate' | 'delete'
   | 'bold' | 'italic' | 'underline' | 'largerText' | 'smallerText' | 'alignLeft' | 'alignCenter' | 'alignRight' | 'deeperLevel' | 'higherLevel'
   | 'editText' | 'group' | 'ungroup' | 'toFront' | 'forward' | 'backward' | 'toBack'
   | 'addText' | 'addPicture' | 'selectAll'
@@ -44,6 +44,9 @@ export const COMMANDS: Record<Command, CommandInfo> = {
   redo: { keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], worksIn: NOT_IN_TEXT },
   cut: { label: 'Cut', keys: ['Ctrl+X'], isClipboard: true },
   copy: { label: 'Copy', keys: ['Ctrl+C'], isClipboard: true },
+  // With cells of a table selected, the same keys are about the cells
+  cutCells: { label: 'Cut cells', keys: ['Ctrl+X'], isClipboard: true },
+  copyCells: { label: 'Copy cells', keys: ['Ctrl+C'], isClipboard: true },
   paste: { label: 'Paste', keys: ['Ctrl+V'], isClipboard: true },
   duplicate: { label: 'Duplicate', keys: ['Ctrl+D'] },
   delete: { label: 'Delete', keys: ['Delete', 'Backspace'] },

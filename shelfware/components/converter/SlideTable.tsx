@@ -6,6 +6,7 @@ import {
   cellAt,
   changeText as changeCellText,
   clearText,
+  cutOut,
   deleteColumns,
   deleteRows,
   distributeColumns,
@@ -50,6 +51,10 @@ export interface CellsHandle {
   isTyping: boolean;
   /** Puts copied cells in, from the first selected cell to the right and down. `refused`: why nothing changed. */
   put: (block: CellBlock) => PasteChange | { refused: string };
+  /** The selected cells as a table of their own. */
+  copied: () => TableElement;
+  /** Empties them. The rows stay. */
+  clear: () => void;
 }
 
 interface SlideTableProps {
@@ -534,6 +539,8 @@ export function SlideTable({
     isActive && selection
       ? {
           isTyping: typing !== null,
+          copied: () => cutOut(table, range),
+          clear: () => edit((now) => clearText(now, range)),
           put: (block) => {
             const typedIn = typing && places.find((place) => place.row === typing.row && place.index === typing.index);
             const { top, left } = typedIn ?? range;

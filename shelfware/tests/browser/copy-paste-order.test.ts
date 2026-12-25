@@ -298,17 +298,20 @@ test("a ticket that is not ours brings nothing", async () => {
   assert.equal((await elements()).length, 5);
 });
 
-test("with cells of a table selected, Ctrl+C and Ctrl+X take nothing and say so", async () => {
+test("with cells of a table selected, Ctrl+C is about the cells, and Escape first is about the table", async () => {
   await click("Card");
   await press("Control+c");
   await onSlide("Table").locator('td[data-cell="1,1"]').click();
-  await press("Control+x");
-  assert.match((await message()) ?? "", /Press Esc to select the whole table/);
-  const now = await find("Table");
-  assert.deepEqual(now.kind === "table" && now.rows.flat().map((c) => c.text), ["Metric", "FY25", "Revenue", "57.9"]);
+  await press("Control+c", "PageDown", "Control+v");
+  await objectCount(2, 1);
+  const cells = await newest(1);
+  assert.deepEqual(cells.kind === "table" && cells.rows.map((row) => row.map((c) => c.text)), [["57.9"]], "not the card that was copied before");
+  await press("PageUp");
+  await onSlide("Table").locator('td[data-cell="1,1"]').click();
   await press("Escape", "Control+c", "Control+v");
   await objectCount(6);
-  assert.equal((await newest()).kind, "table");
+  const whole = await newest();
+  assert.equal(whole.kind === "table" && whole.rows.length, 2);
 });
 
 test("with cells selected, text from outside does not land on top of the table", async () => {
@@ -716,7 +719,7 @@ test("in a table, the rows and columns are part of the same menu, and the rest i
   assert.equal(await menu().count(), 1);
   assert.deepEqual(await menuNames(), [
     "Insert row above", "Insert row below", "Insert column left", "Insert column right", "Delete row", "Delete column",
-    "Cut table", "Copy table", "Paste", "Duplicate table", "Delete table", "Bring to front", "Bring forward", "Send backward", "Send to back",
+    "Cut cells", "Copy cells", "Cut table", "Copy table", "Paste", "Duplicate table", "Delete table", "Bring to front", "Bring forward", "Send backward", "Send to back",
   ]);
   await choose("Copy table");
   await press("PageDown", "Control+v");

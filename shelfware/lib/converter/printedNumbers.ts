@@ -68,6 +68,12 @@ export function decimalsOf(value: number): number {
   return text.includes(".") && !text.includes("e") ? text.split(".")[1].length : 0;
 }
 
+/** A number with what stands around it, such as (3.0), $18.4M, 7.5x or Dec-26. Not a word with a number in it. */
+export const isFigure = (word: string): boolean => {
+  const letters = word.match(/\p{L}+/gu) ?? [];
+  return /[\d\u2013\u2014-]/.test(word) && letters.length <= 2 && letters.every((group) => group.length <= 3);
+};
+
 /** Every figure in a text, written one way ("1,250.0" and "1250" are the same figure). */
 export function figuresIn(text: string): string[] {
   return (text.match(/\d+(?:,\d{3})*(?:\.\d+)?/g) ?? []).map((token) => String(Number(token.replace(/,/g, ""))));

@@ -344,3 +344,110 @@ test("text from another program still asks for a double-click, and cells beside 
   await paste(samples.grid);
   assert.equal((await elements()).length, 3);
 });
+
+// ---------------------------------------------------------------- copy and cut cells
+
+const pickCells = async (from: [number, number], to: [number, number]) => {
+  await onCell(...from).click();
+  await onCell(...to).click({ modifiers: ["Shift"] });
+};
+const clipboardText = () => page.evaluate(() => navigator.clipboard.readText());
+const looked = (table: TableElement) => table.rows.map((row) => row.map((c) => [c.text, c.fill?.hex, c.runs[0]?.color ?? c.color, c.borders.bottom?.color, c.colspan ?? 1]));
+
+test("copied cells go into other cells and take their look, in one Undo step", async () => {
+  await pickCells([1, 1], [1, 2]);
+  await press("Control+c");
+  await onCell(3, 1).click();
+  await press("Control+v");
+  assert.deepEqual(wordsOf(await theTable()), [START[0], START[1], START[2], ["Net debt", "42.1", "57.9"]]);
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await press("Control+z");
+  await nothingChanged();
+});
+
+test("copied cells grow the table where they do not fit, and the note says so", async () => {
+  await pickCells([1, 0], [2, 2]);
+  await press("Control+c");
+  await onCell(3, 0).click();
+  await press("Control+v");
+  assert.equal((await page.getByRole("status").locator("span", { hasText: "added" }).textContent())?.trim(), "1 row was added.");
+  assert.deepEqual(wordsOf(await theTable()).slice(3), [START[1], START[2]]);
+});
+
+test("Ctrl+X empties the cells and keeps the rows, and one Undo brings the words back", async () => {
+  await pickCells([1, 1], [2, 2]);
+  await press("Control+x");
+  assert.deepEqual(wordsOf(await theTable()), [START[0], ["Revenue", "", ""], ["EBITDA", "", ""], START[3]]);
+  assert.equal(await clipboardText(), "42.1\t57.9\r\n10.2\t13.9\r\n");
+  await onCell(1, 1).click();
+  await press("Control+v");
+  assert.deepEqual(wordsOf(await theTable()), START);
+  await press("Control+z", "Control+z");
+  await nothingChanged();
+});
+
+test("copied cells pasted beside the table are a new table that looks the same", async () => {
+  await pickCells([1, 0], [2, 1]);
+  await press("Control+c", "Escape", "Escape", "Escape");
+  await press("Control+v");
+  const part = await tableAt(1);
+  const source = await theTable();
+  assert.deepEqual(looked(part), looked(source).slice(1, 3).map((row) => row.slice(0, 2)));
+  assert.deepEqual([part.w, part.x, part.y].map((n) => Math.round(n * 100) / 100), [4.5, 1.2, 1.6]);
+  assert.notEqual(part.id, source.id);
+});
+
+test("copied cells go to a second tab", async () => {
+  await pickCells([1, 1], [1, 2]);
+  await press("Control+c");
+  const other = await page.context().newPage();
+  try {
+    await other.goto(page.url());
+    await other.waitForFunction(() => "shelfware" in window);
+    await other.evaluate((all) => window.shelfware.openApp(all), [slide("Other", [table])]);
+    await other.locator('[data-testid=pptx-slide-canvas] td[data-cell="3,1"]').click();
+    await other.keyboard.press("Control+v");
+    await other.locator('[data-testid=pptx-slide-canvas] td[data-cell="3,2"]', { hasText: "57.9" }).waitFor({ timeout: 3000 });
+  } finally {
+    await other.close();
+  }
+});
+
+test("the menu copies the cells or the full table, as it says", async () => {
+  const choose = async (name: string) => {
+    await onCell(2, 1).click({ button: "right" });
+    await page.getByRole("menuitem", { name }).click();
+  };
+  await choose("Copy table");
+  await press("PageDown", "Control+v");
+  assert.equal((await tableAt(0, 1)).rows.length, 4);
+  await press("Control+z", "PageUp");
+  await choose("Copy cells");
+  await onCell(3, 2).click();
+  await onCell(3, 2).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Paste" }).click();
+  assert.equal(wordsOf(await theTable())[3][2], "10.2");
+  await choose("Cut cells");
+  assert.equal(wordsOf(await theTable())[2][1], "");
+});
+
+test("one copied cell goes in at the cursor, several do not go into a text box", async () => {
+  await onCell(1, 1).click();
+  await press("Control+c");
+  const note = page.locator('[data-testid=pptx-slide-canvas] [data-id="Note"]');
+  await note.dblclick();
+  await press("End", "Control+v", "Escape");
+  const box = (await elements()).find((el) => el.id === "Note");
+  assert.equal(box?.kind === "text" && box.runs.map((run) => (run.breakLine ? "|" : run.text)).join(""), "Source: company42.1");
+  await pickCells([1, 1], [1, 2]);
+  await press("Control+c");
+  await note.dblclick();
+  await press("Control+v");
+  assert.match(await alertText(), /Click outside the text box first/);
+});
+
+test("while words in a cell are selected, Ctrl+C is about the words", async () => {
+  await onCell(1, 0).dblclick();
+  await press("Control+a", "Control+c", "Escape");
+  assert.equal(await clipboardText(), "Revenue");
+});

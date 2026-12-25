@@ -109,8 +109,8 @@ test('on a button, Tab and Enter are for the button, and the other keys still wo
 
 test('the menu shows the same keys that work', () => {
   const codes: Record<string, string> = { ']': 'BracketRight', '[': 'BracketLeft', '>': 'Period', '<': 'Comma' };
-  for (const [command, { label, keys = [] }] of Object.entries(COMMANDS)) {
-    if (!label || !keys[0] || ['copy', 'cut', 'paste'].includes(command)) continue;
+  for (const [command, { label, keys = [], isClipboard }] of Object.entries(COMMANDS)) {
+    if (!label || !keys[0] || isClipboard) continue;
     const key = keys[0].split('+').at(-1)!;
     const written = keys[0].replace('Minus', '-').replace('Plus', '=');
     assert.equal(press(written, 'slide', codes[key]), command, keys[0]);

@@ -1,5 +1,6 @@
 import { plainText, runsToTypeIn } from './editText.ts';
 import { fitTableToBox } from './editorUtils.ts';
+import { isFigure } from './printedNumbers.ts';
 import type { CellBlock } from './readCells.ts';
 import type { BorderStyle, TableCellBorders, TableCellData, TableElement, TextRun } from './types.ts';
 
@@ -343,6 +344,54 @@ function joinEmptyRows(table: TableElement): TableElement {
   return joinEmptyRows({ ...joined, h: table.h, rowHeightsIn: rowHeightsIn.filter((_, row) => row !== empty) });
 }
 
+// ---------------------------------------------------------------- copied cells
+
+/**
+ * The cells of a range as a table of their own, with their look, at the same place on the slide. Of a merged cell that
+ * starts outside of the range only the look is there: it has no `isHeader`, as a cell that the HTML did not have.
+ */
+export function cutOut(table: TableElement, range: CellRange): TableElement {
+  const { colWidthsIn, rowHeightsIn } = fitTableToBox(table);
+  const rows: TableCellData[][] = Array.from({ length: range.bottom - range.top + 1 }, () => []);
+  const places = placeCells(table).filter((place) => touches(place, range));
+  for (const place of places.sort((a, b) => a.left - b.left)) {
+    const [top, left] = [Math.max(place.top, range.top), Math.max(place.left, range.left)];
+    const isWhole = top === place.top && left === place.left;
+    const look = blankRun(runsToTypeIn(table, place.row, place.index)[0]);
+    const own = place.cell.isHeader === undefined ? { ...place.cell, color: look.color ?? place.cell.color, isHeader: false } : place.cell;
+    rows[top - range.top].push({
+      ...(isWhole ? own : { ...place.cell, text: '', runs: [look], isHeader: undefined }),
+      colspan: span(left, Math.min(place.right, range.right)),
+      rowspan: span(top, Math.min(place.bottom, range.bottom)),
+    });
+  }
+  const [widths, heights] = [colWidthsIn.slice(range.left, range.right + 1), rowHeightsIn.slice(range.top, range.bottom + 1)];
+  const [x, y] = [table.x + sum(colWidthsIn.slice(0, range.left)), table.y + sum(rowHeightsIn.slice(0, range.top))];
+  return joinEmptyRows({ ...table, x, y, w: sum(widths), h: sum(heights), colWidthsIn: widths, rowHeightsIn: heights, rows });
+}
+
+const isRed = (hex: string) => parseInt(hex.slice(0, 2), 16) >= 0xb0 && parseInt(hex.slice(2, 4), 16) <= 0x60 && parseInt(hex.slice(4, 6), 16) <= 0x60;
+
+/** The words of all cells, to put them into other cells. They bring no look, but a negative that only its red color shows stays red. */
+export function blockOf(table: TableElement): CellBlock {
+  const cells = placeCells(table).filter(({ cell }) => cell.isHeader !== undefined);
+  return {
+    rows: table.rows.length,
+    cols: table.colWidthsIn.length,
+    cells: cells.map(({ cell, top, left, bottom, right }) => {
+      const words = plainText(cell.runs);
+      const isUnsigned = isFigure(words) && !/[-(\u2212\u2013]/.test(words);
+      const runs = cell.runs.map(({ text, breakLine, script, color = cell.color }) => ({
+        text,
+        ...(breakLine && { breakLine }),
+        ...(script && { script }),
+        ...(isUnsigned && isRed(color) && { color }),
+      }));
+      return { top, left, bottom, right, align: cell.align, runs: words ? runs : [] };
+    }),
+  };
+}
+
 // ---------------------------------------------------------------- pasted cells
 
 /** `range`: where the cells are now. `noPlaceFor`: words that would be lost behind a merged cell, so nothing changes. */
@@ -367,19 +416,17 @@ export function putCells(table: TableElement, at: { row: number; col: number }, 
 
   const places = placeCells(next);
   const wordsAt = new Map<PlacedCell, TextRun[]>();
-  for (const { top, left, runs } of block.cells) {
-    const place = covering(places, at.row + top, at.col + left);
-    const isStart = place?.top === at.row + top && place.left === at.col + left;
-    if (place && isStart) wordsAt.set(place, runs);
-    else if (runs.length > 0) return { noPlaceFor: plainText(runs) };
+  for (const copied of block.cells) {
+    const { top, left, bottom, right } = { top: at.row + copied.top, left: at.col + copied.left, bottom: at.row + copied.bottom, right: at.col + copied.right };
+    // The other places of a merged cell are empty
+    for (const place of places) if (place.top >= top && place.top <= bottom && place.left >= left && place.left <= right) wordsAt.set(place, []);
+    const start = covering(places, top, left);
+    if (start?.top === top && start.left === left) wordsAt.set(start, copied.runs);
+    else if (copied.runs.length > 0) return { noPlaceFor: plainText(copied.runs) };
   }
-  // Also what a merged cell of Excel covers: it is empty there
   const rows = next.rows.map((row) => [...row]);
-  for (const place of places) {
-    const { row, index, cell, top, left } = place;
-    if (top < range.top || top > range.bottom || left < range.left || left > range.right) continue;
+  for (const [{ row, index, cell }, words] of wordsAt) {
     const look = blankRun(runsToTypeIn(next, row, index)[0]);
-    const words = wordsAt.get(place) ?? [];
     const filled = withRuns(cell, words.length > 0 ? words.map((run) => ({ ...look, ...run })) : [look]);
     // A cell that the HTML did not have has the color of the slide
     rows[row][index] = cell.isHeader === undefined ? { ...filled, isHeader: false, color: look.color ?? cell.color } : filled;

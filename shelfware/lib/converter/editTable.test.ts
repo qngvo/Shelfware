@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  cellAt, changeText, clearText, deleteColumns, deleteRows, distributeColumns, distributeRows, fitColumn, growRange, growRows,
+  blockOf, cellAt, changeText, clearText, cutOut, deleteColumns, deleteRows, distributeColumns, distributeRows, fitColumn, growRange, growRows,
   insertColumn, insertRow, moveColumnLine, moveRowLine, putCells, setAlign, setBorders, setFill, sharedLook, widenToWords, type CellRange, type TextLook,
 } from './editTable.ts';
 import type { CellBlock, CopiedCell } from './readCells.ts';
@@ -294,4 +294,41 @@ test('a column gets as wide as its longest number, and the others give the width
   assert.equal(widenToWords(plain, { from: 0, to: 0 }, [1, 3, 1], 12), plain, 'only what was pasted');
   const grown = widenToWords(plain, { from: 0, to: 2 }, [3, 3, 3], 8);
   near([grown.w, ...grown.colWidthsIn], [8, 8 / 3, 8 / 3, 8 / 3]);
+});
+
+// ---------------------------------------------------------------- copied cells
+
+test('copied cells are a small table with their look, at their place on the slide', () => {
+  const part = cutOut(table, range(1, 1, 2, 2));
+  assert.deepEqual(drawn(part), ['E F', 'H I']);
+  assert.deepEqual([part.x, part.y, part.w, part.h, part.colWidthsIn, part.rowHeightsIn], [3, 1.5, 4, 1, [2, 2], [0.5, 0.5]]);
+  assert.deepEqual(at(part, 0, 0), { ...at(table, 1, 1), colspan: undefined, rowspan: undefined });
+  assert.deepEqual(drawn(cutOut(table, range(1, 0, 2, 1))), ['Dv2 E', 'H'], 'a merged cell stays merged');
+  assert.deepEqual(drawn(table), ['A>2 C', 'Dv2 E F', 'H I'], 'the table is not changed');
+});
+
+test('a column under a merged title does not bring the title, and does not wipe out another one', () => {
+  const column = cutOut(table, range(0, 1, 2, 1));
+  assert.deepEqual(drawn(column), ['_', 'E', 'H']);
+  assert.equal(at(column, 0, 0).fill?.hex, '0F172A', 'the look is there');
+  assert.deepEqual(blockOf(column).cells.map((c) => c.runs.map((run) => run.text).join('')), ['E', 'H']);
+  const into = put({ ...table, rows: [table.rows[0], [cell('D'), cell('E'), cell('F')], [cell('G'), cell('H'), cell('I')]] }, 0, 0, blockOf(column));
+  assert.deepEqual(drawn(into.table), ['A>2 C', 'E E F', 'H H I']);
+});
+
+test('copied words keep footnote marks, and lose links and the look of their old place', () => {
+  const noted = cell('EBITDA1', { runs: [{ text: 'EBITDA', bold: true, hyperlink: 'https://example.com' }, { text: '1', script: 'super' }, { text: '', breakLine: true }, { text: 'adjusted' }] });
+  const one = { ...plain, rows: [[noted, cell('')]], colWidthsIn: [3, 3], rowHeightsIn: [1.5] };
+  assert.deepEqual(blockOf(one).cells.map((c) => c.runs), [[{ text: 'EBITDA' }, { text: '1', script: 'super' }, { text: '', breakLine: true }, { text: 'adjusted' }], []]);
+});
+
+test('a negative that only its red color shows stays red in its new place', () => {
+  const colored = (text: string, color: string) => cell(text, { runs: [{ text, color }] });
+  const numbers = { ...plain, rows: [[colored('12.5', 'FF0000'), colored('(12.5)', 'FF0000'), colored('Loss', 'FF0000')], [colored('8.5', '1D4ED8'), cell('8.5', { color: 'DC2626' }), cell('')]], rowHeightsIn: [0.75, 0.75] };
+  assert.deepEqual(blockOf(numbers).cells.map((c) => c.runs[0]?.color), ['FF0000', undefined, undefined, undefined, 'DC2626', undefined]);
+});
+
+test('an empty place of the HTML that is copied empties the cell it goes to', () => {
+  const gap = { ...plain, rows: [[cell('a'), cell('', { isHeader: undefined })]], colWidthsIn: [3, 3], rowHeightsIn: [1.5] };
+  assert.deepEqual(drawn(put(plain, 0, 0, blockOf(cutOut(gap, range(0, 0, 0, 1)))).table)[0], 'a _ 0.2');
 });

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { TICKET_TYPE, readClipboard, wordsOf } from './clipboard.ts';
-import type { SlideElement, TextElement } from './types.ts';
+import { CELLS_TYPE, TICKET_TYPE, readClipboard, textOfCells, ticketOfCells, wordsOf } from './clipboard.ts';
+import type { SlideElement, TableCellData, TableElement, TextElement } from './types.ts';
 
 globalThis.DOMParser = new JSDOM().window.DOMParser;
 
@@ -52,4 +52,28 @@ test('other programs get the words of the text boxes, from back to front', () =>
   assert.equal(wordsOf([line]), '');
   // A hidden object can come along with its group, but nobody saw its words
   assert.equal(wordsOf([text('57.9', 2), { ...text('Old', 1), hidden: true }]), '57.9');
+});
+
+const tableOf = (rows: Array<Array<string | Partial<TableCellData>>>): TableElement => ({
+  id: 't', kind: 'table', x: 0, y: 0, w: 1, h: 1, zIndex: 1, colWidthsIn: rows[0].map(() => 1), rowHeightsIn: rows.map(() => 1),
+  rows: rows.map((row) => row.map((value) => {
+    const change = typeof value === 'string' ? { runs: value ? [{ text: value }] : [] } : value;
+    return { text: '', runs: [], color: '000000', fontSizePt: 12, fontFace: 'Arial', align: 'left', valign: 'top', borders: {}, paddingPt: { top: 0, right: 0, bottom: 0, left: 0 }, ...change };
+  })),
+});
+
+test('Excel gets copied cells in their rows and columns', () => {
+  const twoLines = { runs: [{ text: 'FY24 "A"' }, { text: '', breakLine: true }, { text: 'actual' }] };
+  assert.equal(textOfCells(tableOf([['Revenue', '57.9'], ['"Adjusted"', ''], [twoLines, '(3.0)']])), 'Revenue\t57.9\r\n"Adjusted"\t\r\n"FY24 ""A""\nactual"\t(3.0)\r\n');
+  const merged = tableOf([['x', 'y', 'z'], ['1', '2', '3']]);
+  merged.rows[0] = [{ ...merged.rows[0][0], colspan: 3 }];
+  assert.equal(textOfCells(merged), 'x\t\t\r\n1\t2\t3\r\n', 'the places under a merged cell are empty, as in Excel');
+});
+
+test('our own cells are known by their ticket, and one alone brings its words', () => {
+  const many = tableOf([['Revenue', '57.9']]);
+  assert.deepEqual(readClipboard(clipboard({ [CELLS_TYPE]: ticketOfCells('abc', many), 'text/plain': textOfCells(many) })), { kind: 'ownCells', ticket: 'abc' });
+  for (const [one, words] of [[tableOf([['57.9']]), '57.9'], [tableOf([[{ runs: [{ text: 'a "b"' }, { text: '', breakLine: true }, { text: 'c' }] }]]), 'a "b"\nc']] as const) {
+    assert.deepEqual(readClipboard(clipboard({ [CELLS_TYPE]: ticketOfCells('abc', one), 'text/plain': textOfCells(one) })), { kind: 'ownCells', ticket: 'abc', words });
+  }
 });

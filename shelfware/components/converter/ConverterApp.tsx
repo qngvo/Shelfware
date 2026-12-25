@@ -85,6 +85,7 @@ import {
   type EditorChatMessage,
   type SlideEditPlan,
 } from '@/lib/converter/editorAiUtils';
+import { blockOf } from '@/lib/converter/editTable';
 import { plainText } from '@/lib/converter/editText';
 import {
   arrangeUnits,
@@ -98,7 +99,7 @@ import {
   wholeGroups,
 } from '@/lib/converter/groups';
 import { pasteText as pasteIntoText } from '@/lib/converter/paragraphs';
-import { pasteNote, type PasteNote } from '@/lib/converter/pasteNote';
+import { addedNote, pasteNote, type PasteNote } from '@/lib/converter/pasteNote';
 import { fitOnSlide, tableFromCells, textSizeOf } from '@/lib/converter/newTable';
 import type { CellBlock } from '@/lib/converter/readCells';
 import { COMMANDS, commandFor, focusOf, keysOf, type Command } from '@/lib/converter/shortcuts';
@@ -141,6 +142,7 @@ import type {
   HtmlTemplate,
   SlideData,
   SlideElement,
+  TableElement,
   UnparsedChartFallback,
 } from '@/lib/converter/types';
 
@@ -155,6 +157,8 @@ const DRAFT_SAVE_DELAY_MS = 400;
 const COMMAND_ICONS: Partial<Record<Command, LucideIcon>> = {
   cut: Scissors,
   copy: Copy,
+  cutCells: Scissors,
+  copyCells: Copy,
   paste: ClipboardPaste,
   duplicate: CopyPlus,
   delete: Trash2,
@@ -902,6 +906,14 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setRefusal(null);
     setPasted(note.isRisk ? { ...note, about } : null);
   };
+  const pasteOwnCells = (table: TableElement, into: CellsHandle | null) => {
+    setPasted(null);
+    if (!into) return addObjects(copyOf([{ ...table, x: table.x + ASIDE_IN, y: table.y + ASIDE_IN }]));
+    const change = into.put(blockOf(table));
+    if ('refused' in change) return refusePaste(change.refused);
+    const added = addedNote(change).trim();
+    if (added) setPasted({ text: added, isRisk: false, about: selectedElementIds[0] });
+  };
   const pasteCells = (block: CellBlock, into: CellsHandle | null) => {
     if (into) {
       const change = into.put(block);
@@ -950,6 +962,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     onPasteText: pasteText,
     getCells: () => slideViewRef.current?.cells() ?? null,
     onPasteCells: pasteCells,
+    onPasteOwnCells: pasteOwnCells,
     onTypeCell: (block) => noteOneCell(block, selectedElementIds[0]),
     // The browser calls every screenshot "image.png"
     onPastePictures: (files) => void addPictures(files.map((file) => (file.name === 'image.png' ? new File([file], '', { type: file.type }) : file))),
@@ -1056,6 +1069,12 @@ function Converter({ initial }: { initial: StoredDraft }) {
       case 'cut':
         clipboard.cut();
         return true;
+      case 'copyCells':
+        clipboard.copyCells();
+        return true;
+      case 'cutCells':
+        clipboard.cutCells();
+        return true;
       case 'duplicate':
         duplicateSelected();
         return true;
@@ -1122,7 +1141,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
       ...(canUngroup(elements, selectedElementIds) ? [item('ungroup')] : []),
     ];
     return [
-      [item('cut', true), item('copy', true), item('paste')],
+      [...(isTable ? [item('cutCells'), item('copyCells')] : []), item('cut', true), item('copy', true), item('paste')],
       [item('duplicate', true), item('delete', true)],
       ...(isText && previewMode === 'pptx' ? [[item('editText')]] : []),
       ...(groupItems.length > 0 ? [groupItems] : []),
