@@ -1,6 +1,6 @@
 # Paste from Excel
 
-**Status:** Waiting for merge · **Updated:** 2026-12-24 · **Branch:** `feature/paste-from-excel`
+**Status:** Done · **Updated:** 2026-12-25 · **Branch:** merged
 
 ## What and why
 A banker copies cells in Excel and pastes them on a slide: as a new table, or into the cells of a table that is there. Today Shelfware refuses this. Numbers are at stake, so no number may change, move to another column or lose its minus sign without the user seeing it.
@@ -41,7 +41,7 @@ A banker copies cells in Excel and pastes them on a slide: as a new table, or in
 - A new table lands in the middle of the slide, also over a table that is there, as in PowerPoint. Its cells without shading let the other table show through until it is moved.
 
 ## Next step
-The user decides on the merge. After that: a check that totals add up as shown, or the next item of the spec (line ends, rotation, slide list).
+Nothing is open here. The user decides what comes next. Suggested: put a new table into free space on the slide, a check that totals add up as shown, or the next item of the spec (line ends, rotation, slide list).
 
 ## Where it lives
 - Design: `2026-12-24-design.md` · Plan: `2026-12-24-plan.md` · Facts: `what-excel-gives.md` · Real samples from Excel, invented numbers: `shelfware/tests/browser/fixtures/excel-samples.json`
