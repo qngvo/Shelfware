@@ -11,10 +11,12 @@ type Copied = { text: string; html: string };
 const samples = JSON.parse(readFileSync(`${import.meta.dirname}/fixtures/excel-samples.json`, "utf8")) as Record<
   "formats" | "narrow" | "column" | "one-cell" | "empty" | "look" | "grid", Copied
 >;
+/** Excel's own mark. Without it, one cell or one column is only text in a table, as in many mails. */
+const EXCEL = '<html xmlns:x="urn:schemas-microsoft-com:office:excel">';
 /** A block as Excel writes it. */
 const excel = (rows: string[][]): Copied => ({
   text: rows.map((row) => `${row.join("\t")}\r\n`).join(""),
-  html: `<html><body><table>${rows.map((row) => `<tr>${row.map((word) => `<td>${word}</td>`).join("")}</tr>`).join("")}</table></body></html>`,
+  html: `${EXCEL}<body><table>${rows.map((row) => `<tr>${row.map((word) => `<td>${word}</td>`).join("")}</tr>`).join("")}</table></body></html>`,
 });
 
 const LINE = { color: "94A3B8", alpha: 1, widthPt: 0.75, dash: "solid" as const };
@@ -101,6 +103,7 @@ test("one cell alone becomes a text box, and a lost minus sign is still named", 
   const box = (await elements()).at(-1);
   assert.ok(box?.kind === "text");
   assert.equal(box.runs.map((run) => run.text).join(""), "12.5");
+  assert.equal(box.runs[0].color ?? box.color, "FF0000", "the red is the only sign that it is negative");
   assert.match(await alertText(), /12\.5 is negative in Excel, but has no minus sign/);
   // It stays until the user closes it. A message without a risk goes away after 7 seconds
   await page.waitForTimeout(7600);
@@ -279,10 +282,9 @@ test("with the cursor in a cell, several cells go in from there, and one goes in
   await paste(excel([["11.1", "14.8"]]));
   assert.deepEqual((await wordsOf(await theTable()))[2], ["EBITDA", "11.1", "14.8"]);
   await onCell(1, 1).dblclick();
-  await page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
-    "text/plain": new Blob(["43.0\r\n"], { type: "text/plain" }), "text/html": new Blob(["<table><tr><td>43.0</td></tr></table>"], { type: "text/html" }),
-  })]));
-  await press("End", "Control+v", "Escape");
+  await press("End");
+  await paste(excel([["43.0"]]));
+  await press("Escape");
   assert.equal(wordsOf(await theTable())[1][1], "42.143.0");
 });
 
@@ -299,10 +301,10 @@ test("with the cursor in a text box, several cells are refused, and one goes in 
 });
 
 test("one cell at the cursor brings its words, without the signs that Excel puts around them", async () => {
-  const twoLines = { text: '"FY24\nactual"\r\n', html: "<table><tr><td>FY24<br>actual</td></tr></table>" };
+  const twoLines = { text: '"FY24\nactual"\r\n', html: `${EXCEL}<table><tr><td>FY24<br>actual</td></tr></table>` };
   await onCell(1, 1).dblclick();
   await press("End");
-  await paste({ text: " $(1,250.5)\r\n", html: "<table><tr><td>$(1,250.5)</td></tr></table>" });
+  await paste({ text: " $(1,250.5)\r\n", html: `${EXCEL}<table><tr><td>$(1,250.5)</td></tr></table>` });
   await press("Escape");
   await onCell(2, 1).dblclick();
   await press("End");
@@ -319,11 +321,64 @@ test("one cell at the cursor brings its words, without the signs that Excel puts
   assert.equal(box?.kind === "text" && box.runs.map((run) => (run.breakLine ? "\n" : run.text)).join(""), "Source: companyFY24\nactual");
 });
 
-test("risky numbers are named by the rows of Excel, also in a table", async () => {
-  await onCell(3, 0).click();
-  await paste({ ...samples["one-cell"] });
-  assert.match(await alertText(), /Check 1 of them:\nRow 1, column 1, 12\.5 is negative/);
-  assert.equal((await theTable()).rows[3][0].runs[0].color, "FF0000");
+test("a risky number is named by its row in the table on the slide", async () => {
+  await onCell(3, 1).click();
+  await paste(samples["one-cell"]);
+  assert.match(await alertText(), /Check 1 of them:\nNet debt, 12\.5 is negative/);
+  assert.equal((await theTable()).rows[3][1].runs[0].color, "FF0000");
+});
+
+test("the note about a risky number stays while the number is there, and comes back with it", async () => {
+  await onCell(3, 1).click();
+  await paste(samples["one-cell"]);
+  const isShown = async () => (await page.getByRole("alert").count()) === 1;
+  // Another change, and Undo of that one
+  await press("Escape", "ArrowRight", "Control+z");
+  assert.equal(wordsOf(await theTable())[3][1], "12.5");
+  assert.equal(await isShown(), true);
+  await press("Control+z");
+  assert.deepEqual(wordsOf(await theTable()), START);
+  assert.equal(await isShown(), false);
+  await press("Control+y");
+  assert.equal(await isShown(), true);
+  await onCell(3, 1).dblclick();
+  await press("Control+a");
+  await page.keyboard.type("(12.5)");
+  await press("Escape");
+  await page.getByRole("alert").waitFor({ state: "detached" }).catch(() => {});
+  assert.match(wordsOf(await theTable())[3][1], /^\(12\.5\)$/);
+});
+
+test("an older message does not hide the note, and Dismiss closes only what was read", async () => {
+  const upload = page.locator('input[type=file][accept*="html"]').first();
+  await upload.setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") });
+  assert.match(await alertText(), /Please upload an \.html/);
+  await paste(samples.formats);
+  assert.match(await alertText(), /^41 cells pasted/);
+  await upload.setInputFiles({ name: "b.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") });
+  assert.match(await alertText(), /Please upload an \.html/);
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  assert.match(await alertText(), /^41 cells pasted/, "it was not read yet");
+});
+
+test("many columns or rows in a small table: no number runs into the next one, and the note says that it is past the slide", async () => {
+  const months = Array.from({ length: 24 }, (_, i) => `1,2${10 + i}.5`);
+  await onCell(1, 1).click();
+  await paste(excel([months]));
+  assert.match(await statusText(), /22 columns were added\. The table runs past the slide\./);
+  const overlaps = await page.locator('[data-testid=pptx-slide-canvas] [data-id="Table"] td').evaluateAll((cells) => cells.filter((td) => td.scrollWidth > td.clientWidth + 1).map((td) => td.textContent));
+  assert.deepEqual(overlaps, []);
+  await press("Control+z");
+  await onCell(1, 1).click();
+  await paste(excel(Array.from({ length: 40 }, (_, i) => [`${i}.5`])));
+  assert.match(await statusText(), /37 rows were added\. The table runs past the slide\./);
+});
+
+test("text from a mail that uses a table for its layout lands as text", async () => {
+  await paste({ text: "Hello\r\n\r\nNet debt fell.\r\n", html: "<table><tr><td><p>Hello</p><p>Net debt fell.</p></td></tr></table>" });
+  const box = (await elements()).at(-1);
+  assert.ok(box?.kind === "text");
+  assert.match(box.runs.map((run) => run.text).join(""), /Hello.*Net debt fell\./);
 });
 
 test("a number that would be lost behind a merged cell stops the paste", async () => {

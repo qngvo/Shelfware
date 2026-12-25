@@ -34,11 +34,11 @@ const risksOf = (cells: CopiedCell[]) => cells.flatMap((cell, i) => (cell.risk ?
 /** A block as Excel writes it, for cases that are not in the samples. */
 function excel(rows: string[][]): Sample {
   const html = rows.map((row) => `<tr>${row.map((word) => `<td>${word.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</td>`).join('')}</tr>`).join('');
-  return { text: rows.map((row) => `${row.join('\t')}\r\n`).join(''), html: `<html><body><table>${html}</table></body></html>` };
+  return { text: rows.map((row) => `${row.join('\t')}\r\n`).join(''), html: `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table>${html}</table></body></html>` };
 }
 const withFormat = (word: string, code: string, inner = word): Sample => ({
   text: `${word}\r\n`,
-  html: `<html><head><style><!--\n.xl65\n\t{mso-number-format:${code};}\n--></style></head><body><table><tr><td class=xl65 align=right>${inner}</td></tr></table></body></html>`,
+  html: `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><style><!--\n.xl65\n\t{mso-number-format:${code};}\n--></style></head><body><table><tr><td class=xl65 align=right>${inner}</td></tr></table></body></html>`,
 });
 
 const SHOWN = [
@@ -150,13 +150,16 @@ test('a table can have as many rows and columns as in PowerPoint, and no more', 
   assert.deepEqual([read(block(75, 75)).rows, read(block(75, 75)).cols], [75, 75]);
   for (const [rows, cols] of [[76, 1], [1, 76], [76, 76]]) assert.equal(readCells(block(rows, cols).text, block(rows, cols).html), 'tooMany', `${rows} x ${cols}`);
   // Long columns. The answer comes before the HTML is read: this one does not even have the cells
-  assert.equal(readCells('7\r\n'.repeat(1_000_000), '<table>'), 'tooMany');
-  assert.equal(readCells('7\r\n'.repeat(100_000), '<table>'), 'tooMany');
+  assert.equal(readCells('7\r\n'.repeat(1_000_000), '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><table>'), 'tooMany');
+  assert.equal(readCells('7\r\n'.repeat(100_000), '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><table>'), 'tooMany');
 });
 
 test('words that only have a table next to them are not cells', () => {
   assert.equal(readCells('Net debt fell.\r\nSee table', '<p>Net debt fell.</p><table><tr><td>See table</td></tr></table>'), 'notCells');
   assert.equal(readCells('Revenue\t57.9', ''), 'notCells');
+  // Many mails and web pages use a table only to place their text
+  assert.equal(readCells('Hello\r\n\r\nNet debt fell.', '<table><tr><td><p>Hello</p><p>Net debt fell.</p></td></tr></table>'), 'notCells');
+  assert.equal(readCells('Hello\r\nNet debt fell.', '<table><tr><td>Hello</td></tr><tr><td>Net debt fell.</td></tr></table>'), 'notCells');
   assert.equal(readCells('Revenue 57.9', '<p>Revenue 57.9</p>'), 'notCells');
   assert.equal(readCells('Intro\r\nRevenue\t57.9\r\n', '<p>Intro</p><table><tr><td>Revenue</td><td>57.9</td></tr></table>'), 'mismatch');
 });
@@ -177,6 +180,11 @@ test('a format that hides the minus sign is seen, one that shows it is not blame
   assert.equal(risk('0.0', '"0\\.0\\;0\\.0"'), undefined, 'a zero');
   assert.equal(risk('7.5', '"0\\.0_\\)\\;\\\\\\(0\\.0\\\\\\)"'), undefined, 'brackets');
   assert.equal(risk('7.5', '"0\\.0\\;\\0022less \\00220\\.0"'), 'maybeNegative');
+  // All four asked in Excel
+  assert.equal(risk('7.5', '"General\\;\\[Red\\]General"', red('7.5')), 'noMinus');
+  assert.equal(risk('7.5 US-$', '"0\\.0\\0022 US-$\\0022\\;0\\.0\\0022 US-$\\0022"'), 'maybeNegative', 'the dash belongs to the unit');
+  assert.equal(risk('-7.5', '"0\\.0\\;\\0022-\\00220\\.0"'), undefined);
+  assert.equal(risk('7.5-', '"0\\.0\\;0\\.0-"'), undefined);
   assert.equal(risk('7.5', '"0\\.0\\;\\[Red\\]0\\.0"', red('7.5')), 'noMinus');
   assert.equal(risk('7.5', '"0\\.0\\;\\[Red\\]0\\.0"', '<font color=red>7.5</font>'), 'noMinus', 'a color by name');
   assert.equal(risk('7.5', '"0\\.0\\;\\[Red\\]0\\.0"'), undefined, 'not red, so it is positive');
@@ -189,6 +197,12 @@ test('a format that hides the minus sign is seen, one that shows it is not blame
 
 test('a number that Excel did not show at all is named', () => {
   assert.equal(read(excel([['Cash', '####']])).cells[1].risk, 'notShown');
+  assert.deepEqual(read(excel([['#', 'Company'], ['1', 'Acme']])).cells.map((cell) => cell.risk), [undefined, undefined, undefined, undefined], 'the header of a ranking');
+});
+
+test('a number that Excel shortened is named, also with a decimal comma', () => {
+  const [point, comma, plain] = read(excel([['1.23457E+11', '-1,2E-05', '1E']])).cells;
+  assert.deepEqual([point.risk, comma.risk, plain.risk], ['shortened', 'shortened', undefined]);
 });
 
 test('spaces that line up numbers go, spaces that indent words stay as an indent', () => {
@@ -199,4 +213,30 @@ test('spaces that line up numbers go, spaces that indent words stay as an indent
 
 test('other languages and signs that would break the file', () => {
   assert.deepEqual(read(excel([['Doanh thu thuần', '57,9 €', 'a\u0007b']])).cells.map(words), ['Doanh thu thuần', '57,9 €', 'ab']);
+});
+
+test('a number that is struck out in Excel is struck out here, or it would look valid', () => {
+  const sample = excel([['Revenue', '57.9 61.1']]);
+  const struck = { ...sample, html: sample.html.replace('57.9 61.1', '<s>57.9</s> 61.1') };
+  assert.deepEqual(read(struck).cells[1].runs, [{ text: '57.9 ', strike: true }, { text: '61.1' }]);
+  const styled = { ...sample, html: sample.html.replace('<td>57.9 61.1', "<td style='text-decoration:line-through'>57.9 61.1") };
+  assert.deepEqual(read(styled).cells[1].runs, [{ text: '57.9 61.1', strike: true }]);
+});
+
+test('a title that is merged over two rows, as Excel writes it', () => {
+  // The second row has no cell of its own. The last one is only for the widths of the columns
+  const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><table><tr><td colspan=3 rowspan=2>US$ in millions</td></tr><tr height=20></tr>
+    <tr><td>Revenue</td><td>57.9</td><td>61.1</td></tr><![if supportMisalignedColumns]><tr height=0 style='display:none'><td></td><td></td><td></td></tr><![endif]></table></html>`;
+  const block = read({ text: 'US$ in millions\t\t\r\n\t\t\r\nRevenue\t57.9\t61.1\r\n', html });
+  assert.deepEqual([block.rows, block.cols, block.cells[0].bottom, block.cells[0].right], [3, 3, 1, 2]);
+  assert.deepEqual(block.cells.map(words), ['US$ in millions', 'Revenue', '57.9', '61.1']);
+});
+
+test('a picture or chart over the cells is noticed', () => {
+  const sample = excel([['Revenue', '57.9'], ['EBITDA', '']]);
+  const withChart = { ...sample, html: sample.html.replace('<td></td>', '<td><!--[if gte vml 1]><v:shape/><![endif]--><img width=200 height=100 src="file:///C:/clip_image001.png"></td>') };
+  assert.equal(read(withChart).hasPicture, true);
+  assert.equal(read(sample).hasPicture, undefined);
+  // Without any words the picture is what the user wants
+  assert.equal(readCells('\r\n\r\n', withChart.html.replace(/Revenue|57\.9|EBITDA/g, '')), 'notCells');
 });

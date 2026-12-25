@@ -19,19 +19,29 @@ export function sliceColors(chart: Pick<ChartElement, 'categories' | 'series'>):
   return chart.categories.map((_, i) => colors[i % colors.length]);
 }
 
-/** Dark or white, whichever is easier to read on this color. */
-export function textColorOn(hex: string): string {
-  const dark = '1E293B';
+/** How much two colors differ in light: 1 is the same, 21 is black on white. */
+function contrastOf(one: string, other: string): number {
   const luminance = (color: string) => {
     const [r, g, b] = [0, 2, 4]
       .map((i) => parseInt(color.slice(i, i + 2), 16) / 255)
       .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  const onDark = (luminance(hex) + 0.05) / (luminance(dark) + 0.05);
-  const onWhite = 1.05 / (luminance(hex) + 0.05);
-  return onDark > onWhite ? dark : 'FFFFFF';
+  const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
 }
+
+/** Dark or white, whichever is easier to read on this color. */
+export function textColorOn(hex: string): string {
+  const dark = '1E293B';
+  return contrastOf(hex, dark) > contrastOf(hex, 'FFFFFF') ? dark : 'FFFFFF';
+}
+
+/** Below this, text is lost in the color behind it. */
+const LEAST_CONTRAST = 2;
+
+/** The color itself, or dark or white if nobody could read it on this background. */
+export const readableOn = (color: string, background: string) => (contrastOf(color, background) >= LEAST_CONTRAST ? color : textColorOn(background));
 
 /** What a pie cannot show, in words for the user. */
 export function pieWarnings({ chartType, series }: Pick<ChartElement, 'chartType' | 'series'>): string[] {

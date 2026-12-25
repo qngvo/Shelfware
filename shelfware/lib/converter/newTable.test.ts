@@ -200,3 +200,26 @@ test('a deck with smaller text than 8 pt keeps it', () => {
   const tiny = withTextSize(plainTable(75, 30), 7);
   assert.equal(textSizeOf(fitOnSlide(tiny, SLIDE, measure)), 7);
 });
+
+test('a title over two rows leaves no row without a cell, because PowerPoint cannot read that', () => {
+  const title = { top: 0, left: 0, bottom: 1, right: 2, runs: [{ text: 'US$ in millions' }], align: 'left' as const };
+  const rows = block([['', '', ''], ['', '', ''], ['Revenue', '57.9', '61.1']]);
+  const table = tableFromCells({ ...rows, cells: [title, ...rows.cells.filter((c) => c.top === 2)] }, [slide([model])], 0, SLIDE);
+  assert.deepEqual(table.rows.map((row) => row.map((c) => [c.text, c.colspan, c.rowspan])), [
+    [['US$ in millions', 3, undefined]],
+    [['Revenue', undefined, undefined], ['57.9', undefined, undefined], ['61.1', undefined, undefined]],
+  ]);
+  assert.equal(table.rowHeightsIn.length, 2);
+});
+
+test('the text can be read, also when the look comes from a slide of another color', () => {
+  const white = (text: string) => cell(text, { color: 'FFFFFF', runs: [{ text, color: 'FFFFFF' }] });
+  const onDark = { ...model, rows: [['US$m', 'FY24', 'FY25'], ['Revenue', '42.1', '57.9'], ['EBITDA', '10.2', '13.9']].map((row) => row.map(white)), rowHeightsIn: [0.4, 0.4, 0.4] };
+  const table = tableFromCells(sample('grid'), [slide([onDark], '0F172A'), slide([])], 1, SLIDE);
+  assert.deepEqual([at(table, 1, 1), at(table, 2, 2)].map((c) => [c.color, c.runs[0].color]), [['1E293B', '1E293B'], ['1E293B', '1E293B']]);
+  // A dark band in the model, with the usual dark text of its other rows
+  const band = { ...model, rows: [model.rows[0], ['North', '1.0', '2.0'].map((text) => cell(text, { fill: { hex: '1E3A5F', alpha: 1 }, runs: [{ text, color: 'FFFFFF' }] })), ...model.rows.slice(2)] };
+  const banded = at(tableFromCells(sample('grid'), [slide([band])], 0, SLIDE), 2, 2);
+  assert.deepEqual([banded.fill?.hex, banded.runs[0].color], ['1E3A5F', 'FFFFFF']);
+  assert.equal(at(fromDeck('formats'), 14, 2).runs[0].color, 'FF0000', 'red can be read on white');
+});

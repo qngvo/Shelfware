@@ -6,6 +6,8 @@ import type { SlideElement, TableCellData, TableElement, TextElement } from './t
 
 globalThis.DOMParser = new JSDOM().window.DOMParser;
 
+/** Excel's own mark. Without it, one cell or one column is only text in a table, as in many mails. */
+const EXCEL = '<html xmlns:x="urn:schemas-microsoft-com:office:excel">';
 const clipboard = (content: Record<string, string>, files: Array<{ name: string; type: string }> = []) =>
   ({ getData: (type: string) => content[type] ?? '', files: files as unknown as FileList });
 
@@ -26,12 +28,12 @@ test('only signs that a file can hold come in', () => {
 });
 
 test('cells from Excel are read, and nothing comes in when they cannot be trusted', () => {
-  const html = '<table><tr><td>Revenue</td><td>57.9</td></tr></table>';
+  const html = `${EXCEL}<table><tr><td>Revenue</td><td>57.9</td></tr></table>`;
   const png = { name: 'image.png', type: 'image/png' };
   const cells = readClipboard(clipboard({ 'text/plain': 'Revenue\t57.9\r\n', 'text/html': html }, [png]));
   assert.ok(cells?.kind === 'cells');
   assert.deepEqual([cells.block.rows, cells.block.cols], [1, 2]);
-  const one = readClipboard(clipboard({ 'text/plain': '57.9\r\n', 'text/html': '<table><td>57.9</td></table>' }));
+  const one = readClipboard(clipboard({ 'text/plain': '57.9\r\n', 'text/html': `${EXCEL}<table><td>57.9</td></table>` }));
   assert.ok(one?.kind === 'cells' && one.block.cells.length === 1);
   assert.deepEqual(readClipboard(clipboard({ 'text/plain': 'Revenue\t61.1\r\n', 'text/html': html }, [png])), { kind: 'refused', why: 'mismatch' });
   assert.deepEqual(readClipboard(clipboard({ 'text/plain': '1.\tBackground' })), { kind: 'text', text: '1.\tBackground' });
@@ -39,7 +41,7 @@ test('cells from Excel are read, and nothing comes in when they cannot be truste
 
 test('empty cells do not come in as the white picture that Excel sends with them', () => {
   const png = { name: 'image.png', type: 'image/png' };
-  const empty = clipboard({ 'text/plain': '\r\n\r\n', 'text/html': '<table><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table>' }, [png]);
+  const empty = clipboard({ 'text/plain': '\r\n\r\n', 'text/html': `${EXCEL}<table><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table>` }, [png]);
   assert.deepEqual(readClipboard(empty), { kind: 'refused', why: 'empty' });
 });
 

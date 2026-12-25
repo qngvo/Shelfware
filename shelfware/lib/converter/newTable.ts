@@ -1,8 +1,9 @@
-import { blankLike, placeCells, setBorders } from './editTable.ts';
+import { blankLike, joinEmptyRows, placeCells, setBorders } from './editTable.ts';
 import { plainText } from './editText.ts';
+import { readableOn } from './pieChart.ts';
 import { parsePrintedNumber } from './printedNumbers.ts';
 import type { CellBlock, CopiedCell } from './readCells.ts';
-import { newObjectId, newTextBox, type SlideSize } from './slideObjects.ts';
+import { colorAt, newObjectId, newTextBox, type SlideSize } from './slideObjects.ts';
 import type { BorderStyle, SlideData, TableCellData, TableElement } from './types.ts';
 
 /**
@@ -119,6 +120,16 @@ function spaceFor({ paddingPt }: TableCellData, { align, indentPt = 0 }: CopiedC
   return { ...paddingPt, left: align === 'left' ? wide + indentPt : narrow, right: align === 'right' ? wide : narrow };
 }
 
+/** A look from another slide can have white text without a dark cell behind it. */
+function readable(cell: TableCellData, slideColor: string): TableCellData {
+  const background = cell.fill && cell.fill.alpha > 0.5 ? cell.fill.hex : slideColor;
+  return {
+    ...cell,
+    color: readableOn(cell.color, background),
+    runs: cell.runs.map((run) => ({ ...run, color: readableOn(run.color ?? cell.color, background) })),
+  };
+}
+
 /** The words of a copied cell in the look of the table. */
 function fillCell(look: TableCellData, copied: CopiedCell): TableCellData {
   const emphasis = look.isHeader ? {} : { bold: copied.bold, italic: copied.italic };
@@ -147,7 +158,7 @@ function withTotalLines(table: TableElement, block: CellBlock, headerRows: numbe
   if (new Set(lined.map((cell) => cell.top)).size > (block.rows - headerRows) / 2) return table;
   let next = table;
   for (const cell of lined) {
-    const { color } = table.rows[headerRows]?.[0] ?? table.rows[0][0];
+    const { color } = table.rows[cell.top][0] ?? table.rows[0][0];
     const line = (widthPt: number): BorderStyle => ({ color, alpha: 1, widthPt: Math.min(MOST_LINE_PT, widthPt), dash: 'solid' });
     if (cell.lineAbovePt) next = setBorders(next, cell, 'top', line(cell.lineAbovePt));
     if (cell.lineBelowPt) next = setBorders(next, cell, 'bottom', line(cell.lineBelowPt));
@@ -160,9 +171,11 @@ export function tableFromCells(block: CellBlock, slides: SlideData[], slideIndex
   const headerRows = headerRowsOf(block);
   const model = nearestTable(slides, slideIndex);
   const lookAt = model ? lookOfModel(model, headerRows, block.rows, block.cols) : plainLook(slides, slideIndex, slide, headerRows);
+  const slideColor = colorAt(slides[slideIndex], { x: slide.w / 2, y: slide.h / 2 });
   const rows: TableCellData[][] = Array.from({ length: block.rows }, () => []);
   for (const cell of [...block.cells].sort((a, b) => a.top - b.top || a.left - b.left)) {
-    rows[cell.top].push(fillCell(lookAt({ row: cell.top, col: cell.left, isHeader: cell.top < headerRows }), cell));
+    const look = lookAt({ row: cell.top, col: cell.left, isHeader: cell.top < headerRows });
+    rows[cell.top].push(readable(fillCell(look, cell), slideColor));
   }
   const table: TableElement = {
     id: newObjectId(),
@@ -177,7 +190,8 @@ export function tableFromCells(block: CellBlock, slides: SlideData[], slideIndex
     colWidthsIn: Array.from({ length: block.cols }, () => 1),
     rowHeightsIn: Array.from({ length: block.rows }, () => 0.3),
   };
-  return withTotalLines(table, block, headerRows);
+  // A title over two full rows leaves a row in which no cell starts
+  return joinEmptyRows(withTotalLines(table, block, headerRows));
 }
 
 // ---------------------------------------------------------------- sizes

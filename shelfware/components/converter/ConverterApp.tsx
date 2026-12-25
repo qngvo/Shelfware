@@ -99,7 +99,7 @@ import {
   wholeGroups,
 } from '@/lib/converter/groups';
 import { pasteText as pasteIntoText } from '@/lib/converter/paragraphs';
-import { addedNote, pasteNote, type PasteNote } from '@/lib/converter/pasteNote';
+import { isStillThere, pasteNote, type Pasted } from '@/lib/converter/pasteNote';
 import { fitOnSlide, tableFromCells, textSizeOf } from '@/lib/converter/newTable';
 import type { CellBlock } from '@/lib/converter/readCells';
 import { COMMANDS, commandFor, focusOf, keysOf, type Command } from '@/lib/converter/shortcuts';
@@ -300,8 +300,8 @@ function Converter({ initial }: { initial: StoredDraft }) {
   const [exportError, setExportError] = useState<string | null>(null);
   /** Why a command did nothing, such as Paste with nothing to paste. Goes away on its own. */
   const [refusal, setRefusal] = useState<string | null>(null);
-  /** What came in with the last paste of cells. `about`: the object that has them. Without it, there is nothing to say. */
-  const [pasted, setPasted] = useState<(PasteNote & { about: string }) | null>(null);
+  /** The last paste of cells. `about`: the object that has them now. */
+  const [pasted, setPasted] = useState<(Pasted & { about: string }) | null>(null);
 
   const [savedDecks, setSavedDecks] = useState<SavedDeckRecord[]>([]);
   const [activeDeckId, setActiveDeckId] = useState<string | null>(initial.activeDeckId);
@@ -588,7 +588,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     return () => window.clearTimeout(t);
   }, [refusal]);
   useEffect(() => {
-    if (!pasted || pasted.isRisk) return;
+    if (!pasted || pasteNote(pasted)?.isRisk) return;
     const t = window.setTimeout(() => setPasted(null), 7000);
     return () => window.clearTimeout(t);
   }, [pasted]);
@@ -615,7 +615,6 @@ function Converter({ initial }: { initial: StoredDraft }) {
       const next = go(slideHistory);
       if (next === slideHistory) return;
       qaRunIdRef.current += 1;
-      setPasted(null);
       setSlideHistory(next);
       const { slideIndex, elementIds } = placeOfChange(slideHistory.present, next.present, activeSlideIndex);
       setActiveSlideIndex(slideIndex);
@@ -881,9 +880,10 @@ function Converter({ initial }: { initial: StoredDraft }) {
     });
   };
 
-  const pasteText = (text: string) => {
+  const pasteText = (text: string, color?: string) => {
     const step = newStep();
-    const start = newTextBox(slides, activeSlideIndex, middleOfSlide, slideSize);
+    const plain = newTextBox(slides, activeSlideIndex, middleOfSlide, slideSize);
+    const start = { ...plain, color: color ?? plain.color };
     const box: SlideElement = { ...pasteIntoText(start, { from: 0, to: 0 }, text).el, x: 1, y: 1, w: 0.3, label: text.replace(/\s+/g, ' ').slice(0, 34) };
     // Only the browser knows how much room the words need, so the box is drawn first and then fitted
     flushSync(() => addObjects([box], step));
@@ -900,30 +900,30 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setPasted(null);
     setRefusal(message);
   };
-  /** One cell among other words needs a note only if its number can be misread. */
-  const noteOneCell = (block: CellBlock, about: string) => {
-    const note = pasteNote(block);
+  /** The note comes before older messages: the user must see it now. */
+  const notePaste = (paste: Pasted, about: string) => {
     setRefusal(null);
-    setPasted(note.isRisk ? { ...note, about } : null);
+    setParseError(null);
+    setExportError(null);
+    setPasted({ ...paste, about });
+  };
+  const pasteInto = (cells: CellsHandle, block: CellBlock, kind?: 'own') => {
+    const done = cells.put(block);
+    if ('refused' in done) refusePaste(done.refused);
+    else notePaste({ block, kind, ...done }, selectedElementIds[0]);
   };
   const pasteOwnCells = (table: TableElement, into: CellsHandle | null) => {
+    if (into) return pasteInto(into, blockOf(table), 'own');
     setPasted(null);
-    if (!into) return addObjects(copyOf([{ ...table, x: table.x + ASIDE_IN, y: table.y + ASIDE_IN }]));
-    const change = into.put(blockOf(table));
-    if ('refused' in change) return refusePaste(change.refused);
-    const added = addedNote(change).trim();
-    if (added) setPasted({ text: added, isRisk: false, about: selectedElementIds[0] });
+    addObjects(copyOf([{ ...table, x: table.x + ASIDE_IN, y: table.y + ASIDE_IN }]));
   };
   const pasteCells = (block: CellBlock, into: CellsHandle | null) => {
-    if (into) {
-      const change = into.put(block);
-      if ('refused' in change) return refusePaste(change.refused);
-      setRefusal(null);
-      return setPasted({ ...pasteNote(block, change), about: selectedElementIds[0] });
-    }
+    if (into) return pasteInto(into, block);
     // One number alone is no table
-    if (block.cells.length === 1) return noteOneCell(block, pasteText(plainText(block.cells[0].runs)));
-    setRefusal(null);
+    if (block.cells.length === 1) {
+      const [{ runs }] = block.cells;
+      return notePaste({ block, kind: 'words' }, pasteText(plainText(runs), runs[0].color));
+    }
     const step = newStep();
     const start = tableFromCells(block, slides, activeSlideIndex, slideSize);
     const { id } = start;
@@ -940,8 +940,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     setSelectedElementIds([id]);
     showSelection();
     const sizePt = textSizeOf(fitted);
-    const isPastSlide = fitted.w > slideSize.w || fitted.h > slideSize.h;
-    setPasted({ ...pasteNote(block, { textPt: sizePt < textSizeOf(start) ? sizePt : undefined, isPastSlide }), about: id });
+    notePaste({ block, change: { textPt: sizePt < textSizeOf(start) ? sizePt : undefined } }, id);
   };
 
   const addPictures = async (files: File[], middle?: { x: number; y: number } | null) => {
@@ -963,7 +962,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
     getCells: () => slideViewRef.current?.cells() ?? null,
     onPasteCells: pasteCells,
     onPasteOwnCells: pasteOwnCells,
-    onTypeCell: (block) => noteOneCell(block, selectedElementIds[0]),
+    onTypeCell: (block) => notePaste({ block, kind: 'words' }, selectedElementIds[0]),
     // The browser calls every screenshot "image.png"
     onPastePictures: (files) => void addPictures(files.map((file) => (file.name === 'image.png' ? new File([file], '', { type: file.type }) : file))),
     onRefuse: refusePaste,
@@ -1450,8 +1449,18 @@ function Converter({ initial }: { initial: StoredDraft }) {
     </div>
   );
 
-  const pastedNote = pasted && slides.some((slide) => slide.elements.some((el) => el.id === pasted.about)) ? pasted : null;
+  const pastedInto = pasted && slides.flatMap((slide) => slide.elements).find((el) => el.id === pasted.about);
+  const isPastSlide = pastedInto?.kind === 'table' && (pastedInto.x + pastedInto.w > slideSize.w + 0.01 || pastedInto.y + pastedInto.h > slideSize.h + 0.01);
+  const pastedNote = pasted && isStillThere(pastedInto ?? undefined, pasted.block) ? pasteNote({ ...pasted, change: { ...pasted.change, isPastSlide } }) : null;
   const problem = exportError || parseError || refusal || (pastedNote?.isRisk && pastedNote.text);
+  /** Only what the user has read goes away. What it covered comes up then. */
+  const dismissMessage = () => {
+    if (exportError) setExportError(null);
+    else if (parseError) setParseError(null);
+    else if (refusal) setRefusal(null);
+    else if (pastedNote) setPasted(null);
+    else setExportNotice(null);
+  };
 
   return (
     <div
@@ -1584,13 +1593,7 @@ function Converter({ initial }: { initial: StoredDraft }) {
           </div>
           <button
             type="button"
-            onClick={() => {
-              setExportError(null);
-              setParseError(null);
-              setRefusal(null);
-              setPasted(null);
-              setExportNotice(null);
-            }}
+            onClick={dismissMessage}
             className="text-current underline whitespace-nowrap"
           >
             Dismiss

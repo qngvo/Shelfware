@@ -18,7 +18,7 @@ export type CellRisk = 'noMinus' | 'maybeNegative' | 'error' | 'shortened' | 'no
 
 /** A cell with the places it covers in the block. */
 export interface CopiedCell extends CellRange {
-  /** Words, line breaks and footnote marks. A color only for `noMinus`. */
+  /** Words, line breaks, footnote marks, and what is struck out. A color only for `noMinus`. */
   runs: TextRun[];
   bold?: boolean;
   italic?: boolean;
@@ -34,6 +34,8 @@ export interface CellBlock {
   rows: number;
   cols: number;
   cells: CopiedCell[];
+  /** A picture or chart lay over the cells. It is not part of the block. */
+  hasPicture?: boolean;
 }
 
 export type CellsRead = CellBlock | 'notCells' | 'tooMany' | 'mismatch' | 'empty';
@@ -44,7 +46,9 @@ const PT_FOR_INDENT = 9;
 const PT_FOR_SPACE = 3;
 
 export function readCells(copiedText: string, copiedHtml: string): CellsRead {
-  if (!/<table/i.test(copiedHtml)) return 'notCells';
+  // Without a tab, only the mark of Excel says that these are cells: mails and web pages place their text with tables
+  const isFromExcel = /schemas-microsoft-com:office:excel|Excel\.Sheet/i.test(copiedHtml);
+  if (!/<table/i.test(copiedHtml) || !(isFromExcel || copiedText.includes('\t'))) return 'notCells';
   if (copiedText.length > MOST.letters || copiedText.split('\n').length > MOST.lines) return 'tooMany';
   const text = cleanText(copiedText);
 
@@ -57,12 +61,15 @@ export function readCells(copiedText: string, copiedHtml: string): CellsRead {
   if (page.body.textContent?.trim()) return text.includes('\t') ? 'mismatch' : 'notCells';
 
   const lookOf = readStyles([...page.querySelectorAll('style')].map((el) => el.textContent ?? '').join('\n'));
-  const places = placeCells({ rows: [...table.rows].map((row) => [...row.cells].flatMap(spansOf)) });
-  const rows = table.rows.length;
+  // Excel can add a hidden row that only holds the widths of the columns
+  const shownRows = [...table.rows].filter((row) => !/display:\s*none/i.test(row.getAttribute('style') ?? ''));
+  const places = placeCells({ rows: shownRows.map((row) => [...row.cells].flatMap(spansOf)) });
+  const rows = shownRows.length;
   const cols = Math.max(0, ...places.map((place) => place.right + 1));
   if (rows > MAX_TABLE || cols > MAX_TABLE) return 'tooMany';
   // Excel writes a block without a word without its tabs too
-  if (!text.trim() && places.every(({ cell }) => !cell.td?.textContent?.trim())) return 'empty';
+  const hasPicture = table.querySelector('img') !== null;
+  if (!text.trim() && places.every(({ cell }) => !cell.td?.textContent?.trim())) return hasPicture ? 'notCells' : 'empty';
 
   const wanted = Array.from({ length: rows }, () => new Array<string | null>(cols).fill(null));
   for (const place of places) {
@@ -76,6 +83,7 @@ export function readCells(copiedText: string, copiedHtml: string): CellsRead {
     rows,
     cols,
     cells: places.map(({ cell: { td }, top, left, bottom, right }) => ({ top, left, bottom, right, ...readCell(words[top][left], td, lookOf) })),
+    ...(hasPicture && { hasPicture }),
   };
 }
 
@@ -146,7 +154,7 @@ function readCell(copied: string, td: HTMLTableCellElement | undefined, lookOf: 
   const indentPt = spaces * PT_FOR_SPACE + (Number(look['mso-char-indent-count']) || 0) * PT_FOR_INDENT;
   const [lineAbovePt, lineBelowPt] = [linePt(look['border-top']), linePt(look['border-bottom'])];
   return {
-    runs: runsOf(word, isNarrow ? undefined : td).map((run) => (risk === 'noMinus' && !run.breakLine ? { ...run, color } : run)),
+    runs: runsOf(word, isNarrow ? undefined : td, lookOf).map((run) => (risk === 'noMinus' && !run.breakLine ? { ...run, color } : run)),
     align: alignOf(word, td, look, isNarrow || risk === 'error' || risk === 'notShown'),
     ...(Number(look['font-weight']) >= 600 && { bold: true }),
     ...(look['font-style'] === 'italic' && { italic: true }),
@@ -167,15 +175,21 @@ function alignOf(word: string, td: Element | undefined, look: Look, isMisplaced:
   return known(td?.getAttribute('align')) ?? (isFigure(word) ? 'right' : 'left');
 }
 
-/** The words of the text, with the footnote marks of the HTML. Both have the same letters, apart from spaces. */
-function runsOf(word: string, td: Element | undefined): TextRun[] {
-  const scripts: Array<TextRun['script']> = [];
-  const visit = (node: Node, script: TextRun['script']) => {
-    if (node.nodeType === 3) scripts.push(...Array.from({ length: compact(cleanText(node.textContent ?? '')).length }, () => script));
-    const own = node.nodeName === 'SUP' ? 'super' : node.nodeName === 'SUB' ? 'sub' : script;
+type Mark = Pick<TextRun, 'script' | 'strike'>;
+
+/** The words of the text, with the footnote marks and the strikes of the HTML. Both have the same letters, apart from spaces. */
+function runsOf(word: string, td: Element | undefined, lookOf: (el: Element) => Look): TextRun[] {
+  const marks: Mark[] = [];
+  const visit = (node: Node, mark: Mark) => {
+    if (node.nodeType === 3) return marks.push(...Array.from(compact(cleanText(node.textContent ?? '')).split(''), () => mark));
+    // Not a comment: Excel puts one next to each picture
+    if (node.nodeType !== 1) return;
+    const { nodeName } = node;
+    const isStruck = ['S', 'STRIKE', 'DEL'].includes(nodeName) || /line-through/.test(lookOf(node as Element)['text-decoration'] ?? '');
+    const own: Mark = { ...mark, ...(isStruck && { strike: true }), ...(nodeName === 'SUP' && { script: 'super' }), ...(nodeName === 'SUB' && { script: 'sub' }) };
     node.childNodes.forEach((child) => visit(child, own));
   };
-  if (td) visit(td, undefined);
+  if (td) td.childNodes.forEach((child) => visit(child, /line-through/.test(lookOf(td)['text-decoration'] ?? '') ? { strike: true } : {}));
 
   const runs: TextRun[] = [];
   let letter = 0;
@@ -187,11 +201,12 @@ function runsOf(word: string, td: Element | undefined): TextRun[] {
       continue;
     }
     const isSpace = /\s/.test(sign);
-    const last = runs.at(-1);
-    const script = isSpace && !isNew ? last?.script : scripts[letter];
+    const last = isNew ? undefined : runs.at(-1);
+    const { script, strike }: Mark = (isSpace ? last : marks[letter]) ?? {};
     if (!isSpace) letter += 1;
-    if (last && !isNew && last.script === script) last.text += sign === '\t' ? ' ' : sign;
-    else runs.push({ text: sign === '\t' ? ' ' : sign, ...(script && { script }) });
+    const text = sign === '\t' ? ' ' : sign;
+    if (last && last.script === script && last.strike === strike) last.text += text;
+    else runs.push({ text, ...(script && { script }), ...(strike && { strike }) });
     isNew = false;
   }
   return runs;
@@ -202,9 +217,10 @@ function runsOf(word: string, td: Element | undefined): TextRun[] {
 const ERROR = /^#(DIV\/0!|REF!|N\/A|VALUE!|NAME\?|NUM!|NULL!|SPILL!|CALC!|FIELD!|BLOCKED!|CONNECT!|BUSY!|UNKNOWN!|GETTING_DATA)$/;
 
 function riskOf(word: string, format: string | undefined, hasColor: boolean): CellRisk | undefined {
-  if (/^#+$/.test(word)) return 'notShown';
+  // One alone is the header of a ranking
+  if (/^##+$/.test(word)) return 'notShown';
   if (ERROR.test(word)) return 'error';
-  if (/^\(?-?\d(\.\d+)?E[+-]\d+\)?$/.test(word)) return 'shortened';
+  if (/^\(?-?\d([.,]\d+)?E[+-]\d+\)?$/.test(word)) return 'shortened';
   if (!/[1-9]/.test(word) || !format) return undefined;
   const { hidesMinus, onlyNegativesHaveColor } = readFormat(formatCode(format));
   if (!hidesMinus) return undefined;
@@ -229,8 +245,12 @@ function readFormat(code: string): { hidesMinus: boolean; onlyNegativesHaveColor
   const isTurned = conditions(parts[0]).some((condition) => /^\[<=?0\]$/.test(condition));
   const [negative, positive] = isTurned ? [parts[0], parts[1]] : [parts[1], parts[0]];
   const hasColor = (part: string[] = []) => part.some((piece) => /^\[(?:Black|Blue|Cyan|Green|Magenta|Red|White|Yellow|Color ?\d+)\]$/i.test(piece));
-  const showsNumber = negative?.some((piece) => /^[0#?]$/.test(piece));
-  const showsSign = negative?.some((piece) => !piece.startsWith('[') && /[-(\u2212\u2013]/.test(piece));
+  const isNumber = (piece: string) => /^[0#?]$/.test(piece);
+  const showsNumber = negative?.some(isNumber) || /General/i.test(negative?.join('') ?? '');
+  // A dash in quoted words after the number belongs to a unit, such as " US-$"
+  const isSign = (piece: string, i: number) =>
+    !piece.startsWith('[') && /[-(\u2212\u2013]/.test(piece) && (!piece.startsWith('"') || !negative.slice(0, i).some(isNumber) || /^"[\s()\u2212\u2013-]*"$/.test(piece));
+  const showsSign = negative?.some(isSign);
   return {
     hidesMinus: parts.length > 1 && isAtZero && Boolean(showsNumber) && !showsSign,
     onlyNegativesHaveColor: hasColor(negative) && !hasColor(positive),

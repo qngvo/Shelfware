@@ -32,7 +32,7 @@ import {
 } from '@/lib/converter/editTable';
 import { formatRuns, readTypedRuns, runsToTypeIn } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
-import { noPlaceFor, REFUSED, type PasteChange } from '@/lib/converter/pasteNote';
+import { noPlaceFor, REFUSED, type Pasted } from '@/lib/converter/pasteNote';
 import type { CellBlock } from '@/lib/converter/readCells';
 import { commandFor } from '@/lib/converter/shortcuts';
 import { changeOfRun, editForCommand, type TextEdit } from '@/lib/converter/textLook';
@@ -50,7 +50,7 @@ import type { Resized } from './useSlidePointer';
 export interface CellsHandle {
   isTyping: boolean;
   /** Puts copied cells in, from the first selected cell to the right and down. `refused`: why nothing changed. */
-  put: (block: CellBlock) => PasteChange | { refused: string };
+  put: (block: CellBlock) => Pick<Pasted, 'change' | 'into'> | { refused: string };
   /** The selected cells as a table of their own. */
   copied: () => TableElement;
   /** Empties them. The rows stay. */
@@ -219,7 +219,7 @@ export function SlideTable({
     if (columnsToFit.current) {
       const [columns, wordsIn] = [columnsToFit.current, neededColumnWidths(tableRef.current, screenPxPerIn, 'word')];
       columnsToFit.current = null;
-      const widen = (now: TableElement) => widenToWords(now, columns, wordsIn, preset.widthIn - now.x);
+      const widen = (now: TableElement) => widenToWords(now, columns, wordsIn);
       // The rows are measured after that, or a number that broke would leave its row too high
       if (widen(table) !== table) return onEdit(step, widen);
     }
@@ -544,14 +544,15 @@ export function SlideTable({
           put: (block) => {
             const typedIn = typing && places.find((place) => place.row === typing.row && place.index === typing.index);
             const { top, left } = typedIn ?? range;
-            const put = putCells(table, { row: top, col: left }, block, measureColumns('word'), preset.widthIn - table.x);
+            const put = putCells(table, { row: top, col: left }, block, measureColumns('word'));
             if (put === 'tooMany') return { refused: REFUSED.tooMany };
             if ('noPlaceFor' in put) return { refused: noPlaceFor(put.noPlaceFor) };
             const { table: filled, range: at, rowsAdded, columnsAdded } = put;
             columnsToFit.current = { from: at.left, to: at.right };
             changeGrid(() => filled);
             setSelection({ anchor: { row: at.top, col: at.left }, focus: { row: at.bottom, col: at.right } });
-            return { rowsAdded, columnsAdded, hadMergedCells: block.cells.some((cell) => cell.right > cell.left || cell.bottom > cell.top) };
+            const hadMergedCells = block.cells.some((cell) => cell.right > cell.left || cell.bottom > cell.top);
+            return { change: { rowsAdded, columnsAdded, hadMergedCells }, into: { table: filled, row: at.top, col: at.left } };
           },
         }
       : null

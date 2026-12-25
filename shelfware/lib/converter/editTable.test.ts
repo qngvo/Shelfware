@@ -227,7 +227,7 @@ const plain: TableElement = {
   rows: [0, 1, 2].map((r) => [0, 1, 2].map((c) => cell(`${r}.${c}`, { fill: { hex: `00000${r}`, alpha: 1 }, borders: { bottom: line() }, runs: [{ text: `${r}.${c}`, italic: true, fontSizePt: 10 }] }))),
 };
 const put = (t: TableElement, row: number, col: number, block: CellBlock) => {
-  const result = putCells(t, { row, col }, block, [1, 1, 1], 12);
+  const result = putCells(t, { row, col }, block, [1, 1, 1]);
   assert.ok(typeof result === 'object' && 'table' in result, JSON.stringify(result));
   return result;
 };
@@ -254,8 +254,8 @@ test('a block that is larger than the table makes it larger, as in PowerPoint', 
 
 test('no number is lost in a merged cell: then nothing is pasted', () => {
   // A covers 0,0 and 0,1. D covers 1,0 and 2,0
-  assert.deepEqual(putCells(table, { row: 0, col: 0 }, copied([['x', '57.9']]), [1, 1, 1], 12), { noPlaceFor: '57.9' });
-  assert.deepEqual(putCells(table, { row: 0, col: 1 }, copied([['12.5']]), [1, 1, 1], 12), { noPlaceFor: '12.5' });
+  assert.deepEqual(putCells(table, { row: 0, col: 0 }, copied([['x', '57.9']]), [1, 1, 1]), { noPlaceFor: '57.9' });
+  assert.deepEqual(putCells(table, { row: 0, col: 1 }, copied([['12.5']]), [1, 1, 1]), { noPlaceFor: '12.5' });
   assert.deepEqual(drawn(put(table, 0, 0, copied([['x', '', 'y'], ['1', '2', '3'], ['', '4', '5']])).table), ['x>2 y', '1v2 2 3', '4 5']);
 });
 
@@ -273,9 +273,9 @@ test('footnote marks and the red of a negative come along, a link of the old num
 test('a table never gets more rows or columns than PowerPoint can have', () => {
   const long = (rows: number) => copied(Array.from({ length: rows }, (_, i) => [String(i)]));
   assert.equal(put(plain, 0, 0, long(75)).table.rows.length, 75);
-  assert.equal(putCells(plain, { row: 1, col: 0 }, long(75), [1, 1, 1], 12), 'tooMany');
+  assert.equal(putCells(plain, { row: 1, col: 0 }, long(75), [1, 1, 1]), 'tooMany');
   const wide = copied([Array.from({ length: 74 }, (_, i) => String(i))]);
-  assert.equal(putCells(plain, { row: 0, col: 2 }, wide, [1, 1, 1], 12), 'tooMany');
+  assert.equal(putCells(plain, { row: 0, col: 2 }, wide, [1, 1, 1]), 'tooMany');
   // A table of the HTML can be longer. New numbers for its rows are no problem
   const huge = { ...plain, rows: Array.from({ length: 80 }, () => plain.rows[0]), rowHeightsIn: Array.from({ length: 80 }, () => 0.1) };
   assert.equal(put(huge, 0, 0, long(3)).table.rows.length, 80);
@@ -289,11 +289,12 @@ test('a cell that the HTML did not have can be filled, in a color that can be se
 });
 
 test('a column gets as wide as its longest number, and the others give the width', () => {
-  near(widenToWords(plain, { from: 1, to: 1 }, [1, 3, 1], 12).colWidthsIn, [1.5, 3, 1.5]);
-  assert.equal(widenToWords(plain, { from: 1, to: 1 }, [1, 2, 1], 12), plain, 'wide enough');
-  assert.equal(widenToWords(plain, { from: 0, to: 0 }, [1, 3, 1], 12), plain, 'only what was pasted');
-  const grown = widenToWords(plain, { from: 0, to: 2 }, [3, 3, 3], 8);
-  near([grown.w, ...grown.colWidthsIn], [8, 8 / 3, 8 / 3, 8 / 3]);
+  near(widenToWords(plain, { from: 1, to: 1 }, [1, 3, 1]).colWidthsIn, [1.5, 3, 1.5]);
+  assert.equal(widenToWords(plain, { from: 1, to: 1 }, [1, 2, 1]), plain, 'wide enough');
+  assert.equal(widenToWords(plain, { from: 0, to: 0 }, [1, 3, 1]), plain, 'only what was pasted');
+  // Better past the slide, where the note says so, than numbers that run into each other
+  const grown = widenToWords(plain, { from: 0, to: 2 }, [3, 3, 3]);
+  near([grown.w, ...grown.colWidthsIn], [9, 3, 3, 3]);
 });
 
 // ---------------------------------------------------------------- copied cells
@@ -331,4 +332,24 @@ test('a negative that only its red color shows stays red in its new place', () =
 test('an empty place of the HTML that is copied empties the cell it goes to', () => {
   const gap = { ...plain, rows: [[cell('a'), cell('', { isHeader: undefined })]], colWidthsIn: [3, 3], rowHeightsIn: [1.5] };
   assert.deepEqual(drawn(put(plain, 0, 0, blockOf(cutOut(gap, range(0, 0, 0, 1)))).table)[0], 'a _ 0.2');
+});
+
+test('many new columns squeeze no other column below its words', () => {
+  const months = copied([Array.from({ length: 20 }, () => '1,210.5')]);
+  const { table: wide } = put(plain, 0, 1, months);
+  const fitted = widenToWords(wide, { from: 1, to: 20 }, wide.colWidthsIn.map((_, i) => (i === 0 ? 1 : 0.8)));
+  assert.ok(fitted.colWidthsIn[0] >= 1 - 1e-6 && fitted.colWidthsIn.slice(1).every((width) => width >= 0.8 - 1e-6), String(fitted.colWidthsIn));
+});
+
+test('every kind of red that shows a negative goes along, other colors do not', () => {
+  const colored = (color: string) => ({ ...plain, rows: [[cell('12.5', { runs: [{ text: '12.5', color }] })]], colWidthsIn: [6], rowHeightsIn: [1.5] });
+  const kept = (color: string) => blockOf(colored(color)).cells[0].runs[0].color !== undefined;
+  for (const red of ['FF0000', 'C00000', '9C0006', '991B1B', '800000', 'DC2626', 'EF4444']) assert.equal(kept(red), true, red);
+  for (const other of ['111111', 'FFFFFF', '1D4ED8', 'F97316', 'B45309', '64748B']) assert.equal(kept(other), false, other);
+});
+
+test('a strike belongs to the number, not to the cell', () => {
+  const struck = { ...plain, rows: [[cell('Old', { runs: [{ text: 'Old', strike: true }] }), cell('b')]], colWidthsIn: [3, 3], rowHeightsIn: [1.5] };
+  assert.equal(at(put(struck, 0, 0, copied([['57.9']])).table, 0, 0).runs[0].strike, undefined);
+  assert.equal(at(put(plain, 0, 0, blockOf(struck)).table, 0, 0).runs[0].strike, true);
 });

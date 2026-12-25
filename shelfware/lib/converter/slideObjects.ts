@@ -202,7 +202,7 @@ function mainFont(slides: SlideData[]): string | undefined {
 }
 
 /** The color that lies at a place on the slide. */
-function colorAt(slide: SlideData, { x, y }: Place): string {
+export function colorAt(slide: SlideData, { x, y }: Place): string {
   const under = drawOrder(slide.elements).findLast(
     (el) => !el.hidden && (el.kind === 'shape' || el.kind === 'text') && (el.fill?.alpha ?? 0) > 0.5 && x >= el.x && x <= el.x + el.w && y >= el.y && y <= el.y + el.h
   );

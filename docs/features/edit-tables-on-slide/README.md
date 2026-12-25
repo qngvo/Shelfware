@@ -32,7 +32,7 @@ A banker changes a table where they see it: column width, row height, shading, b
 - Unproven: real client decks, very large tables, Safari and Firefox, touch screens.
 
 ## Next step
-The user decides if merge and split cells, and paste from Excel, come next.
+Paste from Excel, a new table and copying cells are built in [paste-from-excel](../paste-from-excel/README.md). The user decides if merge and split cells come next.
 
 ## Where it lives
 - Design: `2026-12-23-design.md` · Plan: `2026-12-23-plan.md` · Clickable mockup of the look (throwaway code, not for the app): `2026-12-23-mockup.html`

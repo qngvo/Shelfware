@@ -112,7 +112,7 @@ A PowerPoint user edits a slide in Shelfware by muscle memory: select several ob
 - Dragging selected words over several bullets to another place copies them; the old ones stay.
 
 ## Next step
-The P0 list is done. The spec puts paste from Excel next, with its own design. The user decides if and when.
+The P0 list is done. Paste from Excel and copying cells are a feature of their own: [paste-from-excel](../paste-from-excel/README.md). They replace the two decisions of 2026-12-23 above: "With cells of a table selected, Ctrl+C and Ctrl+X take nothing" and "Cells from Excel or Word are not pasted".
 
 ## Where it lives
 - Spec: `INTERACTION_SPEC.md` · Plans: `2026-12-23-step-1-plan.md`, `2026-12-23-step-2-plan.md`, `2026-12-23-step-3-plan.md`, `2026-12-23-step-4-plan.md`, `2026-12-23-step-5-plan.md`, `2026-12-24-step-6-plan.md`, `2026-12-24-step-7-plan.md`

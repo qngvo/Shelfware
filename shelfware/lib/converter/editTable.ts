@@ -336,7 +336,7 @@ export function deleteColumns(table: TableElement, from: number, to: number): Ta
 }
 
 /** A row where no cell starts is only the lower part of the row above it. PowerPoint cannot read it. */
-function joinEmptyRows(table: TableElement): TableElement {
+export function joinEmptyRows(table: TableElement): TableElement {
   const empty = table.rows.findIndex((row, i) => i > 0 && row.length === 0);
   if (empty === -1) return table;
   const rowHeightsIn = table.rowHeightsIn.map((height, row) => (row === empty - 1 ? height + table.rowHeightsIn[empty] : height));
@@ -370,7 +370,11 @@ export function cutOut(table: TableElement, range: CellRange): TableElement {
   return joinEmptyRows({ ...table, x, y, w: sum(widths), h: sum(heights), colWidthsIn: widths, rowHeightsIn: heights, rows });
 }
 
-const isRed = (hex: string) => parseInt(hex.slice(0, 2), 16) >= 0xb0 && parseInt(hex.slice(2, 4), 16) <= 0x60 && parseInt(hex.slice(4, 6), 16) <= 0x60;
+/** From dark red to light red, but not orange or brown. */
+function isRed(hex: string): boolean {
+  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return r >= 0x70 && r >= 2.5 * g && r >= 2.5 * b;
+}
 
 /** The words of all cells, to put them into other cells. They bring no look, but a negative that only its red color shows stays red. */
 export function blockOf(table: TableElement): CellBlock {
@@ -381,10 +385,11 @@ export function blockOf(table: TableElement): CellBlock {
     cells: cells.map(({ cell, top, left, bottom, right }) => {
       const words = plainText(cell.runs);
       const isUnsigned = isFigure(words) && !/[-(\u2212\u2013]/.test(words);
-      const runs = cell.runs.map(({ text, breakLine, script, color = cell.color }) => ({
+      const runs = cell.runs.map(({ text, breakLine, script, strike, color = cell.color }) => ({
         text,
         ...(breakLine && { breakLine }),
         ...(script && { script }),
+        ...(strike && { strike }),
         ...(isUnsigned && isRed(color) && { color }),
       }));
       return { top, left, bottom, right, align: cell.align, runs: words ? runs : [] };
@@ -401,7 +406,7 @@ export type PutCells = { table: TableElement; range: CellRange; rowsAdded: numbe
  * Puts copied cells into the table, from one place to the right and down. Only words change; the look of each cell
  * stays. If the table is too small it gets more rows and columns at its end, as in PowerPoint.
  */
-export function putCells(table: TableElement, at: { row: number; col: number }, block: CellBlock, minWidthsIn: number[], maxTableWidthIn: number): PutCells {
+export function putCells(table: TableElement, at: { row: number; col: number }, block: CellBlock, minWidthsIn: number[]): PutCells {
   const range = { top: at.row, left: at.col, bottom: at.row + block.rows - 1, right: at.col + block.cols - 1 };
   const whole = wholeTable(table);
   const [rowsAdded, columnsAdded] = [Math.max(0, range.bottom - whole.bottom), Math.max(0, range.right - whole.right)];
@@ -410,7 +415,8 @@ export function putCells(table: TableElement, at: { row: number; col: number }, 
   let next = table;
   for (let col = whole.right + 1; col <= range.right; col += 1) {
     const minima = next.colWidthsIn.map((_, i) => minWidthsIn[i] ?? NEW_COLUMN_MIN_IN);
-    next = insertColumn(next, col, col - 1, minima, maxTableWidthIn);
+    // Wider than the slide, if it must be: the user sees that, but not a number that is squeezed
+    next = insertColumn(next, col, col - 1, minima, Infinity);
   }
   for (let row = whole.bottom + 1; row <= range.bottom; row += 1) next = insertRow(next, row, row - 1);
 
@@ -426,7 +432,9 @@ export function putCells(table: TableElement, at: { row: number; col: number }, 
   }
   const rows = next.rows.map((row) => [...row]);
   for (const [{ row, index, cell }, words] of wordsAt) {
+    // A strike says something about the old number, not about the cell
     const look = blankRun(runsToTypeIn(next, row, index)[0]);
+    delete look.strike;
     const filled = withRuns(cell, words.length > 0 ? words.map((run) => ({ ...look, ...run })) : [look]);
     // A cell that the HTML did not have has the color of the slide
     rows[row][index] = cell.isHeader === undefined ? { ...filled, isHeader: false, color: look.color ?? cell.color } : filled;
@@ -434,12 +442,12 @@ export function putCells(table: TableElement, at: { row: number; col: number }, 
   return { table: { ...next, rows }, range, rowsAdded, columnsAdded };
 }
 
-/** Makes the columns `from` to `to` as wide as their longest word. The others give the width, and only then the table grows. */
-export function widenToWords(table: TableElement, { from, to }: { from: number; to: number }, wordsIn: number[], maxTableWidthIn: number): TableElement {
+/** Makes the columns `from` to `to` as wide as their longest word. The others give the width, and only then the table grows, also past the slide. */
+export function widenToWords(table: TableElement, { from, to }: { from: number; to: number }, wordsIn: number[]): TableElement {
   const widths = fitTableToBox(table).colWidthsIn;
   const minima = widths.map((width, col) => (col >= from && col <= to ? wordsIn[col] : Math.min(width, wordsIn[col])));
   if (widths.every((width, col) => width >= minima[col] - 0.005)) return table;
-  const w = Math.max(table.w, Math.min(sum(minima), maxTableWidthIn));
+  const w = Math.max(table.w, sum(minima));
   return { ...table, colWidthsIn: shareSizes(widths, minima, w), w };
 }
 
