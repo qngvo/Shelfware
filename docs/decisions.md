@@ -126,3 +126,15 @@ Each approved choice about how Shelfware is built: what we chose, why, and what 
 - **Tradeoffs and risks:** We write and maintain the logic to move, resize and group several objects ourselves.
 - **Revisit when:** bullets (step 7 of that spec) show that our typing code is too weak. Then a library for typing only, not for the slide.
 - **Checked on 2026-12-24:** a trial with 29 cases passed, and bullets are built with our own code. No library.
+
+## 10. GitHub repository: public
+
+- **Date:** 2026-12-25
+- **Decision:** The GitHub repository `qngvo/Shelfware` stays public. Anyone can read the code, the feature records and this file without logging in. User decision.
+- **Why:** The user chose this after Claude pointed out that the repository is public and recommended private. The user gave no reason.
+- **Considered and rejected:** A private repository. It would hide the code and the product plans.
+- **Tradeoffs and risks:**
+  - Competitors can read how the product works and what comes next.
+  - Everything that is pushed is public at once, and a copy can stay with others after we delete it. So no keys, client names, deal materials or real client decks go into git, not even as test files. Keys stay in `.env.local`, which git ignores.
+  - Checked on 2026-12-25: a search of the full history on GitHub found no settings file with real values, and no text in the form of a common key (Google, Supabase, GitHub, Vercel, private keys).
+- **Revisit when:** the first real client material is used with Shelfware, or a second person gets access to the code.
