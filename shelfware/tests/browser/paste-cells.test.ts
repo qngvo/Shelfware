@@ -221,3 +221,126 @@ test("while the original HTML is shown, no cells are pasted behind it", async ()
   await page.getByText("PPTX Preview", { exact: true }).click();
   await nothingChanged();
 });
+
+// ---------------------------------------------------------------- into a table
+
+const onCell = (row: number, col: number) => page.locator(`[data-testid=pptx-slide-canvas] [data-drawn="Table"] td[data-cell="${row},${col}"]`);
+const theTable = async (): Promise<TableElement> => {
+  const found = (await elements()).find((el) => el.id === "Table");
+  assert.ok(found?.kind === "table");
+  return found;
+};
+const START = [["US$m", "FY24", "FY25"], ["Revenue", "42.1", "57.9"], ["EBITDA", "10.2", "13.9"], ["Net debt", "8.1", "7.4"]];
+
+test("cells go into a table from the selected cell, and keep its look", async () => {
+  await onCell(1, 1).click();
+  await paste(excel([["43.0", "58.8"], ["11.1", "14.8"]]), true);
+  assert.equal(await statusText(), "4 cells pasted as Excel shows them.");
+  const now = await theTable();
+  assert.deepEqual(wordsOf(now), [START[0], ["Revenue", "43.0", "58.8"], ["EBITDA", "11.1", "14.8"], START[3]]);
+  assert.deepEqual([now.rows[1][1].fontFace, now.rows[1][1].align, now.w], ["Georgia", "left", 6]);
+  assert.equal((await elements()).length, 2, "no second table and no picture");
+  await press("Control+z");
+  assert.deepEqual(wordsOf(await theTable()), START);
+  assert.equal(await undoButton().isDisabled(), true);
+});
+
+test("a block of selected cells is filled from its first cell, and one number does not fill all of them", async () => {
+  await onCell(3, 2).click();
+  await onCell(2, 1).click({ modifiers: ["Shift"] });
+  await paste(excel([["9.9"]]));
+  assert.deepEqual(wordsOf(await theTable()), [START[0], START[1], ["EBITDA", "9.9", "13.9"], START[3]]);
+});
+
+test("a table that is too small grows, and one Undo gives back its words and sizes", async () => {
+  const before = await theTable();
+  await onCell(3, 0).click();
+  await paste(excel([["Net debt", "8.8", "7.7"], ["Cash of the company and all of its subsidiaries, in local currency", "1,234,567,890,123,456.55", "2.2"]]));
+  assert.equal(await statusText(), "6 cells pasted as Excel shows them. 1 row was added.");
+  const now = await theTable();
+  assert.equal(now.rows.length, 5);
+  assert.deepEqual((await linesOf("Table")).filter(({ text, lines }) => /^[\d,.]+$/.test(text) && lines > 1), [], "no number on two lines");
+  assert.ok(now.colWidthsIn[1] > 1.55, `the column got wider: ${now.colWidthsIn[1]}`);
+  await press("Control+z");
+  assert.deepEqual(await theTable(), before);
+  assert.equal(await undoButton().isDisabled(), true);
+});
+
+test("what was pasted is selected, so the next key is about it", async () => {
+  await onCell(1, 1).click();
+  await paste(excel([["1.1", "2.2"], ["3.3", "4.4"]]));
+  await press("Delete");
+  assert.deepEqual(wordsOf(await theTable()), [START[0], ["Revenue", "", ""], ["EBITDA", "", ""], START[3]]);
+});
+
+test("with the cursor in a cell, several cells go in from there, and one goes in at the cursor", async () => {
+  await onCell(2, 1).dblclick();
+  await page.keyboard.type("5");
+  await paste(excel([["11.1", "14.8"]]));
+  assert.deepEqual((await wordsOf(await theTable()))[2], ["EBITDA", "11.1", "14.8"]);
+  await onCell(1, 1).dblclick();
+  await page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+    "text/plain": new Blob(["43.0\r\n"], { type: "text/plain" }), "text/html": new Blob(["<table><tr><td>43.0</td></tr></table>"], { type: "text/html" }),
+  })]));
+  await press("End", "Control+v", "Escape");
+  assert.equal(wordsOf(await theTable())[1][1], "42.143.0");
+});
+
+test("with the cursor in a text box, several cells are refused, and one goes in at the cursor", async () => {
+  const note = page.locator('[data-testid=pptx-slide-canvas] [data-id="Note"]');
+  await note.dblclick();
+  await paste(samples.grid);
+  assert.match(await alertText(), /Click outside the text box first/);
+  await press("Escape", "Escape");
+  await nothingChanged();
+  await note.dblclick();
+  await paste(samples["one-cell"]);
+  assert.match(await alertText(), /12\.5 is negative in Excel/);
+});
+
+test("one cell at the cursor brings its words, without the signs that Excel puts around them", async () => {
+  const twoLines = { text: '"FY24\nactual"\r\n', html: "<table><tr><td>FY24<br>actual</td></tr></table>" };
+  await onCell(1, 1).dblclick();
+  await press("End");
+  await paste({ text: " $(1,250.5)\r\n", html: "<table><tr><td>$(1,250.5)</td></tr></table>" });
+  await press("Escape");
+  await onCell(2, 1).dblclick();
+  await press("End");
+  await paste(twoLines);
+  await press("Escape", "Escape");
+  const now = wordsOf(await theTable());
+  assert.deepEqual([now[1][1], now[2][1]], ["42.1$(1,250.5)", "10.2FY24\nactual"]);
+  const note = page.locator('[data-testid=pptx-slide-canvas] [data-id="Note"]');
+  await note.dblclick();
+  await press("End");
+  await paste(twoLines);
+  await press("Escape");
+  const box = (await elements()).find((el) => el.id === "Note");
+  assert.equal(box?.kind === "text" && box.runs.map((run) => (run.breakLine ? "\n" : run.text)).join(""), "Source: companyFY24\nactual");
+});
+
+test("risky numbers are named by the rows of Excel, also in a table", async () => {
+  await onCell(3, 0).click();
+  await paste({ ...samples["one-cell"] });
+  assert.match(await alertText(), /Check 1 of them:\nRow 1, column 1, 12\.5 is negative/);
+  assert.equal((await theTable()).rows[3][0].runs[0].color, "FF0000");
+});
+
+test("a number that would be lost behind a merged cell stops the paste", async () => {
+  const merged = { ...table, rows: table.rows.map((row, i) => (i === 2 ? [cell("EBITDA", { colspan: 3 })] : row)) };
+  await open([slide("Results", [label, merged])]);
+  await onCell(1, 0).click();
+  await paste(excel([["Revenue", "43.0"], ["EBITDA", "11.1"]]));
+  assert.match(await alertText(), /The table has a merged cell where 11\.1 would go/);
+  await nothingChanged();
+});
+
+test("text from another program still asks for a double-click, and cells beside a table still make a new one", async () => {
+  await onCell(1, 1).click();
+  await paste({ text: "61.2", html: "" });
+  assert.match(await alertText(), /Double-click the cell first/);
+  await nothingChanged();
+  await press("Escape");
+  await paste(samples.grid);
+  assert.equal((await elements()).length, 3);
+});

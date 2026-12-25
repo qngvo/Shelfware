@@ -23,7 +23,7 @@ import { neededColumnWidths, neededRowHeights } from './measureTable';
 import { RightClickMenu, type MenuItem } from './RightClickMenu';
 import { scrollAreaOf, showInArea, visibleBox } from './scrollArea';
 import { SlideParagraphs } from './SlideParagraphs';
-import { SlideTable } from './SlideTable';
+import { SlideTable, type CellsHandle } from './SlideTable';
 import { StageWidth } from './SlideStage';
 import { SlideTextEditor } from './SlideTextEditor';
 import { TextToolbar } from './TextToolbar';
@@ -48,6 +48,8 @@ export interface SlideView {
   measureText: (id: string, maxWidthIn: number) => Partial<TextElement> | null;
   /** The room that the text of a table needs, as the browser draws it. */
   measureTable: (id: string) => TableNeed | null;
+  /** The cells that are selected in a table, if there are any. */
+  cells: () => CellsHandle | null;
   resizeWithKey: (key: string, isFine: boolean, step: string) => void;
   /** How large the slide is on the screen. 1 is 100%. */
   zoomNow: () => number;
@@ -80,8 +82,6 @@ interface SlideRendererProps {
   onCopyObjects?: (places: Map<string, ElementBounds>, step: string) => void;
   /** The commands for the right-click menu. `place`: where the user clicked, in inches on the slide. */
   getMenu?: (subject: MenuSubject, place: { x: number; y: number } | null) => MenuItem[][];
-  /** Nothing happened. Tells the user why. */
-  onRefuse?: (message: string) => void;
   onStartTyping?: () => void;
   /** The user is done with this text box. */
   onTyped?: (id: string, step: string, isNew: boolean) => void;
@@ -135,7 +135,6 @@ export function SlideRenderer({
   onCommitBounds,
   onCopyObjects,
   getMenu,
-  onRefuse,
   onStartTyping,
   onTyped,
   onEdit,
@@ -190,6 +189,7 @@ export function SlideRenderer({
   const selectedElements = interactive ? sorted.filter((e) => selectedIdSet.has(e.id)) : [];
   const selectedEl = selectedElements.length === 1 && !selecting ? selectedElements[0] : null;
 
+  const cellsRef = useRef<CellsHandle>(null);
   const contentOf = (id: string) => {
     const content = containerRef.current?.querySelector(`[data-text="${CSS.escape(id)}"]`)?.firstElementChild;
     return content instanceof HTMLElement ? content : null;
@@ -377,6 +377,7 @@ export function SlideRenderer({
       const [wordsIn, textIn] = [neededColumnWidths(table, pxPerIn, 'word'), neededColumnWidths(table, pxPerIn, 'text')];
       return { wordsIn, textIn, rowsIn: neededRowHeights(table, pxPerIn) };
     },
+    cells: () => cellsRef.current,
     changeText: words.change,
     resizeWithKey,
     zoomNow,
@@ -721,7 +722,7 @@ export function SlideRenderer({
                 resized={resized?.ids.includes(el.id) ? resized : null}
                 menuSlot={menu?.subject === 'cells' && selectedEl?.id === el.id ? rowsSlot : null}
                 onCloseMenu={closeMenu}
-                onRefuse={onRefuse}
+                cellsRef={interactive && isSelected && selectedElements.length === 1 ? cellsRef : undefined}
                 getSnap={() => getSnap(el.id)}
                 onGuides={setLineGuides}
               />

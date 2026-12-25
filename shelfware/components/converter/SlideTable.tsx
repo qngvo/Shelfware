@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { readClipboard } from '@/lib/converter/clipboard';
 import { rgbToCss } from '@/lib/converter/convertUtils';
 import { createStepNamer, fitTableToBox, newStep, type EdgeSnap, type SnapGuide } from '@/lib/converter/editorUtils';
 import {
@@ -19,17 +18,21 @@ import {
   moveColumnLine,
   moveRowLine,
   placeCells,
+  putCells,
   setAlign,
   setBorders,
   setCellRuns,
   setFill,
   sharedLook,
   wholeTable,
+  widenToWords,
   type CellRange,
   type PlacedCell,
 } from '@/lib/converter/editTable';
 import { formatRuns, readTypedRuns, runsToTypeIn } from '@/lib/converter/editText';
 import { previewFontStack } from '@/lib/converter/fonts';
+import { noPlaceFor, REFUSED, type PasteChange } from '@/lib/converter/pasteNote';
+import type { CellBlock } from '@/lib/converter/readCells';
 import { commandFor } from '@/lib/converter/shortcuts';
 import { changeOfRun, editForCommand, type TextEdit } from '@/lib/converter/textLook';
 import type { AspectPreset, BorderStyle, TableCellData, TableElement, TextRun } from '@/lib/converter/types';
@@ -41,6 +44,13 @@ import { TableFrame } from './TableFrame';
 import { RowsMenu, TableToolbar, type MenuName, type TableCommands } from './TableToolbar';
 import { trackPointer } from './trackPointer';
 import type { Resized } from './useSlidePointer';
+
+/** What the clipboard can do with the cells that are selected, or that the user types in. */
+export interface CellsHandle {
+  isTyping: boolean;
+  /** Puts copied cells in, from the first selected cell to the right and down. `refused`: why nothing changed. */
+  put: (block: CellBlock) => PasteChange | { refused: string };
+}
 
 interface SlideTableProps {
   table: TableElement;
@@ -71,8 +81,8 @@ interface SlideTableProps {
   /** The place for rows and columns in the right-click menu, while that is open on a cell. */
   menuSlot: HTMLElement | null;
   onCloseMenu: () => void;
-  /** Nothing happened. Tells the user why. */
-  onRefuse?: (message: string) => void;
+  /** Gets the selected cells, or null. */
+  cellsRef?: Ref<CellsHandle | null>;
   /** Measures what is around the table. The answer snaps a line of the table to it. All in inches on the slide. */
   getSnap: () => (axis: 'x' | 'y', position: number, cross: { from: number; to: number }) => EdgeSnap;
   onGuides: (guides: SnapGuide[]) => void;
@@ -146,7 +156,7 @@ export function SlideTable({
   resized,
   menuSlot,
   onCloseMenu,
-  onRefuse,
+  cellsRef,
   getSnap,
   onGuides,
 }: SlideTableProps) {
@@ -160,6 +170,8 @@ export function SlideTable({
   const [rowHeights, setRowHeights] = useState<number[]>([]);
   /** The last change by the user, if its rows are not measured yet. */
   const stepToMeasure = useRef<string | null>(null);
+  /** Columns with new words, which can be too narrow for them. */
+  const columnsToFit = useRef<{ from: number; to: number } | null>(null);
   const lastResize = useRef(resized);
   const [stepFor] = useState(() => createStepNamer());
 
@@ -199,6 +211,13 @@ export function SlideTable({
     const step = isResized ? resized.step : stepToMeasure.current;
     lastResize.current = resized;
     if (!step || draft) return;
+    if (columnsToFit.current) {
+      const [columns, wordsIn] = [columnsToFit.current, neededColumnWidths(tableRef.current, screenPxPerIn, 'word')];
+      columnsToFit.current = null;
+      const widen = (now: TableElement) => widenToWords(now, columns, wordsIn, preset.widthIn - now.x);
+      // The rows are measured after that, or a number that broke would leave its row too high
+      if (widen(table) !== table) return onEdit(step, widen);
+    }
     stepToMeasure.current = null;
     if (growRows(table, drawn) === table) return;
     onEdit(step, (now) => {
@@ -511,27 +530,25 @@ export function SlideTable({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   });
 
-  // With cells selected, "copy" could mean the cells or the whole table. A guess could lose or copy a number
-  useEffect(() => {
-    if (!isActive || !selection) return;
-    const onClipboard = (e: ClipboardEvent) => {
-      if (document.activeElement?.closest('input, textarea, select, [contenteditable], [data-right-click-menu]')) return;
-      const isPaste = e.type === 'paste';
-      if (isPaste ? !e.clipboardData || !['text', 'cells'].includes(readClipboard(e.clipboardData)?.kind ?? '') : String(window.getSelection())) return;
-      e.preventDefault();
-      e.stopPropagation();
-      onRefuse?.(
-        isPaste
-          ? 'Nothing was pasted. Double-click the cell first to paste text into it.'
-          : 'Cells cannot be copied yet. Press Esc to select the whole table, then copy it.'
-      );
-    };
-    const events = ['copy', 'cut', 'paste'] as const;
-    for (const name of events) window.addEventListener(name, onClipboard, true);
-    return () => {
-      for (const name of events) window.removeEventListener(name, onClipboard, true);
-    };
-  });
+  useImperativeHandle<CellsHandle | null, CellsHandle | null>(cellsRef, () =>
+    isActive && selection
+      ? {
+          isTyping: typing !== null,
+          put: (block) => {
+            const typedIn = typing && places.find((place) => place.row === typing.row && place.index === typing.index);
+            const { top, left } = typedIn ?? range;
+            const put = putCells(table, { row: top, col: left }, block, measureColumns('word'), preset.widthIn - table.x);
+            if (put === 'tooMany') return { refused: REFUSED.tooMany };
+            if ('noPlaceFor' in put) return { refused: noPlaceFor(put.noPlaceFor) };
+            const { table: filled, range: at, rowsAdded, columnsAdded } = put;
+            columnsToFit.current = { from: at.left, to: at.right };
+            changeGrid(() => filled);
+            setSelection({ anchor: { row: at.top, col: at.left }, focus: { row: at.bottom, col: at.right } });
+            return { rowsAdded, columnsAdded, hadMergedCells: block.cells.some((cell) => cell.right > cell.left || cell.bottom > cell.top) };
+          },
+        }
+      : null
+  );
 
   useEffect(() => {
     if (!menu) return;

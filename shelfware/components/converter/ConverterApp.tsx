@@ -41,6 +41,7 @@ import { SlideFilmstrip } from './SlideFilmstrip';
 import { SlideRenderer, type MenuSubject, type SlideView } from './SlideRenderer';
 import { SlideStage, type StageView } from './SlideStage';
 import { TemplatesView } from './TemplatesView';
+import type { CellsHandle } from './SlideTable';
 import { useObjectClipboard } from './useObjectClipboard';
 import { isPicture } from '@/lib/converter/clipboard';
 import { HTML_TEMPLATES } from '@/lib/converter/templates';
@@ -891,15 +892,26 @@ function Converter({ initial }: { initial: StoredDraft }) {
     return box.id;
   };
 
-  const pasteCells = (block: CellBlock) => {
+  const refusePaste = (message: string) => {
+    setPasted(null);
+    setRefusal(message);
+  };
+  /** One cell among other words needs a note only if its number can be misread. */
+  const noteOneCell = (block: CellBlock, about: string) => {
+    const note = pasteNote(block);
     setRefusal(null);
-    // One number alone is no table
-    if (block.cells.length === 1) {
-      const id = pasteText(plainText(block.cells[0].runs));
-      const note = pasteNote(block);
-      setPasted(note.isRisk ? { ...note, about: id } : null);
-      return;
+    setPasted(note.isRisk ? { ...note, about } : null);
+  };
+  const pasteCells = (block: CellBlock, into: CellsHandle | null) => {
+    if (into) {
+      const change = into.put(block);
+      if ('refused' in change) return refusePaste(change.refused);
+      setRefusal(null);
+      return setPasted({ ...pasteNote(block, change), about: selectedElementIds[0] });
     }
+    // One number alone is no table
+    if (block.cells.length === 1) return noteOneCell(block, pasteText(plainText(block.cells[0].runs)));
+    setRefusal(null);
     const step = newStep();
     const start = tableFromCells(block, slides, activeSlideIndex, slideSize);
     const { id } = start;
@@ -936,10 +948,12 @@ function Converter({ initial }: { initial: StoredDraft }) {
     onCut: handleDeleteSelected,
     onPaste: (objects) => addObjects(copyOf(objects)),
     onPasteText: pasteText,
+    getCells: () => slideViewRef.current?.cells() ?? null,
     onPasteCells: pasteCells,
+    onTypeCell: (block) => noteOneCell(block, selectedElementIds[0]),
     // The browser calls every screenshot "image.png"
     onPastePictures: (files) => void addPictures(files.map((file) => (file.name === 'image.png' ? new File([file], '', { type: file.type }) : file))),
-    onRefuse: setRefusal,
+    onRefuse: refusePaste,
   });
 
   const changeSelectedOrder = (change: OrderChange) => {
@@ -2134,7 +2148,6 @@ function Converter({ initial }: { initial: StoredDraft }) {
                     onCommitBounds={handleApplyBatchBounds}
                     onCopyObjects={copySelected}
                     getMenu={menuFor}
-                    onRefuse={setRefusal}
                     onStartTyping={() => window.clearTimeout(inspectorTimerRef.current)}
                     onTyped={forgetEmptyTextBox}
                     onEdit={(id, step, updater) => handleUpdateElement(id, updater, step)}

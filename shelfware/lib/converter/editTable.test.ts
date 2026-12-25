@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   cellAt, changeText, clearText, deleteColumns, deleteRows, distributeColumns, distributeRows, fitColumn, growRange, growRows,
-  insertColumn, insertRow, moveColumnLine, moveRowLine, setAlign, setBorders, setFill, sharedLook, type CellRange, type TextLook,
+  insertColumn, insertRow, moveColumnLine, moveRowLine, putCells, setAlign, setBorders, setFill, sharedLook, widenToWords, type CellRange, type TextLook,
 } from './editTable.ts';
+import type { CellBlock, CopiedCell } from './readCells.ts';
 import type { BorderStyle, TableCellData, TableElement } from './types.ts';
 
 const line = (widthPt = 1, color = 'CCCCCC'): BorderStyle => ({ color, alpha: 1, widthPt, dash: 'solid' });
@@ -203,4 +204,94 @@ test('a table grows to the height its text needs, and else stays the same object
 test('clearing text keeps the look of the cell', () => {
   const styled = setTextLook(table, range(1, 1), { italic: true });
   assert.deepEqual([at(clearText(styled, range(1, 1)), 1, 1).text, at(clearText(styled, range(1, 1)), 1, 1).runs], ['', [{ text: '', italic: true }]]);
+});
+
+// ---------------------------------------------------------------- pasted cells
+
+/** "A>2" is merged over two columns, "" is an empty cell. */
+function copied(rows: string[][], change: Partial<CopiedCell> = {}): CellBlock {
+  const cells = rows.flatMap((row, top) => {
+    let left = 0;
+    return row.map((word) => {
+      const [text, cols] = word.split('>');
+      const cell: CopiedCell = { top, left, bottom: top, right: left + Number(cols ?? 1) - 1, runs: text ? [{ text }] : [], align: 'right', bold: true, ...change };
+      left = cell.right + 1;
+      return cell;
+    });
+  });
+  return { rows: rows.length, cols: Math.max(...cells.map((c) => c.right + 1)), cells };
+}
+/** 0.0 0.1 0.2 / 1.0 1.1 1.2 / 2.0 2.1 2.2 */
+const plain: TableElement = {
+  ...table,
+  rows: [0, 1, 2].map((r) => [0, 1, 2].map((c) => cell(`${r}.${c}`, { fill: { hex: `00000${r}`, alpha: 1 }, borders: { bottom: line() }, runs: [{ text: `${r}.${c}`, italic: true, fontSizePt: 10 }] }))),
+};
+const put = (t: TableElement, row: number, col: number, block: CellBlock) => {
+  const result = putCells(t, { row, col }, block, [1, 1, 1], 12);
+  assert.ok(typeof result === 'object' && 'table' in result, JSON.stringify(result));
+  return result;
+};
+
+test('pasted cells change the words from the chosen cell to the right and down, and nothing else', () => {
+  const { table: changed, range: where, rowsAdded, columnsAdded } = put(plain, 1, 1, copied([['57.9', '61.1'], ['', '13.9']]));
+  assert.deepEqual(drawn(changed), ['0.0 0.1 0.2', '1.0 57.9 61.1', '2.0 _ 13.9'], 'an empty cell empties, or an old number would look new');
+  assert.deepEqual([where, rowsAdded, columnsAdded], [range(1, 1, 2, 2), 0, 0]);
+  const before = at(plain, 1, 1);
+  assert.deepEqual(at(changed, 1, 1), { ...before, text: '57.9', runs: [{ text: '57.9', italic: true, fontSizePt: 10 }], lineSpacingPt: undefined });
+  assert.deepEqual(at(changed, 2, 1).runs, [{ text: '', italic: true, fontSizePt: 10 }], 'what is typed there later looks the same');
+  assert.equal(at(changed, 0, 0), at(plain, 0, 0));
+  assert.deepEqual(drawn(plain), ['0.0 0.1 0.2', '1.0 1.1 1.2', '2.0 2.1 2.2'], 'the table that went in is not changed');
+});
+
+test('a block that is larger than the table makes it larger, as in PowerPoint', () => {
+  const { table: changed, range: where, rowsAdded, columnsAdded } = put(plain, 2, 2, copied([['a', 'b'], ['c', 'd']]));
+  assert.deepEqual(drawn(changed), ['0.0 0.1 0.2 _', '1.0 1.1 1.2 _', '2.0 2.1 a b', '_ _ c d']);
+  assert.deepEqual([where, rowsAdded, columnsAdded], [range(2, 2, 3, 3), 1, 1]);
+  assert.deepEqual([at(changed, 3, 3).fill?.hex, at(changed, 3, 3).runs[0].italic], ['000002', true], 'like its neighbor');
+  assert.deepEqual([changed.colWidthsIn.length, changed.rowHeightsIn.length], [4, 4]);
+  near([changed.w], [6]);
+});
+
+test('no number is lost in a merged cell: then nothing is pasted', () => {
+  // A covers 0,0 and 0,1. D covers 1,0 and 2,0
+  assert.deepEqual(putCells(table, { row: 0, col: 0 }, copied([['x', '57.9']]), [1, 1, 1], 12), { noPlaceFor: '57.9' });
+  assert.deepEqual(putCells(table, { row: 0, col: 1 }, copied([['12.5']]), [1, 1, 1], 12), { noPlaceFor: '12.5' });
+  assert.deepEqual(drawn(put(table, 0, 0, copied([['x', '', 'y'], ['1', '2', '3'], ['', '4', '5']])).table), ['x>2 y', '1v2 2 3', '4 5']);
+});
+
+test('cells that are merged in Excel go into single cells', () => {
+  assert.deepEqual(drawn(put(plain, 0, 0, copied([['US$ in millions>3'], ['1', '2', '3']])).table), ['US$ in millions _ _', '1 2 3', '2.0 2.1 2.2']);
+});
+
+test('footnote marks and the red of a negative come along, a link of the old number goes', () => {
+  const linked = { ...plain, rows: [[cell('Old', { runs: [{ text: 'Old', hyperlink: 'https://example.com', color: '1D4ED8' }] })]], colWidthsIn: [6], rowHeightsIn: [1.5] };
+  const runs = [{ text: 'EBITDA' }, { text: '1', script: 'super' as const }];
+  assert.deepEqual(at(put(linked, 0, 0, copied([['x']], { runs })).table, 0, 0).runs, [{ text: 'EBITDA', color: '1D4ED8' }, { text: '1', script: 'super', color: '1D4ED8' }]);
+  assert.equal(at(put(linked, 0, 0, copied([['x']], { runs: [{ text: '12.5', color: 'FF0000' }] })).table, 0, 0).runs[0].color, 'FF0000');
+});
+
+test('a table never gets more rows or columns than PowerPoint can have', () => {
+  const long = (rows: number) => copied(Array.from({ length: rows }, (_, i) => [String(i)]));
+  assert.equal(put(plain, 0, 0, long(75)).table.rows.length, 75);
+  assert.equal(putCells(plain, { row: 1, col: 0 }, long(75), [1, 1, 1], 12), 'tooMany');
+  const wide = copied([Array.from({ length: 74 }, (_, i) => String(i))]);
+  assert.equal(putCells(plain, { row: 0, col: 2 }, wide, [1, 1, 1], 12), 'tooMany');
+  // A table of the HTML can be longer. New numbers for its rows are no problem
+  const huge = { ...plain, rows: Array.from({ length: 80 }, () => plain.rows[0]), rowHeightsIn: Array.from({ length: 80 }, () => 0.1) };
+  assert.equal(put(huge, 0, 0, long(3)).table.rows.length, 80);
+});
+
+test('a cell that the HTML did not have can be filled, in a color that can be seen', () => {
+  const filler = cell('', { isHeader: undefined, color: 'FFFFFF' });
+  const withFiller = { ...plain, rows: [[plain.rows[0][0], plain.rows[0][1], filler], ...plain.rows.slice(1)] };
+  const filled = at(put(withFiller, 0, 2, copied([['7.5']])).table, 0, 2);
+  assert.deepEqual([filled.runs[0].color, filled.isHeader], ['111111', false]);
+});
+
+test('a column gets as wide as its longest number, and the others give the width', () => {
+  near(widenToWords(plain, { from: 1, to: 1 }, [1, 3, 1], 12).colWidthsIn, [1.5, 3, 1.5]);
+  assert.equal(widenToWords(plain, { from: 1, to: 1 }, [1, 2, 1], 12), plain, 'wide enough');
+  assert.equal(widenToWords(plain, { from: 0, to: 0 }, [1, 3, 1], 12), plain, 'only what was pasted');
+  const grown = widenToWords(plain, { from: 0, to: 2 }, [3, 3, 3], 8);
+  near([grown.w, ...grown.colWidthsIn], [8, 8 / 3, 8 / 3, 8 / 3]);
 });

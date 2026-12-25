@@ -1,5 +1,5 @@
 import { cleanText } from './editText.ts';
-import { placeCells, type CellRange } from './editTable.ts';
+import { MAX_TABLE, placeCells, type CellRange } from './editTable.ts';
 import type { TableCellData, TextRun } from './types.ts';
 
 /**
@@ -8,9 +8,6 @@ import type { TableCellData, TextRun } from './types.ts';
  * marks and the number formats. Both must have the same words in the same places, or nothing is read.
  * The HTML is only read here, and no part of it goes on the page.
  */
-
-/** As many rows and columns as a new table in PowerPoint can have. */
-export const MAX_TABLE = 75;
 
 /**
  * Why the user should look at a number again. `noMinus`: negative, but only its color says so. `maybeNegative`: its

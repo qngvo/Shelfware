@@ -1,5 +1,6 @@
 import { plainText, runsToTypeIn } from './editText.ts';
 import { fitTableToBox } from './editorUtils.ts';
+import type { CellBlock } from './readCells.ts';
 import type { BorderStyle, TableCellBorders, TableCellData, TableElement, TextRun } from './types.ts';
 
 /**
@@ -21,6 +22,9 @@ export interface PlacedCell<Cell = TableCellData> extends CellRange {
   index: number;
   cell: Cell;
 }
+
+/** As many rows and columns as a new table in PowerPoint can have. */
+export const MAX_TABLE = 75;
 
 type Grid = Pick<TableElement, 'rows'>;
 type Side = keyof TableCellBorders;
@@ -337,6 +341,59 @@ function joinEmptyRows(table: TableElement): TableElement {
   const rowHeightsIn = table.rowHeightsIn.map((height, row) => (row === empty - 1 ? height + table.rowHeightsIn[empty] : height));
   const joined = deleteRows(table, empty, empty);
   return joinEmptyRows({ ...joined, h: table.h, rowHeightsIn: rowHeightsIn.filter((_, row) => row !== empty) });
+}
+
+// ---------------------------------------------------------------- pasted cells
+
+/** `range`: where the cells are now. `noPlaceFor`: words that would be lost behind a merged cell, so nothing changes. */
+export type PutCells = { table: TableElement; range: CellRange; rowsAdded: number; columnsAdded: number } | { noPlaceFor: string } | 'tooMany';
+
+/**
+ * Puts copied cells into the table, from one place to the right and down. Only words change; the look of each cell
+ * stays. If the table is too small it gets more rows and columns at its end, as in PowerPoint.
+ */
+export function putCells(table: TableElement, at: { row: number; col: number }, block: CellBlock, minWidthsIn: number[], maxTableWidthIn: number): PutCells {
+  const range = { top: at.row, left: at.col, bottom: at.row + block.rows - 1, right: at.col + block.cols - 1 };
+  const whole = wholeTable(table);
+  const [rowsAdded, columnsAdded] = [Math.max(0, range.bottom - whole.bottom), Math.max(0, range.right - whole.right)];
+  if ((rowsAdded > 0 && range.bottom >= MAX_TABLE) || (columnsAdded > 0 && range.right >= MAX_TABLE)) return 'tooMany';
+
+  let next = table;
+  for (let col = whole.right + 1; col <= range.right; col += 1) {
+    const minima = next.colWidthsIn.map((_, i) => minWidthsIn[i] ?? NEW_COLUMN_MIN_IN);
+    next = insertColumn(next, col, col - 1, minima, maxTableWidthIn);
+  }
+  for (let row = whole.bottom + 1; row <= range.bottom; row += 1) next = insertRow(next, row, row - 1);
+
+  const places = placeCells(next);
+  const wordsAt = new Map<PlacedCell, TextRun[]>();
+  for (const { top, left, runs } of block.cells) {
+    const place = covering(places, at.row + top, at.col + left);
+    const isStart = place?.top === at.row + top && place.left === at.col + left;
+    if (place && isStart) wordsAt.set(place, runs);
+    else if (runs.length > 0) return { noPlaceFor: plainText(runs) };
+  }
+  // Also what a merged cell of Excel covers: it is empty there
+  const rows = next.rows.map((row) => [...row]);
+  for (const place of places) {
+    const { row, index, cell, top, left } = place;
+    if (top < range.top || top > range.bottom || left < range.left || left > range.right) continue;
+    const look = blankRun(runsToTypeIn(next, row, index)[0]);
+    const words = wordsAt.get(place) ?? [];
+    const filled = withRuns(cell, words.length > 0 ? words.map((run) => ({ ...look, ...run })) : [look]);
+    // A cell that the HTML did not have has the color of the slide
+    rows[row][index] = cell.isHeader === undefined ? { ...filled, isHeader: false, color: look.color ?? cell.color } : filled;
+  }
+  return { table: { ...next, rows }, range, rowsAdded, columnsAdded };
+}
+
+/** Makes the columns `from` to `to` as wide as their longest word. The others give the width, and only then the table grows. */
+export function widenToWords(table: TableElement, { from, to }: { from: number; to: number }, wordsIn: number[], maxTableWidthIn: number): TableElement {
+  const widths = fitTableToBox(table).colWidthsIn;
+  const minima = widths.map((width, col) => (col >= from && col <= to ? wordsIn[col] : Math.min(width, wordsIn[col])));
+  if (widths.every((width, col) => width >= minima[col] - 0.005)) return table;
+  const w = Math.max(table.w, Math.min(sum(minima), maxTableWidthIn));
+  return { ...table, colWidthsIn: shareSizes(widths, minima, w), w };
 }
 
 // ---------------------------------------------------------------- sizes, in inches

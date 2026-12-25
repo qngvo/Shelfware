@@ -6,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { MAX_TABLE, readCells, type CellBlock, type CellsRead, type CopiedCell } from './readCells.ts';
+import { MAX_TABLE } from './editTable.ts';
+import { readCells, type CellBlock, type CellsRead, type CopiedCell } from './readCells.ts';
 
 globalThis.DOMParser = new JSDOM().window.DOMParser;
 
