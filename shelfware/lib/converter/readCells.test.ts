@@ -14,7 +14,7 @@ globalThis.DOMParser = new JSDOM().window.DOMParser;
 type Sample = { text: string; html: string };
 const samples = JSON.parse(
   readFileSync(`${import.meta.dirname}/../../tests/browser/fixtures/excel-samples.json`, 'utf8')
-) as Record<'formats' | 'narrow' | 'column' | 'one-cell' | 'empty' | 'look' | 'grid', Sample>;
+) as Record<string, Sample>;
 
 function blockOf(read: CellsRead): CellBlock {
   assert.ok(typeof read === 'object', `no cells: ${String(read)}`);
@@ -239,4 +239,43 @@ test('a picture or chart over the cells is noticed', () => {
   assert.equal(read(sample).hasPicture, undefined);
   // Without any words the picture is what the user wants
   assert.equal(readCells('\r\n\r\n', withChart.html.replace(/Revenue|57\.9|EBITDA/g, '')), 'notCells');
+});
+
+const all = (block: CellBlock) => Array.from({ length: block.rows }, (_, row) => block.cells.filter((cell) => cell.top === row).map(words));
+
+test('a selection that goes past the data brings only the data, as the text of Excel does', () => {
+  assert.deepEqual(all(read(samples['too-large'])), [['Revenue', '57.9'], ['EBITDA', '13.9'], ['Net debt', '']]);
+  assert.deepEqual(all(read(samples.around)), [['', '', ''], ['', 'Revenue', '57.9'], ['', 'EBITDA', '13.9'], ['', 'Net debt', '']], 'empty cells before the data stay');
+  assert.deepEqual([read(samples['shaded-end']).rows, read(samples['shaded-end']).cols], [5, 4], 'an empty cell with a color counts for Excel');
+  const title = read(samples['wide-title']);
+  assert.deepEqual([title.rows, title.cols, title.cells[0].right], [2, 5, 4]);
+});
+
+test('words past the end of the text stop the paste', () => {
+  const { text, html } = samples['too-large'];
+  const cells = html.match(/<td[^>]*><\/td>/g) ?? [];
+  assert.ok(cells.length > 20);
+  const last = html.lastIndexOf('</td>');
+  assert.equal(readCells(text, `${html.slice(0, last)}7.5${html.slice(last)}`), 'mismatch');
+  assert.equal(readCells(text.replace('EBITDA\t13.9', 'EBITDA'), html), 'mismatch', 'a row that is shorter than the others');
+});
+
+test('a very long selection with little in it is read, and does not stop the browser', () => {
+  const { text, html } = excel([['Revenue', '57.9']]);
+  assert.deepEqual(all(read({ text, html: html.replace('</table>', `${'<tr><td></td><td></td></tr>'.repeat(20_000)}</table>`) })), [['Revenue', '57.9']]);
+});
+
+test('a chart over the cells hides neither their numbers nor their risk', () => {
+  // Excel puts the cell under the corner of a chart into a table of its own
+  const block = read(samples['chart-over']);
+  assert.deepEqual(all(block), [['Net debt', '12.5', '8.5']]);
+  assert.deepEqual([block.hasPicture, block.cells[1].risk, block.cells[1].align, block.cells[1].runs[0].color], [true, 'noMinus', 'right', 'FF0000']);
+});
+
+test('real Excel with a decimal comma, and with a title over two rows', () => {
+  const comma = column(read(samples.comma), 2);
+  assert.deepEqual(comma.slice(0, 7).map(words), ['57,9', '(3,0)', '12,3%', '$1.234.568', '$18,4M', '7,5x', '$(1.250,5)']);
+  assert.deepEqual(risksOf(comma), [[11, 'shortened'], [14, 'noMinus'], [16, 'maybeNegative'], [18, 'error']]);
+  const title = read(samples['title-struck']);
+  assert.deepEqual([title.rows, title.cells[0].bottom, title.cells[2].runs], [4, 1, [{ text: '57.9', strike: true }]]);
 });

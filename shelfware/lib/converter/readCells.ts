@@ -61,28 +61,35 @@ export function readCells(copiedText: string, copiedHtml: string): CellsRead {
   if (page.body.textContent?.trim()) return text.includes('\t') ? 'mismatch' : 'notCells';
 
   const lookOf = readStyles([...page.querySelectorAll('style')].map((el) => el.textContent ?? '').join('\n'));
+  const hasPicture = table.querySelector('img') !== null;
+  if (!text.trim() && !table.textContent?.trim()) return hasPicture ? 'notCells' : 'empty';
+
   // Excel can add a hidden row that only holds the widths of the columns
   const shownRows = [...table.rows].filter((row) => !/display:\s*none/i.test(row.getAttribute('style') ?? ''));
-  const places = placeCells({ rows: shownRows.map((row) => [...row.cells].flatMap(spansOf)) });
-  const rows = shownRows.length;
-  const cols = Math.max(0, ...places.map((place) => place.right + 1));
-  if (rows > MAX_TABLE || cols > MAX_TABLE) return 'tooMany';
-  // Excel writes a block without a word without its tabs too
-  const hasPicture = table.querySelector('img') !== null;
-  if (!text.trim() && places.every(({ cell }) => !cell.td?.textContent?.trim())) return hasPicture ? 'notCells' : 'empty';
-
-  const wanted = Array.from({ length: rows }, () => new Array<string | null>(cols).fill(null));
+  const [first, rest] = [shownRows.slice(0, MAX_TABLE + 1), shownRows.slice(MAX_TABLE + 1)];
+  const places = placeCells({ rows: first.map((row) => [...row.cells].flatMap(spansOf)) });
+  const wanted: string[][] = first.map(() => []);
   for (const place of places) {
-    for (let r = place.top; r <= place.bottom; r += 1) for (let c = place.left; c <= place.right; c += 1) wanted[r][c] = '';
+    for (let row = place.top; row <= place.bottom; row += 1) for (let col = place.left; col <= place.right; col += 1) wanted[row][col] = '';
     wanted[place.top][place.left] = wordsIn(place.cell.td);
   }
   const words = splitText(text, wanted);
-  if (!words) return 'mismatch';
+  if (words === 'tooMany') return words;
+  if (!words || rest.some((row) => row.textContent?.trim())) return 'mismatch';
 
+  const [bottom, right] = [words.length - 1, words[0].length - 1];
   return {
-    rows,
-    cols,
-    cells: places.map(({ cell: { td }, top, left, bottom, right }) => ({ top, left, bottom, right, ...readCell(words[top][left], td, lookOf) })),
+    rows: bottom + 1,
+    cols: right + 1,
+    cells: places
+      .filter((place) => place.top <= bottom && place.left <= right)
+      .map(({ cell: { td }, top, left, ...place }) => ({
+        top,
+        left,
+        bottom: Math.min(place.bottom, bottom),
+        right: Math.min(place.right, right),
+        ...readCell(words[top][left], td, lookOf),
+      })),
     ...(hasPicture && { hasPicture }),
   };
 }
@@ -99,43 +106,57 @@ interface Spans {
 /** A long label that runs over empty cells looks merged in the HTML, but is not. Else the numbers after it would move. */
 function spansOf(td: HTMLTableCellElement): Spans[] {
   const isOverflow = /mso-ignore:\s*colspan/i.test(td.getAttribute('style') ?? '');
-  if (!isOverflow) return [{ td, colspan: td.colSpan, rowspan: td.rowSpan }];
-  return [{ td }, ...Array.from({ length: Math.min(td.colSpan, MAX_TABLE + 1) - 1 }, () => ({}))];
+  if (!isOverflow) return [{ td: innerCell(td), colspan: td.colSpan, rowspan: td.rowSpan }];
+  return [{ td: innerCell(td) }, ...Array.from({ length: Math.min(td.colSpan, MAX_TABLE + 1) - 1 }, () => ({}))];
 }
 
 const wordsIn = (td: Element | undefined) => cleanText(td?.textContent ?? '');
+/** Excel puts the cell under the corner of a picture or chart into a table of its own. Its look is there. */
+function innerCell(td: HTMLTableCellElement): HTMLTableCellElement {
+  const inner = td.querySelector<HTMLTableCellElement>('table td');
+  return inner && compact(wordsIn(inner)) === compact(wordsIn(td)) ? inner : td;
+}
 const compact = (text: string) => text.replace(/\s/g, '');
 /** The column was too narrow for the number. */
 const isHidden = (htmlWords: string) => /^#+$/.test(compact(htmlWords));
 
 /**
  * Cuts the text into cells. `wanted`: the words of the HTML at each place. Excel puts a cell in quotes if it has a tab
- * or a line break in it, but a cell can also begin with a real quote. Only the HTML can tell. null: they do not match.
+ * or a line break in it, but a cell can also begin with a real quote. Only the HTML can tell. The text ends at the last
+ * cell that is used in Excel, and the HTML goes on with empty ones: they are no part of the block.
+ * null: they do not match.
  */
-function splitText(text: string, wanted: Array<Array<string | null>>): string[][] | null {
+function splitText(text: string, wanted: string[][]): string[][] | 'tooMany' | null {
   let at = 0;
   const found: string[][] = [];
   for (const row of wanted) {
+    if (at >= text.length) {
+      if (row.some((html) => html.trim())) return null;
+      continue;
+    }
     const cells: string[] = [];
-    for (const [col, html] of row.entries()) {
-      if (html === null) return null;
+    for (let isLast = false; !isLast; ) {
+      const html = row[cells.length];
+      if (cells.length === MAX_TABLE || found.length === MAX_TABLE) return 'tooMany';
+      if (html === undefined) return null;
       const matches = (word: string) => compact(word) === compact(html);
-      const end = at + text.slice(at).search(/[\t\n]|$/);
-      let [word, next] = [text.slice(at, end), end];
-      const quoted = /^"((?:[^"]|"")*)"(?=[\t\n]|$)/.exec(text[at] === '"' ? text.slice(at) : '');
+      let next = at;
+      while (next < text.length && text[next] !== '\t' && text[next] !== '\n') next += 1;
+      let word = text.slice(at, next);
+      const quoted = word.startsWith('"') ? /^"((?:[^"]|"")*)"(?=[\t\n]|$)/.exec(text.slice(at)) : null;
       if (quoted) {
         const inside = quoted[1].replace(/""/g, '"');
         if (matches(inside) || (isHidden(html) && /[\t\n]/.test(inside))) [word, next] = [inside, at + quoted[0].length];
       }
       if (!matches(word) && !(isHidden(html) && word.trim())) return null;
-      const isLast = col === row.length - 1;
-      if (next < text.length ? text[next] !== (isLast ? '\n' : '\t') : !isLast) return null;
-      at = next + 1;
       cells.push(word);
+      isLast = text[next] !== '\t';
+      at = next + 1;
     }
+    if (cells.length !== (found[0] ?? cells).length || row.slice(cells.length).some((html) => html.trim())) return null;
     found.push(cells);
   }
-  return at >= text.length ? found : null;
+  return at >= text.length && found.length > 0 ? found : null;
 }
 
 // ---------------------------------------------------------------- one cell
