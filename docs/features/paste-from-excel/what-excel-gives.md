@@ -1,6 +1,6 @@
 # What Excel, Chrome and PowerPoint really do
 
-**Measured on 2026-12-24** with desktop Excel and PowerPoint (16.0.20625) and Google Chrome on Windows, with invented numbers. Not measured: Mac, Safari, Firefox, Excel in the browser, Google Sheets, other language settings.
+**Measured on 2026-12-24** with desktop Excel and PowerPoint (16.0.20625) and Google Chrome on Windows, with invented numbers. Also with a decimal comma (57,9) set in Excel. Not measured: Mac, Safari, Firefox, Excel in the browser, Google Sheets, Excel in another language.
 
 ## What a web page gets from copied cells
 
@@ -15,7 +15,7 @@ Four things: plain text (tabs between cells), HTML, rich text (RTF), and a pictu
 | Column too narrow, Excel shows `###` | **the right number** | **`###`**, centered |
 | 123456789012 with no format | `1.23457E+11` | not looked at |
 | −12.5 with the format "red, no minus sign" | **`12.5`** | `12.5` in red, format code `0.0;[Red]0.0` |
-| −7.5 with a format that drops the minus sign | **`7.5`** | `7.5`, format code `0.0;0.0` |
+| −7.5 with a format that drops the minus sign, such as `0.0;0.0`, `General;[Red]General` or `0.0" US-$";0.0" US-$"` | **`7.5`** | `7.5`, and the format code |
 | Negative in the color of its format, such as `[Red]` or `[Color10]` | as shown | always `<font color="#…">` around it, also if the cell has that color anyway |
 | Format with a condition: `[>=1000]#,##0,"K";0` | Excel writes the minus sign itself. Not so for a condition at zero: `[<0]0.0;0.0` | not looked at |
 | One column, or one cell | **no tab at all**, only line ends | a table |
@@ -27,6 +27,11 @@ Four things: plain text (tabs between cells), HTML, rich text (RTF), and a pictu
 | Small footnote mark: EBITDA¹ | **`EBITDA1`** | `EBITDA<sup>1</sup>` |
 | Merged title over 4 columns | the title, then 3 empty cells | one cell, `colspan=4` |
 | Long text that runs over an empty cell | the text, then an empty cell | one cell, `colspan=2`, marked `mso-ignore:colspan`. **It is not merged.** A simple reader would move the numbers after it one column to the left |
+| Selection larger than the data | **ends at the last used cell**, to the right and down | goes on with empty cells |
+| Picture or chart inside the selection | not there | an `<img>`; the cell under its corner sits in a table of its own, with its format there |
+| Picture or chart that sticks out of the selection | not there | not there |
+| Struck-out number | as a normal number | `<s>57.9</s>` |
+| Title merged over two full rows | the title, then empty cells | the second row is `<tr></tr>` |
 | Hidden row or column, row taken out by a filter | not there | not there |
 | 0.44 + 0.44 = 0.88, one decimal | `0.4`, `0.4`, `0.9` | the same |
 | Color, shading, bold, borders, indent, alignment | not there | there |
@@ -43,7 +48,7 @@ The real output for these cases is in `shelfware/tests/browser/fixtures/excel-sa
 - A new table can have 75 rows and 75 columns. PowerPoint refuses 76.
 - Not measured: a block of cells selected before pasting.
 
-## What Shelfware does today
+## What Shelfware did before this feature
 
 - Cells from Excel on the slide: refused, with a message. Not so for one column: it has no tab, so by the code it lands as loose text (read in the code, not tried).
 - Several cells pasted while typing in a text box: they land as loose text (read in the code, not tried).
