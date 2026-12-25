@@ -222,6 +222,7 @@ test("a click beside the text ends the typing, also from a field of the toolbar"
   await pickWord("24%");
   await sizeField().click();
   await page.mouse.click(...(await at(12.8, 6.9)));
+  await settled(); // The typing ends with the next drawing, some milliseconds later
   assert.equal(await editor().count(), 0);
   assert.equal(await tools().count(), 0);
   assert.deepEqual(await selected(), []);
