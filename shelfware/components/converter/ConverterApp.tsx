@@ -29,10 +29,10 @@ import {
   Upload,
   type LucideIcon,
 } from 'lucide-react';
-import { DecksView } from './DecksView';
+import { DecksView } from '@/components/decks/DecksView';
 import { ElementInspector, GROUP_ICONS, ORDER_ICONS, type GroupCommand } from './ElementInspector';
 import { ExportModal } from './ExportModal';
-import { GuideView } from './GuideView';
+import { GuideView } from '@/components/guide/GuideView';
 import { HtmlSourcePreview } from './HtmlSourcePreview';
 import { EditorChatPanel } from './EditorChatPanel';
 import { readPicture } from './readPicture';
@@ -40,7 +40,7 @@ import type { MenuItem } from './RightClickMenu';
 import { SlideFilmstrip } from './SlideFilmstrip';
 import { SlideRenderer, type MenuSubject, type SlideView } from './SlideRenderer';
 import { SlideStage, type StageView } from './SlideStage';
-import { TemplatesView } from './TemplatesView';
+import { TemplatesView } from '@/components/templates/TemplatesView';
 import type { CellsHandle } from './SlideTable';
 import { useObjectClipboard } from './useObjectClipboard';
 import { isPicture } from '@/lib/converter/clipboard';

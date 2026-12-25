@@ -1,6 +1,6 @@
 import { ArrowUpRight } from 'lucide-react';
 import { HTML_TEMPLATES } from '@/lib/converter/templates';
-import { HtmlSourcePreview } from './HtmlSourcePreview';
+import { HtmlSourcePreview } from '@/components/converter/HtmlSourcePreview';
 import type { HtmlTemplate } from '@/lib/converter/types';
 
 interface TemplatesViewProps {

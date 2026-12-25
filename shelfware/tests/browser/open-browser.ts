@@ -26,8 +26,9 @@ export async function realStyles(): Promise<string> {
       return { path, base: root, content: await readFile(path, "utf8") };
     },
   });
-  const folder = `${root}/components/converter`;
-  const code = await Promise.all((await readdir(folder)).map((file) => readFile(`${folder}/${file}`, "utf8")));
+  const folder = `${root}/components`;
+  const files = (await readdir(folder, { recursive: true })).filter((file) => /\.tsx?$/.test(file));
+  const code = await Promise.all(files.map((file) => readFile(`${folder}/${file}`, "utf8")));
   // Every word that could be a class. Tailwind leaves out what is none
   return build([...new Set(code.join(" ").split(/[\s"'`]+/))]);
 }

@@ -1,6 +1,6 @@
 # HTML to PowerPoint, with an editor
 
-**Status:** Done · **Updated:** 2026-12-23 · **Branch:** merged
+**Status:** Done · **Updated:** 2026-12-25 · **Branch:** merged
 
 ## What and why
 A banker opens an HTML deck (for example one made by an AI tool), corrects it in the browser, and downloads a PowerPoint file with real text, tables and charts. It is the user's SlidePress demo, carried over with the same screens. It is the output end that the AI deck builder will need: the builder creates slides, and gets this editor and export.
@@ -46,6 +46,7 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-23 — The file was not bent to the slide: PowerPoint's own layout stays, so a chart still behaves as usual when a banker edits it there. Engineering.
 - 2026-12-23 — An area has 30% of its color, on the slide and in PowerPoint. PowerPoint puts the numbers on the area, and on a solid one they could not be read. No line around it: it would run through the first and the last number. Engineering.
 - 2026-12-23 — A number without a stored format is printed as it is, on the slide and in PowerPoint. Before, a 5 read "5." in the file, and 12.25 read 12.3 on the slide. Engineering.
+- 2026-12-25 — The Decks, Templates and Guide pages have their own folders beside `converter/`, which is for the slide editor only — each page can grow without filling the editor folder. User. One folder per page, not one `pages/` folder; the editor files stay in one folder, because they depend closely on each other. Engineering.
 
 ## Progress
 - 2026-12-22 — First build with redesigned screens. Rejected by the user. It is in the branch history (commits `570e6f4` to `0ec4ff2`).
@@ -59,6 +60,7 @@ A banker opens an HTML deck (for example one made by an AI tool), corrects it in
 - 2026-12-23 — Horizontal bar charts show every series, the legend, and losses to the left of zero, as in the PowerPoint file. In the file, a loss no longer covers the year next to it — proof: 5 tests in `tests/browser/chart-numbers.test.ts`; four charts drawn in the app and in desktop PowerPoint, side by side; a one-series bar chart looks exactly as before.
 - 2026-12-23 — Pie and doughnut charts have the same slices, colors, numbers and names on the slide and in PowerPoint — proof: 6 tests in the same file; seven pies and doughnuts, and a line, area and column chart with a margin, drawn in the app and in desktop PowerPoint.
 - 2026-12-23 — Charts on the slide match PowerPoint — proof: 735 charts exported and measured in desktop PowerPoint, in many sizes, with titles, legends, losses, margin lines and long names. The rules were learned from 495 of them. Of 240 new random charts, 236 were right at first; the four others showed three small gaps, now closed. All axis scales are the same, and 711 of 735 plot areas are within 1.5 points. 16 new tests, `npm run check` in parts, all 387 pass. Slide and PowerPoint looked at side by side, also on the first template.
+- 2026-12-25 — Pages moved to their own folders; nothing changed on screen — proof: the built app is the same file before and after, byte for byte; seven screens are the same, pixel by pixel; lint, type check, build and tests pass. On a busy computer a browser test can fail by a timeout and pass when run again: "the menu works with the keyboard" and "a table cannot be in a group" each did so once.
 - Known and open: a very small chart (about 2.5" wide) with long turned names, or less than 1.8" high with a legend of three rows, is up to 11 points off.
 - Unproven: v3 tables on real client decks.
 - Unproven: the five fonts that Office downloads (Lato, Montserrat, Open Sans, Poppins, Roboto) on another PC or on Mac.
@@ -78,6 +80,6 @@ Logins, teams and deal access, so decks can be saved and shared on the server (`
 
 ## Where it lives
 - Design of the first build: `2026-12-22-design.md` (mostly replaced, see its Outcome line)
-- Code: `shelfware/components/converter/` (screens), `shelfware/lib/converter/` (logic; `chartLayout.ts` holds the chart rules of PowerPoint), `shelfware/app/api/` (AI routes)
+- Code: `shelfware/components/converter/` (slide editor), `shelfware/components/decks/`, `templates/` and `guide/` (the other pages; `ConverterApp.tsx` still holds the menu and switches between them), `shelfware/lib/converter/` (logic; `chartLayout.ts` holds the chart rules of PowerPoint), `shelfware/app/api/` (AI routes)
 - Tests: `shelfware/lib/converter/*.test.ts` (`npm run test`), `shelfware/tests/browser/` (`npm run test:browser`; needs Chrome or Edge)
-- Patterns set here: `.claude/rules/deck.md`
+- Patterns set here: `.claude/rules/deck.md`, `.claude/rules/components.md`

@@ -2,6 +2,9 @@
 paths:
   - "shelfware/lib/converter/**"
   - "shelfware/components/converter/**"
+  - "shelfware/components/decks/**"
+  - "shelfware/components/templates/**"
+  - "shelfware/components/guide/**"
   - "shelfware/app/globals.css"
 ---
 
